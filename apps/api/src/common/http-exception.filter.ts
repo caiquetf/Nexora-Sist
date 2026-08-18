@@ -7,8 +7,8 @@ import {
   Logger,
 } from "@nestjs/common";
 import { ApiErrorCode, type ApiError } from "@nexora/contracts";
-import { randomUUID } from "node:crypto";
-import type { Request, Response } from "express";
+import type { Response } from "express";
+import { traceIdOf, type RequestWithTrace } from "./request-logger.middleware";
 
 /**
  * Envelope de erro unico da API (ARCHITECTURE.md 6.1).
@@ -24,8 +24,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
-    const request = ctx.getRequest<Request>();
-    const traceId = randomUUID();
+    const request = ctx.getRequest<RequestWithTrace>();
+    // O mesmo identificador da linha de log da requisicao: o codigo que o
+    // usuario cita no chamado e o que o suporte procura no arquivo.
+    const traceId = traceIdOf(request);
 
     if (exception instanceof HttpException) {
       const status = exception.getStatus();

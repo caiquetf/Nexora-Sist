@@ -66,6 +66,8 @@ export const settings = pgTable(
     id: primaryId(),
     companyId: idRef("company_id").references(() => companies.id),
     branchId: idRef("branch_id").references(() => branches.id),
+    // A foreign key e criada em 0006_settings_user_fk.sql: declara-la aqui
+    // exigiria importar `users`, que por sua vez importa este arquivo.
     userId: idRef("user_id"),
     key: varchar("key", { length: 128 }).notNull(),
     value: text("value").notNull(),

@@ -36,6 +36,16 @@ export const idRef = (name: string) => uuid(name);
  */
 export const money = (name: string) => numeric(name, { precision: 18, scale: 6 });
 
+/**
+ * TAXA: preco unitario ou fator de conversao.
+ *
+ * Mais casas que um valor porque uma taxa e uma razao, nao um montante: precisa
+ * de precisao suficiente para que `taxa * quantidade` reconcilie com um total
+ * arredondado quando a quantidade e fracionaria - o caso de produto vendido por
+ * peso ou volume. Ver `rateDecimals` em money/currency.ts.
+ */
+export const rate = (name: string) => numeric(name, { precision: 18, scale: 10 });
+
 /** Quantidade: mesma precisao do valor, porque produto vendido por peso e fracionario. */
 export const quantity = (name: string) => numeric(name, { precision: 18, scale: 6 });
 

@@ -56,9 +56,13 @@ ambiente, e o CI passa em um PR vazio.
 
 **Entregáveis:** empresa e filial; usuário, autenticação (Argon2id, JWT EdDSA,
 refresh rotativo, nonce de sessão), recuperação de senha; RBAC com catálogo
-fechado; contexto de requisição com escopo; auditoria; log estruturado;
-configurações hierárquicas; `money` (decimal); `numbering`; unidade de trabalho e
-migrations; health check.
+fechado; contexto de requisição com escopo; auditoria; log técnico estruturado
+com correlação por requisição; `money`, `rate` e `numbering`; migrations com
+checksum e aplicador próprio; OpenAPI; health check.
+
+**Concluída** em 2026-08-18. As configurações hierárquicas têm o schema e a
+policy de escrita; a resolução em cascata (sistema → empresa → filial → usuário)
+fica para a Fase 4, junto com a tela que a consome.
 
 **Critério de saída:** dois usuários de empresas diferentes não enxergam dado um
 do outro — provado por teste automatizado. Cobertura do kernel acima de 80%.

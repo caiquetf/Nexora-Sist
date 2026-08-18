@@ -54,7 +54,7 @@ export async function assertRlsEnforceable(
   const message =
     `O papel "${status.role}" ${reason}, entao o PostgreSQL ignora as policies de ` +
     `Row Level Security e o isolamento multiempresa fica sem a segunda barreira. ` +
-    `Aponte DATABASE_URL para o papel nexora_app (ver database/scripts/bootstrap-roles.sql).`;
+    `Aponte DATABASE_URL para o papel nexora_app (ver database/scripts/bootstrap-roles.sh).`;
 
   if (production) throw new Error(message);
   warn(message);

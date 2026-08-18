@@ -39,11 +39,6 @@ export interface AccessTokenClaims extends JWTPayload {
  *  que so existe quando o projeto inclui a lib DOM. */
 export type SigningKey = webcrypto.CryptoKey;
 
-export interface TokenKeys {
-  readonly privateKey: SigningKey;
-  readonly publicKey: SigningKey;
-}
-
 const ALG = "EdDSA";
 const ISSUER = "nexora";
 const AUDIENCE = "nexora-api";

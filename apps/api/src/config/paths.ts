@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
@@ -24,4 +24,29 @@ export function migrationsDirectory(): string {
     );
   }
   return found;
+}
+
+/**
+ * Versao do artefato, lida do package.json em tempo de execucao.
+ *
+ * Uma constante repetida no codigo divergiria da versao publicada no primeiro
+ * release em que alguem esquecesse de atualizar as duas - e a versao que o
+ * /health informa e a primeira coisa que o suporte pergunta.
+ */
+export function appVersion(): string {
+  const candidates = [
+    resolve(__dirname, "../../package.json"),
+    resolve(process.cwd(), "package.json"),
+  ];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(candidate, "utf8")) as { version?: string };
+      if (parsed.version) return parsed.version;
+    } catch {
+      // package.json ilegivel nao pode derrubar a aplicacao por causa de um
+      // rotulo; segue para o proximo candidato.
+    }
+  }
+  return "desconhecida";
 }

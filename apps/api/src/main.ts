@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import helmet from "helmet";
 import { assertRlsEnforceable, createDatabase, createPool, pendingMigrations } from "@nexora/core";
 import { AppModule } from "./app.module";
@@ -56,6 +57,22 @@ async function bootstrap(): Promise<void> {
   } finally {
     await pool.end();
   }
+
+  // OpenAPI SEMPRE ativo (ARCHITECTURE.md 6.1). A API e produto: integradores
+  // de PDV, e-commerce e marketplace precisam da referencia, e uma referencia
+  // gerada do codigo nao diverge dele. Nao ha segredo no formato de uma API
+  // cujas rotas exigem autenticacao.
+  const openapi = new DocumentBuilder()
+    .setTitle("NEXORA ERP")
+    .setDescription(
+      "API REST do NEXORA. Toda rota exige autenticacao, salvo as marcadas como publicas.",
+    )
+    .setVersion("1")
+    .addBearerAuth()
+    .build();
+  SwaggerModule.setup("api/docs", app, () => SwaggerModule.createDocument(app, openapi), {
+    jsonDocumentUrl: "api/docs.json",
+  });
 
   // Escuta em todas as interfaces DENTRO do container. A API nunca publica
   // porta no host: so o Nginx e exposto (ARCHITECTURE.md 3.1, SECURITY.md 5).
