@@ -14,9 +14,16 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:?defina POSTGRES_DB}
+      NEXORA_OWNER_PASSWORD: ${NEXORA_OWNER_PASSWORD:?defina NEXORA_OWNER_PASSWORD}
+      NEXORA_APP_PASSWORD: ${NEXORA_APP_PASSWORD:?defina NEXORA_APP_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - backups:/backups
+      # Executado na PRIMEIRA subida, como superusuario: cria nexora_owner
+      # (DDL) e nexora_app (DML). Sem esta separacao a aplicacao conectaria
+      # como superusuario, que ignora RLS e derrubaria a segunda barreira do
+      # isolamento multiempresa.
+      - ../../database/scripts/bootstrap-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
@@ -24,20 +31,40 @@ services:
       retries: 10
     # Sem `ports`: o banco nunca e alcancavel de fora do host.
 
+  # Migrations: processo one-shot, com o papel DONO (DDL), do qual a API
+  # depende. A API nunca sobe contra um banco desatualizado - ela propria
+  # recusa a partida se houver migration pendente.
+  migrate:
+    image: ghcr.io/caiquetf/nexora-api:${NEXORA_VERSION:-latest}
+    command: ["node", "dist/migrate.js"]
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      MIGRATION_DATABASE_URL: postgresql://nexora_owner:${NEXORA_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     image: ghcr.io/caiquetf/nexora-api:${NEXORA_VERSION:-latest}
     restart: unless-stopped
     environment:
       NODE_ENV: production
       API_PORT: 3001
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      # Papel RESTRITO: so DML, e sujeito a Row Level Security. O boot recusa
+      # subir se este papel for superusuario ou tiver BYPASSRLS.
+      DATABASE_URL: postgresql://nexora_app:${NEXORA_APP_PASSWORD}@postgres:5432/${POSTGRES_DB}
       LICENSE_FILE_PATH: /secrets/instance.nexora-license
+      JWT_PRIVATE_KEY_PATH: /secrets/jwt-private.pem
+      JWT_PUBLIC_KEY_PATH: /secrets/jwt-public.pem
     volumes:
       - ./secrets:/secrets:ro
       - uploads:/app/uploads
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     # Sem `ports`.
 
   web:

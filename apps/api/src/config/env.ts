@@ -47,6 +47,25 @@ const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
+/**
+ * Ambiente do aplicador de migrations.
+ *
+ * Usa uma URL propria porque migration precisa do papel DONO (tem DDL),
+ * enquanto a aplicacao roda pelo papel restrito. Sem `MIGRATION_DATABASE_URL`
+ * cai em `DATABASE_URL`, que e o que um desenvolvedor tem em maos.
+ */
+const migrationEnvSchema = z.object({
+  MIGRATION_DATABASE_URL: z.string().min(1),
+});
+
+export function loadMigrationEnv(source: NodeJS.ProcessEnv = process.env): {
+  MIGRATION_DATABASE_URL: string;
+} {
+  return migrationEnvSchema.parse({
+    MIGRATION_DATABASE_URL: source.MIGRATION_DATABASE_URL ?? source.DATABASE_URL,
+  });
+}
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = envSchema.safeParse(source);
   if (!parsed.success) {

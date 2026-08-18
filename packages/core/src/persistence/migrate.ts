@@ -30,6 +30,33 @@ async function checksum(content: string): Promise<string> {
   return createHash("sha256").update(content).digest("hex");
 }
 
+/**
+ * Migrations presentes no disco que ainda nao foram aplicadas.
+ *
+ * Somente leitura, entao funciona pelo papel restrito da aplicacao. Serve para
+ * a API recusar a partida contra um banco desatualizado, em vez de responder
+ * requisicoes com tabela faltando ou coluna antiga.
+ */
+export async function pendingMigrations(db: Database, directory: string): Promise<string[]> {
+  const files = (await readdir(directory)).filter((f) => f.endsWith(".sql")).sort();
+
+  // Banco totalmente vazio nao tem a tabela de controle, e consultar por ela
+  // levantaria um erro cru do PostgreSQL em vez da mensagem util. Sem a tabela,
+  // a resposta verdadeira e "tudo pendente" - que e exatamente o caso de uma
+  // instalacao nova, o mais importante desta verificacao.
+  const { rows: exists } = await db.execute<{ present: boolean }>(
+    // Sem qualificar o schema: resolve pelo `search_path`, igual ao CREATE
+    // TABLE do runMigrations. Fixar "public" faria a verificacao olhar para uma
+    // tabela diferente da que o aplicador usa.
+    sql`SELECT to_regclass('nexora_migrations') IS NOT NULL AS present`,
+  );
+  if (!exists[0]?.present) return files;
+
+  const { rows } = await db.execute<{ id: string }>(sql`SELECT id FROM nexora_migrations`);
+  const applied = new Set(rows.map((r) => r.id));
+  return files.filter((f) => !applied.has(f));
+}
+
 export async function runMigrations(db: Database, directory: string): Promise<MigrationResult> {
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS nexora_migrations (

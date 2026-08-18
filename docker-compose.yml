@@ -20,6 +20,20 @@ services:
       timeout: 5s
       retries: 10
 
+  # Migrations antes da API, tambem em desenvolvimento: a API recusa subir
+  # contra um banco desatualizado.
+  migrate:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    command: ["node", "dist/migrate.js"]
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://nexora:nexora@postgres:5432/nexora
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: .
@@ -34,6 +48,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   web:
     build:

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, createPool, type Database } from "../persistence/db.js";
-import { runMigrations } from "../persistence/migrate.js";
+import { pendingMigrations, runMigrations } from "../persistence/migrate.js";
 import { checkRlsStatus } from "../persistence/rls-guard.js";
 import {
   ADMIN_DATABASE_URL,
@@ -61,6 +61,26 @@ describe("runner de migrations", () => {
 
     const result = await runMigrations(db, dir);
     expect(result.applied).toEqual(["0002_b.sql", "0003_c.sql"]);
+  });
+
+  it("considera TUDO pendente num banco sem a tabela de controle", async () => {
+    // O caso de uma instalacao nova, e o mais importante desta verificacao.
+    // Consultar a tabela inexistente levantaria um erro cru do PostgreSQL em
+    // vez da mensagem que diz ao operador o que fazer.
+    const vazio = createDatabase(createPool(ADMIN_DATABASE_URL, 1));
+    await vazio.execute(sql`CREATE SCHEMA IF NOT EXISTS migvazio`);
+    await vazio.execute(sql`SET search_path TO migvazio`);
+    try {
+      const pendentes = await pendingMigrations(vazio, dir);
+      expect(pendentes.length).toBeGreaterThan(0);
+    } finally {
+      await vazio.execute(sql`DROP SCHEMA IF EXISTS migvazio CASCADE`);
+    }
+  });
+
+  it("lista apenas o que falta depois de aplicar", async () => {
+    await runMigrations(db, dir);
+    expect(await pendingMigrations(db, dir)).toEqual([]);
   });
 
   it("nao registra migration cujo SQL falhou", async () => {

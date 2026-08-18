@@ -21,6 +21,9 @@ COPY packages/ packages/
 COPY apps/api/ apps/api/
 RUN pnpm --filter @nexora/contracts --filter @nexora/core --filter @nexora/api build
 RUN pnpm --filter @nexora/api --prod deploy --legacy /out
+# As migrations viajam com a imagem: sem elas o servico `migrate` nao tem o que
+# aplicar, e uma instalacao nova subiria com o banco vazio.
+COPY database/migrations /out/database/migrations
 
 FROM base AS runtime
 ENV NODE_ENV=production
@@ -29,5 +32,6 @@ USER node
 WORKDIR /app
 COPY --from=build --chown=node:node /out/node_modules ./node_modules
 COPY --from=build --chown=node:node /out/dist         ./dist
+COPY --from=build --chown=node:node /out/database     ./database
 EXPOSE 3001
 CMD ["node", "dist/main.js"]
