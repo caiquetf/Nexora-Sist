@@ -1,0 +1,53 @@
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { sql } from "drizzle-orm";
+import { Pool } from "pg";
+import * as auditSchema from "../audit/schema.js";
+import * as identitySchema from "../identity/schema.js";
+import * as numberingSchema from "../numbering/schema.js";
+import * as tenancySchema from "../tenancy/schema.js";
+
+export const schema = {
+  ...tenancySchema,
+  ...identitySchema,
+  ...auditSchema,
+  ...numberingSchema,
+};
+
+export type Database = NodePgDatabase<typeof schema>;
+/** Uma transacao tem a mesma superficie do banco, entao um repositorio nao
+ *  precisa saber se esta ou nao dentro de uma. */
+export type Executor = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+export function createPool(connectionString: string, max = 10): Pool {
+  return new Pool({ connectionString, max });
+}
+
+export function createDatabase(pool: Pool): Database {
+  return drizzle(pool, { schema });
+}
+
+/**
+ * Executa `fn` numa transacao com o escopo da empresa publicado na sessao do
+ * PostgreSQL.
+ *
+ * O `SET LOCAL` alimenta as policies de Row Level Security (ver
+ * `0001_kernel.sql`), que sao a SEGUNDA barreira do isolamento multiempresa. A
+ * primeira, e a que pega o erro mais cedo, e o `ScopedDb`: ali o escopo e parte
+ * do tipo, e uma consulta sem escopo nao compila.
+ *
+ * Duas barreiras porque elas falham de formas diferentes. O `ScopedDb` protege
+ * o codigo que passa por ele; a RLS protege tambem o SQL cru, a migration
+ * distraida e o modulo de terceiro.
+ */
+export async function withTenantTransaction<T>(
+  db: Database,
+  companyId: string,
+  fn: (tx: Executor) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    // Parametrizado: `companyId` vem de um token ja verificado, mas interpolar
+    // identificador em SQL nunca e um habito que se abre uma excecao.
+    await tx.execute(sql`SELECT set_config('app.company_id', ${companyId}, true)`);
+    return fn(tx);
+  });
+}

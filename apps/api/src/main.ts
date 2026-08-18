@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import helmet from "helmet";
+import { assertRlsEnforceable, createDatabase, createPool } from "@nexora/core";
 import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./common/http-exception.filter";
 import { loadEnv } from "./config/env";
@@ -25,10 +26,26 @@ async function bootstrap(): Promise<void> {
   app.setGlobalPrefix("api/v1");
   app.enableShutdownHooks();
 
+  // Antes de aceitar trafego: o papel do banco esta sujeito a Row Level
+  // Security? Superusuario ignora TODA policy silenciosamente, e uma
+  // instalacao apontada para o superusuario perderia a segunda barreira do
+  // isolamento multiempresa sem nenhum sinal. Em producao isso derruba a
+  // partida; em desenvolvimento avisa e segue.
+  const bootLogger = new Logger("Bootstrap");
+  const pool = createPool(env.DATABASE_URL, 1);
+  try {
+    await assertRlsEnforceable(createDatabase(pool), {
+      production: env.NODE_ENV === "production",
+      warn: (message) => bootLogger.warn(message),
+    });
+  } finally {
+    await pool.end();
+  }
+
   // Escuta em todas as interfaces DENTRO do container. A API nunca publica
   // porta no host: so o Nginx e exposto (ARCHITECTURE.md 3.1, SECURITY.md 5).
   await app.listen(env.API_PORT, "0.0.0.0");
-  new Logger("Bootstrap").log(`API NEXORA na porta ${env.API_PORT} (${env.NODE_ENV})`);
+  bootLogger.log(`API NEXORA na porta ${env.API_PORT} (${env.NODE_ENV})`);
 }
 
 void bootstrap();

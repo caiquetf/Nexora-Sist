@@ -21,6 +21,19 @@ jobs:
     name: Lint, tipos, testes e build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: nexora
+          POSTGRES_PASSWORD: nexora
+          POSTGRES_DB: nexora_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -31,10 +44,30 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+
+      # O papel da aplicacao NAO pode ser superusuario: superusuario ignora RLS
+      # e os testes de isolamento passariam sem testar a segunda barreira.
+      - name: Criar o papel da aplicacao
+        env:
+          PGPASSWORD: nexora
+        run: |
+          psql -h localhost -U nexora -d nexora_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE nexora_app LOGIN PASSWORD 'nexora';
+          ALTER ROLE nexora_app NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+          GRANT CONNECT ON DATABASE nexora_test TO nexora_app;
+          GRANT USAGE ON SCHEMA public TO nexora_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE nexora IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO nexora_app;
+          SQL
+
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      - name: Testes
+        env:
+          TEST_ADMIN_DATABASE_URL: postgresql://nexora:nexora@localhost:5432/nexora_test
+          TEST_APP_DATABASE_URL: postgresql://nexora_app:nexora@localhost:5432/nexora_test
+        run: pnpm test
       - run: pnpm build
 
   docker:

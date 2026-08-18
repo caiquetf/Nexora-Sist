@@ -1,0 +1,138 @@
+import { ROLES, type Role } from "../identity/schema.js";
+
+/**
+ * Registro de permissoes do NEXORA.
+ *
+ * Fechado: uma chave que nao esta aqui nao existe. Modulo declara as suas no
+ * manifesto e elas sao validadas contra este formato antes de entrar
+ * (MODULE_SYSTEM.md 8).
+ *
+ * Tres propriedades que este modelo garante, e que sao a razao de ele existir:
+ *
+ * 1. Papeis sao INDEPENDENTES. Estar em `admin` nao implica ter as permissoes
+ *    de `manager`. Hierarquia implicita e a origem classica do bug em que uma
+ *    permissao concedida a um papel intermediario vaza para cima sem ninguem
+ *    pedir.
+ * 2. Cada permissao tem um PISO, aplicado na LEITURA e nao so ao salvar. Uma
+ *    concessao gravada a mao, ou herdada de uma versao anterior, nunca desce
+ *    abaixo do piso.
+ * 3. Falha FECHADA. Papel desconhecido nao pertence a conjunto nenhum.
+ */
+
+const ROLE_LEVEL: Readonly<Record<Role, number>> = Object.freeze({
+  viewer: 1,
+  operator: 2,
+  manager: 3,
+  admin: 4,
+  owner: 5,
+});
+
+export interface PermissionDefinition {
+  /** `<dominio>.<recurso>.<acao>` */
+  readonly key: string;
+  readonly label: string;
+  /** Papel a partir do qual a permissao vale por padrao. */
+  readonly defaultRole: Role;
+  /** Menor papel que um owner pode definir como minimo desta permissao. */
+  readonly floorRole: Role;
+  /** `false`: fixa no padrao, nenhuma concessao a altera. */
+  readonly grantable: boolean;
+}
+
+function perm(
+  key: string,
+  label: string,
+  defaultRole: Role,
+  floorRole: Role = "viewer",
+  grantable = true,
+): PermissionDefinition {
+  return { key, label, defaultRole, floorRole, grantable };
+}
+
+/**
+ * Permissoes do KERNEL. Modulo de negocio acrescenta as suas em tempo de
+ * registro; nenhuma regra de vendas, estoque ou financeiro aparece aqui.
+ */
+export const KERNEL_PERMISSIONS: readonly PermissionDefinition[] = Object.freeze([
+  perm("core.company.view", "Ver dados da empresa", "viewer"),
+  perm("core.company.manage", "Gerenciar empresa e filiais", "admin", "admin"),
+  perm("core.user.view", "Ver usuarios", "manager"),
+  perm("core.user.manage", "Criar e editar usuarios", "admin"),
+  perm("core.settings.view", "Ver configuracoes", "manager"),
+  perm("core.settings.manage", "Alterar configuracoes", "admin"),
+  perm("core.audit.view", "Consultar auditoria", "manager"),
+
+  // Fixas. `core.permission.manage` guarda a propria matriz: se fosse
+  // concedivel, um owner poderia revogar a si mesmo a capacidade de corrigir
+  // qualquer concessao - inclusive essa.
+  perm("core.permission.manage", "Editar permissoes dos papeis", "owner", "owner", false),
+  perm("core.company.lifecycle", "Desativar e reconfigurar a empresa", "owner", "owner", false),
+  perm("core.license.manage", "Gerenciar a licenca", "owner", "owner", false),
+]);
+
+/** Concessoes por empresa: `{ [chave]: Role[] }`. Guarda apenas o que difere do padrao. */
+export type PermissionGrants = Readonly<Record<string, readonly string[]>>;
+
+export class PermissionRegistry {
+  private readonly byKey: ReadonlyMap<string, PermissionDefinition>;
+
+  constructor(definitions: readonly PermissionDefinition[] = KERNEL_PERMISSIONS) {
+    const map = new Map<string, PermissionDefinition>();
+    for (const def of definitions) {
+      if (map.has(def.key)) throw new Error(`Permissao duplicada: ${def.key}`);
+      map.set(def.key, def);
+    }
+    this.byKey = map;
+  }
+
+  /** Registro ampliado com as permissoes de um modulo, sem mutar este. */
+  extend(definitions: readonly PermissionDefinition[]): PermissionRegistry {
+    return new PermissionRegistry([...this.byKey.values(), ...definitions]);
+  }
+
+  has(key: string): boolean {
+    return this.byKey.has(key);
+  }
+
+  list(): readonly PermissionDefinition[] {
+    return [...this.byKey.values()];
+  }
+
+  /**
+   * Papeis que tem a permissao nesta empresa.
+   *
+   * Permissao fixa jamais consulta concessoes: nenhuma linha forjada em
+   * `role_grants` amplia uma permissao de owner.
+   */
+  rolesWith(key: string, grants: PermissionGrants = {}): ReadonlySet<Role> {
+    const def = this.byKey.get(key);
+    if (!def) return new Set(); // fora do registro: falha fechada
+
+    const floor = ROLE_LEVEL[def.floorRole];
+
+    if (def.grantable && Object.prototype.hasOwnProperty.call(grants, key)) {
+      const stored = grants[key] ?? [];
+      // Papel desconhecido e ignorado; abaixo do piso e elevado ao piso, na
+      // leitura - entao o invariante vale tambem para concessao antiga.
+      return new Set(stored.filter((r): r is Role => isRole(r) && ROLE_LEVEL[r] >= floor));
+    }
+
+    const fromLevel = ROLE_LEVEL[def.defaultRole];
+    return new Set(ROLES.filter((r) => ROLE_LEVEL[r] >= fromLevel));
+  }
+
+  /** O papel tem a permissao nesta empresa? */
+  can(role: string, key: string, grants: PermissionGrants = {}): boolean {
+    return isRole(role) && this.rolesWith(key, grants).has(role);
+  }
+}
+
+export function isRole(value: string): value is Role {
+  return (ROLES as readonly string[]).includes(value);
+}
+
+export function roleLevel(role: Role): number {
+  return ROLE_LEVEL[role];
+}
+
+export const kernelPermissions = new PermissionRegistry();

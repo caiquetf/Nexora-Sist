@@ -10,3 +10,17 @@
  * kernel.
  */
 export * from "./money/index.js";
+export * from "./persistence/columns.js";
+export * from "./persistence/db.js";
+export * from "./persistence/scope.js";
+export * from "./persistence/migrate.js";
+export * from "./persistence/rls-guard.js";
+export * from "./tenancy/schema.js";
+export * from "./identity/schema.js";
+export * from "./identity/password.js";
+export * from "./identity/tokens.js";
+export * from "./authorization/permissions.js";
+export * from "./audit/schema.js";
+export * from "./audit/service.js";
+export * from "./numbering/schema.js";
+export * from "./numbering/service.js";
