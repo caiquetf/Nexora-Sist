@@ -13,6 +13,7 @@ import {
   settings,
   users,
   verifyAccessToken,
+  withTenantTransaction,
   type Database,
   type PermissionGrants,
 } from "@nexora/core";
@@ -95,13 +96,22 @@ export class AuthGuard implements CanActivate {
    *
    * Resolvidas por requisicao, e nao embutidas no token: uma permissao revogada
    * agora vale agora, e nao daqui a quinze minutos (ARCHITECTURE.md 6.2).
+   *
+   * A leitura acontece DENTRO de uma transacao com escopo. `settings` tem Row
+   * Level Security, e sem o escopo publicado a policy so libera as linhas de
+   * nivel sistema - a linha da empresa ficaria invisivel e toda empresa cairia
+   * calada no padrao do registro, ignorando a configuracao do cliente. Isso
+   * acontecia apenas em producao: os testes rodavam como superusuario, que
+   * ignora RLS, e passavam sem exercitar a policy.
    */
   private async grantsFor(companyId: string): Promise<PermissionGrants> {
-    const [row] = await this.db
-      .select({ value: settings.value })
-      .from(settings)
-      .where(and(eq(settings.companyId, companyId), eq(settings.key, ROLE_GRANTS_KEY)))
-      .limit(1);
+    const [row] = await withTenantTransaction(this.db, companyId, (tx) =>
+      tx
+        .select({ value: settings.value })
+        .from(settings)
+        .where(and(eq(settings.companyId, companyId), eq(settings.key, ROLE_GRANTS_KEY)))
+        .limit(1),
+    );
     if (!row) return {};
     try {
       const parsed: unknown = JSON.parse(row.value);

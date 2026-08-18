@@ -22,12 +22,29 @@ import { HttpExceptionFilter } from "../common/http-exception.filter";
 const MIGRATIONS_DIR =
   process.env.MIGRATIONS_DIR ?? resolve(process.cwd(), "../../database/migrations");
 
-export const TEST_DATABASE_URL =
+/**
+ * Duas conexoes, com papeis diferentes - a mesma separacao da producao.
+ *
+ * `admin`  dono do schema: aplica migrations, limpa e semeia o cenario.
+ * `app`    o papel que a APLICACAO usa: NOSUPERUSER e NOBYPASSRLS, entao esta
+ *          sujeito as policies de Row Level Security.
+ *
+ * A aplicacao sob teste conecta pelo papel `app`. Isso e o que faz a suite
+ * exercitar a RLS de verdade: enquanto ela rodou como superusuario, uma policy
+ * quebrada passava despercebida - foi assim que a leitura das concessoes de
+ * permissao ficou invisivel em producao com todos os testes verdes.
+ */
+export const ADMIN_DATABASE_URL =
   process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://nexora@127.0.0.1:5432/nexora_test";
+export const APP_DATABASE_URL =
+  process.env.TEST_APP_DATABASE_URL ?? "postgresql://nexora_app@127.0.0.1:5432/nexora_test";
 
 export interface Harness {
   readonly app: INestApplication;
+  /** Conexao de administracao: montagem e verificacao do cenario. */
   readonly db: Database;
+  /** Conexao com o papel da aplicacao, sujeita a RLS. */
+  readonly appDb: Database;
   close(): Promise<void>;
 }
 
@@ -39,16 +56,21 @@ export interface Harness {
  * falso provaria que o teste combina com o teste.
  */
 export async function createHarness(): Promise<Harness> {
-  process.env.DATABASE_URL = TEST_DATABASE_URL;
+  // A aplicacao conecta pelo papel restrito, como em producao.
+  process.env.DATABASE_URL = APP_DATABASE_URL;
   process.env.NODE_ENV = "development";
   // O limitador conta por IP, e todo o teste sai do mesmo. Desligado aqui para
   // que os casos de autenticacao testem autenticacao; o limitador tem os
   // proprios testes em rate-limit.test.ts.
   process.env.RATE_LIMIT_ENABLED = "false";
 
-  const pool = createPool(TEST_DATABASE_URL, 5);
-  const db = createDatabase(pool);
+  const adminPool = createPool(ADMIN_DATABASE_URL, 5);
+  const db = createDatabase(adminPool);
   await runMigrations(db, MIGRATIONS_DIR);
+  await grantAppPrivileges(db);
+
+  const appPool = createPool(APP_DATABASE_URL, 5);
+  const appDb = createDatabase(appPool);
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = moduleRef.createNestApplication({ logger: false });
@@ -62,11 +84,27 @@ export async function createHarness(): Promise<Harness> {
   return {
     app,
     db,
+    appDb,
     close: async () => {
       await app.close();
-      await pool.end();
+      await appPool.end();
+      await adminPool.end();
     },
   };
+}
+
+/**
+ * Concede ao papel da aplicacao o acesso as tabelas criadas pelas migrations.
+ *
+ * Migration nova cria tabela nova, e sem isto o papel restrito nao a enxerga.
+ * O equivalente em producao e o ALTER DEFAULT PRIVILEGES do
+ * database/scripts/bootstrap-roles.sh.
+ */
+async function grantAppPrivileges(db: Database): Promise<void> {
+  await db.execute(
+    sql`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO nexora_app`,
+  );
+  await db.execute(sql`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO nexora_app`);
 }
 
 export async function resetDatabase(db: Database): Promise<void> {

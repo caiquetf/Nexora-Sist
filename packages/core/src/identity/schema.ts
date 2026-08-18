@@ -108,6 +108,17 @@ export const refreshTokens = pgTable(
       .references(() => users.id),
     /** Agrupa toda a cadeia de rotacao originada de um login. */
     familyId: idRef("family_id").notNull(),
+    /**
+     * Empresa em que esta sessao foi aberta.
+     *
+     * Guardada aqui porque o refresh precisa devolver o usuario a MESMA
+     * empresa em que ele entrou. Sem isto, um usuario com acesso a duas
+     * empresas trocava de empresa - e de papel - a cada renovacao de token,
+     * silenciosamente.
+     */
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
     /** SHA-256 do token. O token em si nunca e persistido. */
     tokenHash: varchar("token_hash", { length: 64 }).notNull(),
     expiresAt: instant("expires_at").notNull(),

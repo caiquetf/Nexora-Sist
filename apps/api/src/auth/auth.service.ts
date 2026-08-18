@@ -17,7 +17,7 @@ import {
   type Executor,
   type Role,
 } from "@nexora/core";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { loadEnv } from "../config/env";
 import { DATABASE } from "../persistence/database.module";
@@ -187,10 +187,13 @@ export class AuthService {
         const [user] = await tx.select().from(users).where(eq(users.id, stored.userId)).limit(1);
         if (!user || !user.isActive) throw new UnauthorizedException("Sessao invalida.");
 
+        // A empresa vem da SESSAO, nao da primeira da lista de acessos do
+        // usuario. O acesso e reconferido a cada renovacao, e o papel relido:
+        // quem foi removido da empresa perde a sessao no proximo refresh, e
+        // quem foi rebaixado de admin para viewer renova ja como viewer.
         const options = await this.companiesFor(user.id, tx);
-        const company = options[0];
-        if (!company)
-          throw new UnauthorizedException("Usuario sem acesso a nenhuma empresa ativa.");
+        const company = options.find((c) => c.id === stored.companyId);
+        if (!company) throw new UnauthorizedException("Sem acesso a esta empresa.");
 
         await tx
           .update(refreshTokens)
@@ -201,6 +204,8 @@ export class AuthService {
           userId: user.id,
           email: user.email,
           companyId: company.id,
+          // O papel tambem e relido: um usuario rebaixado de admin para viewer
+          // assume o papel novo na renovacao.
           role: company.role,
           sessionNonce: user.sessionNonce,
           familyId: stored.familyId,
@@ -394,6 +399,7 @@ export class AuthService {
     await tx.insert(refreshTokens).values({
       userId: params.userId,
       familyId: params.familyId,
+      companyId: params.companyId,
       tokenHash: hashToken(refreshToken),
       expiresAt: new Date(Date.now() + this.env.REFRESH_TOKEN_TTL_DAYS * 86_400_000),
       createdIp: params.meta.ipAddress ?? null,
@@ -452,5 +458,3 @@ export class AuthService {
     );
   }
 }
-
-export const NOW = sql`now()`;

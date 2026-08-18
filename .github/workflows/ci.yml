@@ -58,6 +58,8 @@ jobs:
           GRANT USAGE ON SCHEMA public TO nexora_app;
           ALTER DEFAULT PRIVILEGES FOR ROLE nexora IN SCHEMA public
             GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO nexora_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE nexora IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO nexora_app;
           SQL
 
       - run: pnpm format:check
