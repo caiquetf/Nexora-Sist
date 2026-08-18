@@ -1,5 +1,5 @@
-import { settings, userCompanyAccess, withTenantTransaction } from "@nexora/core";
-import { sql } from "drizzle-orm";
+import { settings, userCompanyAccess, users, withTenantTransaction } from "@nexora/core";
+import { eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createHarness, resetDatabase, seedUser, type Harness } from "./app.harness";
@@ -139,5 +139,71 @@ describe("regressoes de seguranca", () => {
       );
       expect(visiveis.map((s) => s.key)).toContain("core.locale");
     });
+  });
+});
+
+/**
+ * Regressoes de dois defeitos de qualidade encontrados na mesma revisao.
+ */
+describe("regressoes de qualidade", () => {
+  let h: Harness;
+
+  beforeAll(async () => {
+    h = await createHarness();
+  });
+  afterAll(() => h.close());
+  beforeEach(() => resetDatabase(h.db));
+
+  it("o envelope de erro entrega os campos invalidos ao cliente", async () => {
+    const res = await request(h.app.getHttpServer())
+      .post(`${api}/auth/login`)
+      .send({ email: "nao-e-email", password: "" })
+      .expect(400);
+
+    // Antes da correcao vinha `details: []`: o filtro remontava o corpo e
+    // descartava o que o pipe de validacao tinha nomeado, entao o formulario
+    // nao sabia qual campo destacar.
+    expect(res.body.code).toBe("VALIDATION_FAILED");
+    expect(res.body.details.length).toBeGreaterThan(0);
+    expect(res.body.details.map((d: { field: string }) => d.field)).toContain("email");
+    expect(res.body.traceId).toBeTypeOf("string");
+  });
+
+  it("preserva o traceId mesmo quando quem lanca monta o proprio envelope", async () => {
+    const res = await request(h.app.getHttpServer())
+      .post(`${api}/auth/login`)
+      .send({ email: "x", password: "" })
+      .expect(400);
+    expect(res.body.traceId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("mantem updated_at e carimba updated_by a cada alteracao", async () => {
+    const user = await seedUser(h.db);
+    const antes = (await h.db.select().from(users).where(eq(users.id, user.userId)))[0]!;
+    expect(antes.updatedBy).toBeNull();
+
+    await new Promise((r) => setTimeout(r, 10));
+    await withTenantTransaction(
+      h.appDb,
+      user.companyId,
+      (tx) => tx.update(users).set({ name: "Nome Alterado" }).where(eq(users.id, user.userId)),
+      user.userId,
+    );
+
+    const depois = (await h.db.select().from(users).where(eq(users.id, user.userId)))[0]!;
+    // Antes da correcao a coluna ficava congelada na criacao - existia,
+    // documentada, e mentia.
+    expect(depois.updatedAt.getTime()).toBeGreaterThan(antes.updatedAt.getTime());
+    expect(depois.updatedBy).toBe(user.userId);
+  });
+
+  it("deixa updated_by nulo quando quem escreveu foi o sistema, sem usuario", async () => {
+    const user = await seedUser(h.db);
+    await withTenantTransaction(h.appDb, user.companyId, (tx) =>
+      tx.update(users).set({ name: "Rotina" }).where(eq(users.id, user.userId)),
+    );
+    const depois = (await h.db.select().from(users).where(eq(users.id, user.userId)))[0]!;
+    expect(depois.updatedBy).toBeNull();
+    expect(depois.name).toBe("Rotina");
   });
 });

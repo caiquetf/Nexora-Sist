@@ -43,11 +43,16 @@ export async function withTenantTransaction<T>(
   db: Database,
   companyId: string,
   fn: (tx: Executor) => Promise<T>,
+  userId?: string,
 ): Promise<T> {
   return db.transaction(async (tx) => {
     // Parametrizado: `companyId` vem de um token ja verificado, mas interpolar
     // identificador em SQL nunca e um habito que se abre uma excecao.
     await tx.execute(sql`SELECT set_config('app.company_id', ${companyId}, true)`);
+    // Alimenta o gatilho que mantem `updated_by` (0005_updated_at_trigger.sql).
+    // Ausente, a coluna fica nula - a resposta honesta quando quem escreveu foi
+    // o sistema, e nao uma pessoa.
+    await tx.execute(sql`SELECT set_config('app.user_id', ${userId ?? ""}, true)`);
     return fn(tx);
   });
 }

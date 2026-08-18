@@ -29,10 +29,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
+      // Quem lanca pode ter montado o envelope inteiro - e o caso do
+      // ZodValidationPipe, que nomeia cada campo invalido. Reconstruir o corpo
+      // aqui descartava esses detalhes, e o formulario ficava sem saber qual
+      // campo destacar; sobrava um erro solto no topo da tela.
+      const thrown = exception.getResponse();
+      const carried =
+        typeof thrown === "object" && thrown !== null ? (thrown as Partial<ApiError>) : {};
+
       const body: ApiError = {
-        code: codeForStatus(status),
-        message: exception.message,
-        details: [],
+        code: carried.code ?? codeForStatus(status),
+        message: carried.message ?? exception.message,
+        details: Array.isArray(carried.details) ? carried.details : [],
         traceId,
       };
       response.status(status).json(body);
