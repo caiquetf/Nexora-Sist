@@ -1,4 +1,5 @@
 import { Controller, Get } from "@nestjs/common";
+import { Public } from "../auth/public.decorator";
 import type { HealthResponse } from "@nexora/contracts";
 import { HealthService } from "./health.service";
 
@@ -13,6 +14,7 @@ export class HealthController {
    * detalhe de erro (SECURITY.md 4).
    */
   @Get()
+  @Public()
   async check(): Promise<HealthResponse> {
     return this.health.check();
   }

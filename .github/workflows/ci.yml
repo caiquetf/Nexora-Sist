@@ -63,11 +63,13 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
-      - name: Testes
+      # Cobertura em vez de teste solto: os limites minimos estao nos
+      # vitest.config.ts e reprovam o PR que os fure.
+      - name: Testes e cobertura
         env:
           TEST_ADMIN_DATABASE_URL: postgresql://nexora:nexora@localhost:5432/nexora_test
           TEST_APP_DATABASE_URL: postgresql://nexora_app:nexora@localhost:5432/nexora_test
-        run: pnpm test
+        run: pnpm test:coverage
       - run: pnpm build
 
   docker:

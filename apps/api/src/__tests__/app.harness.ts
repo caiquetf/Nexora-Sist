@@ -1,0 +1,127 @@
+import { Test } from "@nestjs/testing";
+import { INestApplication, Logger } from "@nestjs/common";
+import {
+  companies,
+  createDatabase,
+  createPool,
+  hashPassword,
+  runMigrations,
+  userCompanyAccess,
+  users,
+  type Database,
+  type Role,
+} from "@nexora/core";
+import { sql } from "drizzle-orm";
+import { uuidv7 } from "uuidv7";
+import { resolve } from "node:path";
+import { AppModule } from "../app.module";
+import { HttpExceptionFilter } from "../common/http-exception.filter";
+
+// Sem `import.meta`: a API compila para CommonJS, e o vitest roda com o
+// diretorio do pacote como cwd.
+const MIGRATIONS_DIR =
+  process.env.MIGRATIONS_DIR ?? resolve(process.cwd(), "../../database/migrations");
+
+export const TEST_DATABASE_URL =
+  process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://nexora@127.0.0.1:5432/nexora_test";
+
+export interface Harness {
+  readonly app: INestApplication;
+  readonly db: Database;
+  close(): Promise<void>;
+}
+
+/**
+ * Sobe a aplicacao inteira contra o banco de teste.
+ *
+ * Deliberadamente sem mocks: o que interessa provar aqui e o comportamento das
+ * rotas com guards globais, banco real e Argon2 real. Um teste com repositorio
+ * falso provaria que o teste combina com o teste.
+ */
+export async function createHarness(): Promise<Harness> {
+  process.env.DATABASE_URL = TEST_DATABASE_URL;
+  process.env.NODE_ENV = "development";
+  // O limitador conta por IP, e todo o teste sai do mesmo. Desligado aqui para
+  // que os casos de autenticacao testem autenticacao; o limitador tem os
+  // proprios testes em rate-limit.test.ts.
+  process.env.RATE_LIMIT_ENABLED = "false";
+
+  const pool = createPool(TEST_DATABASE_URL, 5);
+  const db = createDatabase(pool);
+  await runMigrations(db, MIGRATIONS_DIR);
+
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const app = moduleRef.createNestApplication({ logger: false });
+  app.useGlobalFilters(new HttpExceptionFilter());
+  app.setGlobalPrefix("api/v1");
+  await app.init();
+
+  // O aviso de chave efemera e esperado nos testes; silencia o ruido.
+  Logger.overrideLogger(false);
+
+  return {
+    app,
+    db,
+    close: async () => {
+      await app.close();
+      await pool.end();
+    },
+  };
+}
+
+export async function resetDatabase(db: Database): Promise<void> {
+  await db.execute(sql`
+    TRUNCATE TABLE
+      audit_log, document_sequences, settings,
+      password_reset_tokens, refresh_tokens,
+      user_branch_access, user_company_access,
+      branches, users, companies
+    RESTART IDENTITY CASCADE
+  `);
+}
+
+export interface SeededUser {
+  readonly userId: string;
+  readonly companyId: string;
+  readonly email: string;
+  readonly password: string;
+}
+
+/** Cria uma empresa e um usuario com acesso a ela. */
+export async function seedUser(
+  db: Database,
+  options: { email?: string; password?: string; role?: Role; companyId?: string } = {},
+): Promise<SeededUser> {
+  const email = options.email ?? `user-${uuidv7()}@exemplo.com.br`;
+  const password = options.password ?? "senha-de-teste-longa";
+
+  let companyId = options.companyId;
+  if (!companyId) {
+    const [company] = await db
+      .insert(companies)
+      .values({
+        legalName: `Empresa ${uuidv7().slice(0, 8)}`,
+        document: String(Date.now()) + Math.floor(Math.random() * 1000),
+      })
+      .returning();
+    companyId = company!.id;
+  }
+
+  const [user] = await db
+    .insert(users)
+    .values({
+      email,
+      name: "Usuario de Teste",
+      passwordHash: await hashPassword(password),
+      sessionNonce: uuidv7(),
+    })
+    .returning();
+
+  await db.insert(userCompanyAccess).values({
+    userId: user!.id,
+    companyId,
+    role: options.role ?? "admin",
+  });
+
+  return { userId: user!.id, companyId, email, password };
+}

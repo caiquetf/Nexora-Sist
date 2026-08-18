@@ -1,4 +1,6 @@
 import { Module } from "@nestjs/common";
+import { AuthModule } from "./auth/auth.module";
+import { DatabaseModule } from "./persistence/database.module";
 import { HealthModule } from "./health/health.module";
 
 /**
@@ -8,5 +10,5 @@ import { HealthModule } from "./health/health.module";
  * partir do manifesto (MODULE_SYSTEM.md 5), e nao listados aqui a mao. O kernel
  * nunca importa um modulo de negocio diretamente.
  */
-@Module({ imports: [HealthModule] })
+@Module({ imports: [DatabaseModule, AuthModule, HealthModule] })
 export class AppModule {}

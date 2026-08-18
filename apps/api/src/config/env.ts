@@ -12,6 +12,37 @@ const envSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3001),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL e obrigatoria"),
+
+  // Par de chaves EdDSA. Obrigatorio em producao; ausente em desenvolvimento
+  // gera um par efemero em memoria (ver KeysService).
+  JWT_PRIVATE_KEY_PATH: z.string().optional(),
+  JWT_PUBLIC_KEY_PATH: z.string().optional(),
+
+  /** Vida do token de acesso. Curta de proposito: a revogacao real vem do nonce. */
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+  /** Vida do refresh token. */
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  /** Tentativas de login erradas antes do bloqueio temporario. */
+  LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  /** Duracao do bloqueio por forca bruta. */
+  LOGIN_LOCK_MINUTES: z.coerce.number().int().positive().default(15),
+
+  /**
+   * Limite de requisicoes por IP.
+   *
+   * Configuravel porque o valor certo depende da rede do cliente: numa
+   * instalacao acessada de fora, um escritorio inteiro sai por um unico IP
+   * publico (NAT), e um teto pensado para um usuario derrubaria trinta. Na LAN
+   * cada maquina tem o proprio IP e o padrao serve.
+   *
+   * `false` desliga o limitador. Existe para o ambiente de teste, onde todas as
+   * requisicoes vem do mesmo IP; em producao mantenha ligado.
+   */
+  RATE_LIMIT_ENABLED: z
+    .string()
+    .default("true")
+    .transform((v) => v !== "false"),
+  RATE_LIMIT_DEFAULT_PER_MINUTE: z.coerce.number().int().positive().default(300),
 });
 
 export type Env = z.infer<typeof envSchema>;

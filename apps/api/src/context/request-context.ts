@@ -1,0 +1,55 @@
+import { createParamDecorator, type ExecutionContext } from "@nestjs/common";
+import type { Role, TenantScope } from "@nexora/core";
+import type { Request } from "express";
+
+/**
+ * Quem esta fazendo a requisicao, por qual empresa e a partir de qual filial.
+ *
+ * Montado uma vez pelo AuthGuard e carregado no objeto da requisicao. Todo
+ * repositorio recebe o escopo daqui, nunca de um parametro que o cliente possa
+ * escolher - `companyId` vindo do corpo ou da query seria exatamente a porta
+ * que o isolamento multiempresa existe para fechar.
+ */
+export interface RequestContext extends TenantScope {
+  readonly userId: string;
+  readonly companyId: string;
+  readonly branchId?: string;
+  readonly role: Role;
+  readonly email: string;
+  readonly ipAddress?: string;
+  readonly userAgent?: string;
+}
+
+/** Chave sob a qual o contexto viaja no objeto da requisicao. */
+export const CONTEXT_KEY = "nexoraContext" as const;
+
+export interface RequestWithContext extends Request {
+  [CONTEXT_KEY]?: RequestContext;
+}
+
+export function setRequestContext(req: RequestWithContext, context: RequestContext): void {
+  req[CONTEXT_KEY] = context;
+}
+
+export function getRequestContext(req: RequestWithContext): RequestContext | undefined {
+  return req[CONTEXT_KEY];
+}
+
+/**
+ * Injeta o contexto no handler: `create(@Body() dto, @Ctx() ctx: RequestContext)`.
+ *
+ * Lanca se ausente em vez de devolver `undefined`: uma rota que pede contexto e
+ * nao passou pelo AuthGuard e um erro de composicao, e falhar alto na primeira
+ * requisicao e melhor do que um `undefined` que vira consulta sem escopo.
+ */
+export const Ctx = createParamDecorator((_data: unknown, ctx: ExecutionContext): RequestContext => {
+  const request = ctx.switchToHttp().getRequest<RequestWithContext>();
+  const context = getRequestContext(request);
+  if (!context) {
+    throw new Error(
+      "RequestContext ausente. A rota pede @Ctx() mas nao passou pelo AuthGuard - " +
+        "verifique se ela nao esta marcada com @Public().",
+    );
+  }
+  return context;
+});

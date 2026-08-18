@@ -1,0 +1,456 @@
+import { randomBytes } from "node:crypto";
+import { BadRequestException, Inject, Injectable, UnauthorizedException } from "@nestjs/common";
+import {
+  companies,
+  equalizeTiming,
+  generateRefreshToken,
+  hashPassword,
+  hashToken,
+  passwordResetTokens,
+  recordAudit,
+  refreshTokens,
+  signAccessToken,
+  userCompanyAccess,
+  users,
+  verifyPassword,
+  type Database,
+  type Executor,
+  type Role,
+} from "@nexora/core";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { uuidv7 } from "uuidv7";
+import { loadEnv } from "../config/env";
+import { DATABASE } from "../persistence/database.module";
+import { KeysService } from "./keys.service";
+import type { ChangePasswordInput, LoginInput } from "./auth.dto";
+
+export interface SessionTokens {
+  readonly accessToken: string;
+  readonly refreshToken: string;
+  readonly expiresInSeconds: number;
+}
+
+export interface CompanyOption {
+  readonly id: string;
+  readonly name: string;
+  readonly role: Role;
+}
+
+export interface RequestMeta {
+  readonly ipAddress?: string | undefined;
+  readonly userAgent?: string | undefined;
+}
+
+/**
+ * Autenticacao: login, rotacao de sessao, troca e recuperacao de senha.
+ *
+ * Uma regra atravessa todo este servico: nenhuma resposta revela se um e-mail
+ * existe. Login errado, e-mail inexistente e conta bloqueada devolvem a MESMA
+ * mensagem, e o caminho do e-mail desconhecido paga o mesmo custo de CPU do
+ * caminho normal - senao o cronometro enumera a base de usuarios
+ * (SECURITY.md 4).
+ */
+@Injectable()
+export class AuthService {
+  private readonly env = loadEnv();
+
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly keys: KeysService,
+  ) {}
+
+  async login(
+    input: LoginInput,
+    meta: RequestMeta = {},
+  ): Promise<SessionTokens | { companies: CompanyOption[] }> {
+    const email = input.email.trim().toLowerCase();
+    const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1);
+
+    if (!user) {
+      // Paga o custo do Argon2 mesmo sem usuario, para que os dois caminhos
+      // levem o mesmo tempo.
+      await equalizeTiming();
+      await this.auditFailure(email, meta, "unknown_email");
+      throw new UnauthorizedException("E-mail ou senha invalidos.");
+    }
+
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      await equalizeTiming();
+      await this.auditFailure(email, meta, "locked", user.id);
+      throw new UnauthorizedException("E-mail ou senha invalidos.");
+    }
+
+    const ok = await verifyPassword(input.password, user.passwordHash);
+    if (!ok) {
+      await this.registerFailedAttempt(user.id, user.failedLoginAttempts);
+      await this.auditFailure(email, meta, "wrong_password", user.id);
+      throw new UnauthorizedException("E-mail ou senha invalidos.");
+    }
+
+    // Conta desativada responde igual: quem foi desligado nao precisa descobrir
+    // que a conta existe, e quem sonda nao aprende nada.
+    if (!user.isActive || user.deletedAt) {
+      await this.auditFailure(email, meta, "inactive", user.id);
+      throw new UnauthorizedException("E-mail ou senha invalidos.");
+    }
+
+    const options = await this.companiesFor(user.id);
+    if (options.length === 0) {
+      await this.auditFailure(email, meta, "no_company", user.id);
+      throw new UnauthorizedException("Usuario sem acesso a nenhuma empresa ativa.");
+    }
+
+    const chosen = input.companyId
+      ? options.find((c) => c.id === input.companyId)
+      : options.length === 1
+        ? options[0]
+        : undefined;
+
+    if (!chosen) {
+      if (input.companyId) throw new UnauthorizedException("Sem acesso a esta empresa.");
+      // Mais de uma empresa e nenhuma escolhida: devolve as opcoes, sem token.
+      return { companies: options };
+    }
+
+    return this.db.transaction(async (tx) => {
+      await tx
+        .update(users)
+        .set({ failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() })
+        .where(eq(users.id, user.id));
+
+      const tokens = await this.issueSession(tx, {
+        userId: user.id,
+        email: user.email,
+        companyId: chosen.id,
+        role: chosen.role,
+        sessionNonce: user.sessionNonce,
+        familyId: uuidv7(),
+        meta,
+      });
+
+      await recordAudit(tx, {
+        companyId: chosen.id,
+        userId: user.id,
+        action: "core.user.login",
+        entityType: "user",
+        entityId: user.id,
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      });
+
+      return tokens;
+    });
+  }
+
+  /**
+   * Troca o refresh token por um par novo.
+   *
+   * Rotacao com deteccao de reuso: um token so pode ser consumido uma vez. Se
+   * um token ja consumido reaparecer, so ha duas explicacoes - copia roubada ou
+   * cliente com bug - e nas duas a resposta certa e derrubar a FAMILIA inteira,
+   * nao apenas aquele token. O atacante perde a sessao junto com a vitima, e a
+   * vitima percebe porque precisa entrar de novo.
+   */
+  async refresh(token: string, meta: RequestMeta = {}): Promise<SessionTokens> {
+    const tokenHash = hashToken(token);
+    let reuseDetected: { familyId: string; userId: string } | null = null;
+
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [stored] = await tx
+          .select()
+          .from(refreshTokens)
+          .where(eq(refreshTokens.tokenHash, tokenHash))
+          .limit(1);
+
+        if (!stored) throw new UnauthorizedException("Sessao invalida.");
+
+        // Familia ja revogada: a sessao morreu numa deteccao anterior. Recusa
+        // sem novo alarme - registrar cada tentativa posterior encheria a
+        // trilha de ecos do mesmo incidente.
+        if (stored.revokedAt) throw new UnauthorizedException("Sessao invalida.");
+
+        // Token JA CONSUMIDO reaparecendo: este e o sinal. So ha duas
+        // explicacoes, copia roubada ou cliente com bug, e nas duas a familia
+        // inteira cai.
+        //
+        // Marcado para tratar FORA desta transacao: revogar aqui e lancar em
+        // seguida desfaria a propria revogacao, porque a excecao faz rollback -
+        // e o atacante seguiria com a sessao que acreditamos ter derrubado.
+        if (stored.consumedAt) {
+          reuseDetected = stored;
+          throw new UnauthorizedException("Sessao invalida.");
+        }
+
+        if (stored.expiresAt <= new Date()) throw new UnauthorizedException("Sessao expirada.");
+
+        const [user] = await tx.select().from(users).where(eq(users.id, stored.userId)).limit(1);
+        if (!user || !user.isActive) throw new UnauthorizedException("Sessao invalida.");
+
+        const options = await this.companiesFor(user.id, tx);
+        const company = options[0];
+        if (!company)
+          throw new UnauthorizedException("Usuario sem acesso a nenhuma empresa ativa.");
+
+        await tx
+          .update(refreshTokens)
+          .set({ consumedAt: new Date() })
+          .where(eq(refreshTokens.id, stored.id));
+
+        return this.issueSession(tx, {
+          userId: user.id,
+          email: user.email,
+          companyId: company.id,
+          role: company.role,
+          sessionNonce: user.sessionNonce,
+          familyId: stored.familyId,
+          meta,
+        });
+      });
+    } finally {
+      // Transacao propria, ja fora da que foi revertida, para que a revogacao
+      // e a trilha sobrevivam ao erro que as motivou.
+      if (reuseDetected) await this.revokeFamily(reuseDetected, meta);
+    }
+  }
+
+  /**
+   * Derruba toda a familia de refresh tokens originada de um login.
+   *
+   * Chamada quando um token ja consumido reaparece. Nao ha como saber se quem
+   * reapresentou foi o atacante ou a vitima, entao os dois perdem a sessao: e a
+   * unica escolha que nao deixa o atacante dentro, e a vitima percebe porque
+   * precisa entrar de novo.
+   */
+  private async revokeFamily(
+    target: { familyId: string; userId: string },
+    meta: RequestMeta,
+  ): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(refreshTokens)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(refreshTokens.familyId, target.familyId), isNull(refreshTokens.revokedAt)));
+      await recordAudit(tx, {
+        userId: target.userId,
+        action: "core.session.refresh_reuse_detected",
+        entityType: "user",
+        entityId: target.userId,
+        outcome: "failure",
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      });
+    });
+  }
+
+  /**
+   * Encerra a sessao.
+   *
+   * Gira o nonce do usuario, o que invalida na hora TODO token de acesso ja
+   * emitido - inclusive os que ainda nao expiraram, e sem manter lista negra.
+   */
+  async logout(userId: string, meta: RequestMeta = {}): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await this.rotateSessionNonce(tx, userId);
+      await recordAudit(tx, {
+        userId,
+        action: "core.user.logout",
+        entityType: "user",
+        entityId: userId,
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      });
+    });
+  }
+
+  async changePassword(
+    userId: string,
+    input: ChangePasswordInput,
+    meta: RequestMeta = {},
+  ): Promise<void> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) throw new UnauthorizedException("Sessao invalida.");
+
+    if (!(await verifyPassword(input.currentPassword, user.passwordHash))) {
+      throw new BadRequestException("Senha atual incorreta.");
+    }
+
+    const passwordHash = await hashPassword(input.newPassword);
+    await this.db.transaction(async (tx) => {
+      await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
+      // Trocar a senha derruba todas as sessoes: se a troca foi motivada por
+      // suspeita de invasao, deixar a sessao do invasor viva anularia o gesto.
+      await this.rotateSessionNonce(tx, userId);
+      await recordAudit(tx, {
+        userId,
+        action: "core.user.password_change",
+        entityType: "user",
+        entityId: userId,
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      });
+    });
+  }
+
+  /**
+   * Inicia a recuperacao de senha.
+   *
+   * Devolve o token apenas para o chamador interno (o envio por e-mail chega na
+   * Fase 4 junto com as notificacoes). A resposta HTTP e sempre a mesma, exista
+   * ou nao o e-mail.
+   */
+  async requestPasswordReset(email: string): Promise<string | null> {
+    const [user] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.email, email.trim().toLowerCase()))
+      .limit(1);
+    if (!user || !user.isActive) return null;
+
+    const token = randomBytes(32).toString("base64url");
+    await this.db.insert(passwordResetTokens).values({
+      userId: user.id,
+      tokenHash: hashToken(token),
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+    });
+    return token;
+  }
+
+  async confirmPasswordReset(token: string, newPassword: string): Promise<void> {
+    const tokenHash = hashToken(token);
+    const passwordHash = await hashPassword(newPassword);
+
+    await this.db.transaction(async (tx) => {
+      const [stored] = await tx
+        .select()
+        .from(passwordResetTokens)
+        .where(eq(passwordResetTokens.tokenHash, tokenHash))
+        .limit(1);
+
+      if (!stored || stored.usedAt || stored.expiresAt <= new Date()) {
+        throw new BadRequestException("Token invalido ou expirado.");
+      }
+
+      await tx
+        .update(passwordResetTokens)
+        .set({ usedAt: new Date() })
+        .where(eq(passwordResetTokens.id, stored.id));
+      await tx.update(users).set({ passwordHash }).where(eq(users.id, stored.userId));
+      await this.rotateSessionNonce(tx, stored.userId);
+      await recordAudit(tx, {
+        userId: stored.userId,
+        action: "core.user.password_reset",
+        entityType: "user",
+        entityId: stored.userId,
+      });
+    });
+  }
+
+  /** Empresas ativas as quais o usuario tem acesso, com o papel em cada uma. */
+  async companiesFor(userId: string, executor: Executor = this.db): Promise<CompanyOption[]> {
+    const rows = await executor
+      .select({
+        id: companies.id,
+        name: companies.legalName,
+        role: userCompanyAccess.role,
+      })
+      .from(userCompanyAccess)
+      .innerJoin(companies, eq(companies.id, userCompanyAccess.companyId))
+      .where(
+        and(
+          eq(userCompanyAccess.userId, userId),
+          eq(userCompanyAccess.isActive, true),
+          eq(companies.isActive, true),
+          isNull(companies.deletedAt),
+        ),
+      );
+    return rows;
+  }
+
+  private async issueSession(
+    tx: Executor,
+    params: {
+      userId: string;
+      email: string;
+      companyId: string;
+      role: Role;
+      sessionNonce: string;
+      familyId: string;
+      meta: RequestMeta;
+    },
+  ): Promise<SessionTokens> {
+    const accessToken = await signAccessToken(
+      {
+        sub: params.userId,
+        companyId: params.companyId,
+        role: params.role,
+        snonce: params.sessionNonce,
+      },
+      this.keys.privateKey,
+      this.env.ACCESS_TOKEN_TTL_SECONDS,
+    );
+
+    const refreshToken = generateRefreshToken();
+    await tx.insert(refreshTokens).values({
+      userId: params.userId,
+      familyId: params.familyId,
+      tokenHash: hashToken(refreshToken),
+      expiresAt: new Date(Date.now() + this.env.REFRESH_TOKEN_TTL_DAYS * 86_400_000),
+      createdIp: params.meta.ipAddress ?? null,
+    });
+
+    return { accessToken, refreshToken, expiresInSeconds: this.env.ACCESS_TOKEN_TTL_SECONDS };
+  }
+
+  private async rotateSessionNonce(tx: Executor, userId: string): Promise<void> {
+    await tx.update(users).set({ sessionNonce: uuidv7() }).where(eq(users.id, userId));
+    await tx
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
+  }
+
+  /**
+   * Conta a tentativa errada e bloqueia ao passar do limite.
+   *
+   * O bloqueio e temporario, nunca permanente: bloqueio definitivo transforma
+   * um ataque de forca bruta em negacao de servico contra o usuario legitimo,
+   * que e justamente o que o atacante queria.
+   */
+  private async registerFailedAttempt(userId: string, current: number): Promise<void> {
+    const attempts = current + 1;
+    const shouldLock = attempts >= this.env.LOGIN_MAX_ATTEMPTS;
+    await this.db
+      .update(users)
+      .set({
+        failedLoginAttempts: attempts,
+        lockedUntil: shouldLock
+          ? new Date(Date.now() + this.env.LOGIN_LOCK_MINUTES * 60_000)
+          : null,
+      })
+      .where(eq(users.id, userId));
+  }
+
+  private async auditFailure(
+    email: string,
+    meta: RequestMeta,
+    reason: string,
+    userId?: string,
+  ): Promise<void> {
+    await this.db.transaction((tx) =>
+      recordAudit(tx, {
+        userId,
+        action: "core.user.login",
+        entityType: "user",
+        // O e-mail tentado fica na trilha: e o que permite ver um ataque em
+        // andamento. Nao ha senha nem token aqui.
+        after: { email, reason },
+        outcome: "failure",
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      }),
+    );
+  }
+}
+
+export const NOW = sql`now()`;
