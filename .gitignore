@@ -1,0 +1,25 @@
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.turbo/
+
+# Ambiente - NUNCA versionar .env real (LICENSING.md 12 / briefing 64)
+.env
+.env.*
+!.env.example
+
+# Licenca de instalacao e segredos
+*.nexora-license
+secrets/
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Sistema
+.DS_Store
+Thumbs.db
+*.log

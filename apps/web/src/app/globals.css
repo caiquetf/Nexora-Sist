@@ -1,0 +1,16 @@
+/* Reset minimo. O design system entra na Fase 4 (ROADMAP.md). */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  line-height: 1.5;
+}

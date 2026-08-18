@@ -1,0 +1,89 @@
+# NEXORA ERP
+
+Plataforma ERP modular, on-premise, para pequenas e médias empresas.
+
+> **Repositório privado e proprietário.** Ver `LICENSE` e `LICENSING.md`.
+
+---
+
+## O que é
+
+Um ERP que roda no servidor do cliente. Os dados operacionais ficam no ambiente
+do cliente e pertencem a ele — em qualquer circunstância, inclusive licença
+vencida. O produto é vendido como um núcleo mais os módulos que cada cliente
+contrata.
+
+- **Monólito modular** — um processo, um banco, domínios separados por fronteira
+  verificada em CI. Não é microserviço, e isso é uma decisão, não uma etapa.
+- **Licenciamento assinado** — verificação offline por Ed25519, aplicada no
+  backend. Módulo não contratado responde 403, não fica apenas escondido no menu.
+- **API REST versionada** — a mesma API atende a interface web, e depois PDV,
+  e-commerce, marketplace e integrações.
+
+## Estado atual
+
+**Fase 0 — fundação.** Nenhum módulo de negócio existe ainda. O que está de pé:
+monorepo verificado (lint, tipos, testes e build passando), API NestJS com health
+check, interface Next.js, empacotamento Docker e CI completo.
+
+Roadmap das 17 fases em [`ROADMAP.md`](ROADMAP.md).
+
+## Documentação
+
+| Documento                                            | O que responde                                                                          |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md)                 | Stack, topologia, kernel, modelo de dados, API, riscos                                  |
+| [`MODULE_SYSTEM.md`](MODULE_SYSTEM.md)               | Como um módulo é declarado, ativado, licenciado e isolado                               |
+| [`LICENSING.md`](LICENSING.md)                       | Licença assinada, edições, expiração, limites honestos da proteção                      |
+| [`SECURITY.md`](SECURITY.md)                         | Modelo de ameaça, controles, o que proteção de código realmente entrega                 |
+| [`ROADMAP.md`](ROADMAP.md)                           | As 17 fases, com marcos e prazos aproximados                                            |
+| [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) | Política de licenças de dependência                                                     |
+| [`CELERP_ANALYSIS.md`](CELERP_ANALYSIS.md)           | Análise do Celerp como referência arquitetural, e por que nenhum código dele entra aqui |
+
+## Desenvolvimento
+
+Requisitos: Node 22+, pnpm 10+, Docker.
+
+```bash
+pnpm install
+cp .env.example .env
+docker compose up          # postgres + api + web
+```
+
+Interface em http://localhost:3000, API em http://localhost:3001/api/v1/health.
+
+```bash
+pnpm lint          # ESLint, incluindo as regras de fronteira entre módulos
+pnpm typecheck     # TypeScript strict
+pnpm test          # Vitest
+pnpm build         # Turborepo
+```
+
+Os quatro rodam no CI e precisam passar para um PR ser mesclado.
+
+## Estrutura
+
+```
+apps/
+  api/              NestJS — host da aplicação
+  web/              Next.js — interface
+packages/
+  core/             kernel: tenancy, identity, authorization, licensing,
+                    modules, audit, ledger, money, numbering
+  contracts/        DTOs e schemas Zod compartilhados entre API e web
+modules/            módulos de negócio (a partir da Fase 5)
+database/           migrations e seeds do kernel
+infrastructure/     Docker, Nginx, instalador
+scripts/            utilitários de build e verificação
+```
+
+## Convenções
+
+- **Dinheiro nunca passa por `number`.** Decimal em memória, `NUMERIC` no banco.
+  Ver `packages/core/src/money`.
+- **Um módulo nunca importa outro módulo.** Evento de domínio ou porta declarada
+  pelo consumidor. Verificado por lint.
+- **Toda listagem filtra, ordena e pagina em SQL.** Nunca carregar a tabela para
+  filtrar em memória.
+- **Comentário explica o porquê**, não o quê.
+- Commits em [Conventional Commits](https://www.conventionalcommits.org/).

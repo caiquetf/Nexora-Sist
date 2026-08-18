@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# O pipeline impede que codigo quebrado chegue a branch principal (briefing 63).
+# Nenhum job aqui precisa de segredo: a chave privada de licenciamento nunca
+# entra no CI (LICENSING.md 4.4).
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  verify:
+    name: Lint, tipos, testes e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  docker:
+    name: Imagens Docker constroem
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build da API
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infrastructure/docker/api.Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build da interface
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infrastructure/docker/web.Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  licenses:
+    name: Licencas de dependencia
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Reprova o PR se entrar dependencia com licenca proibida
+      # (THIRD_PARTY_LICENSES.md 1.2).
+      - run: node scripts/check-licenses.mjs
+
+  # Check unico exigido pela protecao de branch: passa somente quando todos
+  # os anteriores passaram.
+  ci:
+    name: CI
+    needs: [verify, docker, licenses]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar resultados
+        run: |
+          for r in "${{ needs.verify.result }}" "${{ needs.docker.result }}" "${{ needs.licenses.result }}"; do
+            if [ "$r" != "success" ]; then
+              echo "Um ou mais jobs falharam."
+              exit 1
+            fi
+          done
+          echo "Todos os jobs passaram."

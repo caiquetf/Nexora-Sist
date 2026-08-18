@@ -1,0 +1,287 @@
+# MODULE_SYSTEM.md
+
+Sistema de módulos do NEXORA ERP.
+
+- **Status:** aprovado — base para a Fase 2
+- **Versão:** 0.1
+
+---
+
+## 1. Objetivo
+
+Um módulo é a unidade de:
+
+- **domínio** — um conjunto coeso de regras de negócio;
+- **empacotamento** — código, schema, migrations, testes e telas juntos;
+- **licenciamento** — a menor coisa que se vende separadamente;
+- **evolução** — versionado e atualizado com o produto.
+
+Requisitos que o sistema precisa satisfazer (§6 do briefing): um módulo deve
+poder ser instalado, ativado, desativado, atualizado, licenciado, versionado e
+identificado pelo sistema — e novos módulos devem entrar **sem alteração profunda
+no kernel**.
+
+---
+
+## 2. Anatomia
+
+```
+modules/sales/
+├── module.manifest.ts        identidade, dependências, permissões, slots
+├── package.json              @nexora/module-sales
+├── src/
+│   ├── sales.module.ts       @Module do NestJS — ponto de entrada
+│   ├── domain/               entidades, regras, invariantes (sem framework)
+│   ├── application/          casos de uso, portas requeridas
+│   ├── infrastructure/       repositórios, adaptadores
+│   ├── api/                  controllers, DTOs
+│   ├── events/               eventos publicados e assinados
+│   ├── schema/               tabelas Drizzle deste módulo
+│   ├── migrations/           migrations deste módulo
+│   └── permissions.ts        permissões declaradas
+├── web/                      telas Next.js deste módulo
+└── tests/
+```
+
+Regra: **tudo que é do módulo mora no módulo.** Nenhuma tabela de vendas em
+`database/migrations/`; nenhuma permissão de vendas no kernel.
+
+---
+
+## 3. Manifesto
+
+```ts
+export default defineModule({
+  id: "sales",
+  name: "Vendas",
+  version: "1.0.0",
+
+  // Compatibilidade com o núcleo — impede módulo novo em kernel antigo
+  engine: "^1.0.0",
+
+  // Dependências obrigatórias: sem elas o módulo não ativa
+  dependsOn: ["registry", "inventory"],
+
+  // Opcionais: se presentes, integra; se não, funciona sem
+  softDependsOn: ["finance", "fiscal"],
+
+  // Licenciamento
+  licensable: true,
+  editions: ["professional", "business", "enterprise"],
+
+  // Permissões declaradas por este módulo
+  permissions: [
+    {
+      key: "sales.order.view",
+      label: "Visualizar pedidos",
+      default: ["viewer", "seller", "manager", "admin"],
+    },
+    { key: "sales.order.create", label: "Criar pedidos", default: ["seller", "manager", "admin"] },
+    {
+      key: "sales.order.cancel",
+      label: "Cancelar pedidos",
+      default: ["manager", "admin"],
+      floor: "manager",
+    },
+    {
+      key: "sales.price.discount",
+      label: "Conceder desconto",
+      default: ["manager", "admin"],
+      floor: "seller",
+    },
+  ],
+
+  // Contribuições para pontos de extensão do núcleo
+  slots: {
+    nav: [
+      {
+        group: "Vendas",
+        key: "orders",
+        href: "/sales/orders",
+        label: "Pedidos",
+        order: 20,
+        permission: "sales.order.view",
+      },
+    ],
+    dashboardWidget: [
+      { key: "sales.today", component: "SalesTodayWidget", permission: "sales.order.view" },
+    ],
+    settingsTab: [{ key: "sales", href: "/settings/sales", permission: "sales.settings.manage" }],
+  },
+
+  // Eventos: contrato público do módulo
+  publishes: ["sale.confirmed", "sale.cancelled", "sale.returned"],
+  subscribes: ["stock.unavailable", "payment.received"],
+
+  // Portas que este módulo exige de outros
+  requiresPorts: ["StockAvailabilityPort", "CustomerLookupPort"],
+
+  // Portas que este módulo fornece
+  providesPorts: ["SalesOrderLookupPort"],
+});
+```
+
+O manifesto é **tipado e validado no boot**. Manifesto inválido impede o start —
+não é aviso em log.
+
+---
+
+## 4. Slots
+
+O kernel declara os pontos; o módulo preenche; o kernel nunca importa o módulo.
+
+| Slot               | Onde aparece                             | Contribuição                         |
+| ------------------ | ---------------------------------------- | ------------------------------------ |
+| `nav`              | Menu lateral                             | Item, grupo, ordem, ícone, permissão |
+| `dashboardWidget`  | Dashboard                                | Componente, tamanho, permissão       |
+| `settingsTab`      | Configurações                            | Aba e rota                           |
+| `entityAction`     | Ações de um registro                     | Botão, entidade alvo, permissão      |
+| `listColumn`       | Coluna extra em listagem de outro módulo | Chave, render, entidade              |
+| `importAdapter`    | Importação CSV                           | Nome da fonte, mapeamento            |
+| `reportProvider`   | Central de relatórios                    | Relatórios oferecidos                |
+| `documentTemplate` | Impressão                                | Modelo de documento                  |
+| `onCompanyCreated` | Ciclo de vida                            | Semente inicial do módulo            |
+| `onBranchCreated`  | Ciclo de vida                            | Semente por filial                   |
+
+Toda contribuição de slot que aparece na interface carrega uma `permission` e é
+filtrada **duas vezes**: no servidor, ao montar a resposta, e no guard da rota
+correspondente. O menu escondido nunca é a proteção.
+
+---
+
+## 5. Ciclo de vida
+
+```
+   DISPONÍVEL          código presente na instalação
+        │
+        │  licença concede o módulo
+        ▼
+   LICENCIADO          pode ser ativado
+        │
+        │  admin ativa  →  migrations aplicadas  →  slots registrados
+        ▼
+      ATIVO            operando
+        │
+        │  admin desativa
+        ▼
+     INATIVO           rotas 403, menu oculto, DADOS PRESERVADOS
+```
+
+**Regras invioláveis:**
+
+1. **Desativar nunca apaga dado.** Módulo inativo esconde funcionalidade e
+   bloqueia escrita. Os dados continuam no banco, exportáveis. Remoção de dados é
+   ação separada, explícita, confirmada e auditada.
+2. **Licença expirada não desativa retroativamente o passado.** Ver
+   `LICENSING.md` §6.
+3. **Ativação é transacional.** Migrations e registro em uma transação: se
+   falhar, o módulo volta a INATIVO com o erro registrado, e o sistema continua
+   operando.
+4. **Ativação não exige restart.** Diferença deliberada em relação ao Celerp, que
+   carrega módulos apenas no start. O registro de módulos é estrutura viva:
+   ativar registra rotas, slots e listeners em tempo de execução. Isso custa mais
+   engenharia no kernel e evita janela de indisponibilidade no servidor do
+   cliente.
+
+### 5.1 Dependências
+
+Resolvidas por ordenação topológica no boot. Falhas possíveis:
+
+- **Dependência ausente ou não licenciada** → módulo não ativa; mensagem nomeia o
+  que falta. Não sobe pela metade.
+- **Ciclo** → erro de bootstrap. Ciclo entre módulos é defeito de arquitetura.
+- **`engine` incompatível** → módulo não ativa; mensagem indica a versão exigida.
+
+---
+
+## 6. Fronteiras — verificadas por máquina
+
+O Celerp valida a fronteira de licença com varredura AST dos imports e rejeita
+módulo que importa internals protegidos. O Nexora usa a mesma ideia para a
+fronteira arquitetural. **Quatro regras, todas testadas no CI:**
+
+| #   | Regra                               | Verificação                                                                         |
+| --- | ----------------------------------- | ----------------------------------------------------------------------------------- |
+| 1   | Módulo **não importa** outro módulo | `import` de `modules/<outro>` proibido no lint; teste de dependências falha o build |
+| 2   | Kernel **não importa** módulo       | `packages/core` não pode referenciar `modules/*`                                    |
+| 3   | Módulo só usa API pública do kernel | Import de caminho interno (`@nexora/core/src/...`) proibido; só o índice do pacote  |
+| 4   | `domain/` não importa framework     | Camada de domínio sem NestJS, sem Drizzle, sem HTTP                                 |
+
+Módulo precisa de outro módulo? Evento ou porta (`ARCHITECTURE.md` §4.3).
+Não há terceira opção, e a ausência de terceira opção é o que mantém o monólito
+modular sendo modular ao longo dos anos.
+
+---
+
+## 7. Migrations por módulo
+
+Cada módulo tem suas migrations, com prefixo do id:
+
+```
+modules/sales/src/migrations/
+├── 0001_sales_initial.sql
+├── 0002_sales_add_discount_policy.sql
+```
+
+- Ordem: kernel primeiro; depois módulos em ordem topológica.
+- Sob advisory lock do PostgreSQL, com `lock_timeout` e `statement_timeout`
+  (padrão observado no Celerp, correto e replicado).
+- Registro em `nexora_migrations` com id, módulo, checksum e data.
+- **Checksum divergente falha o start.** Migration já aplicada não pode ser
+  editada — é um fato histórico daquela instalação.
+- Toda migration tem `down` testado no CI.
+- Nenhuma tabela de módulo em `database/migrations/`.
+
+---
+
+## 8. Permissões declaradas por módulo
+
+O módulo declara suas permissões; o kernel as valida contra formato
+`<módulo>.<recurso>.<ação>` e as registra em um catálogo fechado. Modelo herdado
+conceitualmente do Celerp, com três propriedades que valem manter:
+
+1. **Papéis independentes.** Estar em `admin` não implica ter as permissões de
+   `manager`. Cada concessão é explícita.
+2. **Piso por permissão** (`floor`), aplicado **na leitura** — override antigo ou
+   editado à mão nunca desce abaixo do piso.
+3. **Falha fechada.** Papel desconhecido não pertence a conjunto nenhum.
+
+Ao desativar um módulo, suas permissões saem da matriz mas as concessões
+**permanecem armazenadas**: reativar restaura a configuração do cliente.
+
+---
+
+## 9. Módulos de terceiros
+
+Fora do escopo das Fases 1–8, mas a arquitetura os prevê desde já, porque
+retrofit disso é caro:
+
+- Módulo de terceiro é pacote npm com o mesmo manifesto.
+- Roda com o mesmo contrato — sem acesso privilegiado ao kernel.
+- **Assinado**: o Nexora verifica assinatura antes de carregar.
+- **Não pode redefinir permissão de outro módulo nem do kernel.**
+- Painel de módulos mostra origem (oficial ou terceiro) e estado da assinatura.
+
+Como no Celerp, os módulos oficiais têm hash registrado em um lockfile verificado
+no CI: módulo oficial adulterado deixa de ser tratado como oficial.
+
+---
+
+## 10. Como criar um módulo
+
+Detalhado em `docs/HOW_TO_CREATE_MODULE.md` (a escrever na Fase 2). Resumo:
+
+```bash
+pnpm nexora:module:new finance
+```
+
+O gerador cria estrutura, manifesto, um caso de uso de exemplo, uma migration,
+um teste e uma tela. Em seguida:
+
+1. Declare permissões em `permissions.ts`.
+2. Declare dependências e slots no manifesto.
+3. Escreva o domínio em `domain/` (sem framework).
+4. Exponha casos de uso em `application/`.
+5. Escreva as tabelas em `schema/` e a migration.
+6. Escreva os testes — o módulo só é considerado pronto com eles (§37).
+7. `pnpm test` roda também os testes de arquitetura da §6.

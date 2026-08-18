@@ -1,0 +1,259 @@
+# ROADMAP.md
+
+Roadmap do NEXORA ERP.
+
+- **Status:** decisões da Fase 0 fechadas em 2026-08-18
+- **Versão:** 0.1
+
+---
+
+## Como ler este documento
+
+As fases seguem a ordem do briefing (§57). As estimativas assumem **um
+desenvolvedor sênior trabalhando com assistência de IA, em dedicação
+significativa** — não são compromisso, são ordem de grandeza para calibrar
+expectativa. Ajuste ao dobro se a dedicação for parcial.
+
+**Regra que vale para todas as fases:** uma funcionalidade só é concluída com
+testes (§37) e documentação atualizada (§38). Fase não fecha com pendência dessas
+duas coisas.
+
+---
+
+## Fase 0 — Fundação e decisões (2–3 semanas)
+
+Nenhum código de negócio. Fecha as decisões que são caras de reverter.
+
+**Decisões fechadas em 2026-08-18** (detalhe em `ARCHITECTURE.md` §11.1):
+
+1. ✅ Stack confirmada — NestJS + Next.js + TypeScript + PostgreSQL + Drizzle + Docker.
+2. ✅ Caminho fiscal — **sidecar**, com porta desenhada para permitir API de
+   terceiros depois sem tocar no módulo de vendas.
+3. ✅ Modelo comercial — **duplo por edição**: assinatura em todas as edições,
+   perpétua + manutenção em Business e Enterprise. Já refletido em
+   `LICENSING.md` §4, §6 e §7.
+4. ✅ Repositório novo e limpo, sem código do Celerp.
+
+**Ainda aberto** (não bloqueia; decidir até o fim da fase): idioma do código,
+nome dos pacotes npm e domínio, composição exata das edições, runtime do sidecar.
+
+**Entregáveis:**
+
+- Repositório novo, privado, limpo — **sem código do Celerp**.
+- Monorepo pnpm + Turborepo com `apps/`, `packages/`, `modules/`.
+- Docker Compose de desenvolvimento (Postgres + API + Web).
+- CI: lint, type check, teste, build, auditoria de dependência, verificação de
+  licença de dependência, varredura de segredo.
+- Proteção da branch principal; padrão de commit (Conventional Commits).
+- Documentos desta pasta migrados para o novo repositório.
+
+**Critério de saída:** `git clone && pnpm install && docker compose up` levanta o
+ambiente, e o CI passa em um PR vazio.
+
+---
+
+## Fase 1 — Kernel (4–6 semanas)
+
+**Entregáveis:** empresa e filial; usuário, autenticação (Argon2id, JWT EdDSA,
+refresh rotativo, nonce de sessão), recuperação de senha; RBAC com catálogo
+fechado; contexto de requisição com escopo; auditoria; log estruturado;
+configurações hierárquicas; `money` (decimal); `numbering`; unidade de trabalho e
+migrations; health check.
+
+**Critério de saída:** dois usuários de empresas diferentes não enxergam dado um
+do outro — provado por teste automatizado. Cobertura do kernel acima de 80%.
+
+---
+
+## Fase 2 — Sistema de módulos (3–4 semanas)
+
+**Entregáveis:** manifesto tipado e validado; registro e ciclo de vida; resolução
+topológica de dependências; slots; migrations por módulo com advisory lock e
+checksum; ativação sem restart; **testes de arquitetura** que barram import entre
+módulos e do kernel para módulo; gerador `pnpm nexora:module:new`;
+`docs/HOW_TO_CREATE_MODULE.md`.
+
+**Critério de saída:** um módulo de exemplo é criado pelo gerador, ativado e
+desativado sem restart, e o CI reprova um PR que faça módulo importar módulo.
+
+---
+
+## Fase 3 — Licenciamento (3–4 semanas)
+
+**Entregáveis:** identidade da instalação; formato e verificação Ed25519 offline
+para **os dois modelos de cobrança** (assinatura e perpétua);
+guards `@RequiresModule` e `@RequiresPermission`; estados e degradação da §6 de
+`LICENSING.md`; painel interno de emissão (fora do artefato do cliente);
+heartbeat tolerante a falha; tela de licença para o administrador.
+
+**Critério de saída:** módulo não licenciado responde 403 em chamada direta à API,
+com o menu escondido apenas como consequência. Licença expirada nunca impede
+exportação nem backup — provado por teste. E, especificamente: **manutenção
+vencida em licença perpétua não altera nada na operação** — também provado por
+teste, porque é a regra mais fácil de quebrar por descuido em uma refatoração
+futura.
+
+---
+
+## Fase 4 — Usuários e permissões, interface base (3–4 semanas)
+
+**Entregáveis:** design system Nexora (identidade própria, §56); shell da
+aplicação responsivo com navegação derivada da licença; **componente de tabela**
+(coluna, filtro, ordenação, paginação, seleção, exportação, comportamento mobile);
+formulários com Zod; CRUD de usuários, papéis e permissões; tela de auditoria;
+E2E de login e gestão de acesso.
+
+**Critério de saída:** operável em tela de 360 px de largura sem rolagem
+horizontal. A tabela é o componente mais usado do ERP; fechar isso aqui evita
+retrabalho em todos os módulos seguintes.
+
+---
+
+## Fase 5 — Cadastros (`registry`) (4–5 semanas)
+
+Primeiro módulo de negócio real, e prova do sistema de módulos.
+
+**Entregáveis:** clientes e fornecedores (PF/PJ, endereços, contatos, validação de
+CPF/CNPJ); produtos (SKU, código de barras, categoria, unidade, preços, peso,
+dimensões, imagens, campos preparados para o fiscal); categorias hierárquicas;
+unidades e conversão; importação CSV com mapeamento de colunas, idempotência e
+relatório de erro (§10 dos riscos — migração de ERP legado é obstáculo comercial
+real).
+
+**Critério de saída:** importar 200 mil produtos por CSV e listar com filtro em
+menos de 300 ms (p95).
+
+---
+
+## Fase 6 — Estoque (`inventory`) (4–5 semanas)
+
+**Entregáveis:** depósitos por filial; movimentos append-only (entrada, saída,
+ajuste, transferência); saldo derivado e materializado, reconciliável; custo médio
+ponderado; estoque mínimo/máximo com alerta; inventário com contagem e
+divergência; histórico por produto; **rotina de reconciliação** (o `doctor` do
+Nexora, ideia aproveitada do Celerp).
+
+**Critério de saída:** saldo materializado sempre igual à soma dos movimentos —
+provado por teste de propriedade com movimentação concorrente.
+
+---
+
+## Fase 7 — Vendas (`sales`) (5–6 semanas)
+
+**Entregáveis:** orçamento → pedido → venda; itens, desconto, acréscimo, frete;
+vendedor e comissão (base); reserva e baixa de estoque; cancelamento e devolução;
+status e transições auditadas; impressão; E2E completo do §37 do briefing.
+
+**Critério de saída:** o fluxo login → cadastrar cliente → cadastrar produto →
+criar venda → baixar estoque → registrar pagamento roda ponta a ponta em CI.
+
+---
+
+## Fase 8 — Financeiro (`finance`) (5–6 semanas)
+
+**Entregáveis:** contas a pagar e receber; baixa total e parcial; categorias e
+centros de custo; contas bancárias; fluxo de caixa; conciliação por importação
+OFX/CSV; **partidas dobradas desde o início** — débito igual a crédito, validado
+por constraint e por teste; integração automática com vendas e compras;
+`doctor` financeiro (lançamento faltante, duplicado, desbalanceado).
+
+**Critério de saída:** balancete fecha em zero em qualquer recorte, com dados
+gerados aleatoriamente por teste de propriedade.
+
+> Partidas dobradas custam mais na Fase 8 e custam muito mais na Fase 20.
+> Não adiar.
+
+---
+
+## Fase 9 — Compras (`purchases`) (3–4 semanas)
+
+Pedido de compra, cotação, recebimento (total e parcial), entrada em estoque,
+custo de aquisição e rateio de frete/despesa, integração com contas a pagar.
+
+---
+
+## Fase 10 — PDV (`pos`) (4–5 semanas)
+
+Abertura e fechamento de caixa, sangria, suprimento, venda rápida com leitor de
+código de barras, múltiplas formas de pagamento, impressão, **operação com
+internet instável** (fila local com sincronização) — requisito real de varejo.
+
+---
+
+## Fase 11 — Fiscal (`fiscal`) (6–10 semanas — depende da decisão da Fase 0)
+
+NF-e, NFC-e, NFS-e; certificado A1/A3; XML, assinatura e transmissão; DANFE;
+carta de correção; cancelamento; inutilização; contingência; regras tributárias
+(ICMS, IPI, PIS, COFINS, ST, DIFAL); CFOP, NCM, CEST, CSOSN/CST.
+
+**Risco alto.** A estimativa varia mais do que qualquer outra fase e depende
+inteiramente da decisão tomada na Fase 0 (`ARCHITECTURE.md` §2.3). É a fase que
+mais se beneficia de não ser escrita do zero.
+
+---
+
+## Fase 12 — E-commerce (`ecommerce`) (5–6 semanas)
+
+Catálogo publicável, sincronização de estoque e preço, pedidos, integração com
+marketplace — tudo consumindo a mesma API (§34: não duplicar regra de negócio).
+
+---
+
+## Fase 13 — CRM (`crm`) (3–4 semanas)
+
+Leads, oportunidades, funil, atividades, histórico unificado por cliente.
+
+---
+
+## Fase 14 — Mensageria / WhatsApp (`messaging`) (3–4 semanas)
+
+Canal de notificação, templates, envio transacional (pedido, cobrança, entrega),
+campanhas, automações. Adaptador para WhatsApp Business API.
+
+---
+
+## Fase 15 — PWA / mobile (3–4 semanas)
+
+PWA instalável, offline para consulta e para PDV, notificação push. App nativo só
+se houver demanda comprovada — a web responsiva atende a maior parte dos casos.
+
+---
+
+## Fase 16 — BI e relatórios avançados (4–5 semanas)
+
+Construtor de relatórios, dashboards configuráveis, exportação, agendamento.
+
+---
+
+## Fase 17 — IA e automações (aberto)
+
+Assistente sobre os dados do cliente, extração de documento, sugestão de compra,
+previsão de demanda. **Atenção:** processamento por IA quase sempre implica enviar
+dado para fora — conflita com o princípio de soberania do dado (§2). Exige decisão
+explícita, consentimento do cliente e opção de desligar por completo.
+
+---
+
+## Marcos
+
+| Marco                              | Fases | O que existe                                            | Prazo aproximado |
+| ---------------------------------- | ----- | ------------------------------------------------------- | ---------------- |
+| **v0.1 — fundação**                | 0–3   | Kernel, módulos, licenciamento. Sem negócio             | ~3 meses         |
+| **v0.5 — ERP mínimo vendável**     | 4–7   | Cadastros, estoque, vendas. **Primeiro cliente piloto** | ~7 meses         |
+| **v1.0 — ERP comercial**           | 8–10  | + Financeiro, compras, PDV                              | ~11 meses        |
+| **v1.5 — ERP brasileiro completo** | 11    | + Fiscal. **Mercado endereçável amplia muito**          | ~14 meses        |
+| **v2.0 — plataforma**              | 12–16 | + E-commerce, CRM, mensageria, PWA, BI                  | ~20 meses        |
+
+**Observação honesta:** o marco que realmente destrava venda no Brasil é o v1.5.
+Sem emissão fiscal, o Nexora compete com planilha e com sistemas gratuitos; com
+ela, compete com ERPs estabelecidos. Isso reforça que a decisão da Fase 0 sobre o
+caminho fiscal é a mais importante de todo o roadmap — e que tentar escrever
+emissão fiscal do zero em Node pode custar o projeto.
+
+---
+
+## Fora de escopo até v2.0
+
+SaaS multi-tenant (§48 — preparado, não construído); app nativo; microserviços;
+Kubernetes; marketplace público de módulos de terceiros; internacionalização
+fiscal fora do Brasil.
