@@ -177,11 +177,34 @@ correspondente. O menu escondido nunca é a proteção.
 3. **Ativação é transacional.** Migrations e registro em uma transação: se
    falhar, o módulo volta a INATIVO com o erro registrado, e o sistema continua
    operando.
-4. **Ativação não exige restart.** Diferença deliberada em relação ao Celerp, que
-   carrega módulos apenas no start. O registro de módulos é estrutura viva:
-   ativar registra rotas, slots e listeners em tempo de execução. Isso custa mais
-   engenharia no kernel e evita janela de indisponibilidade no servidor do
-   cliente.
+4. **Ativação não exige restart** — mas não pelo mecanismo que este documento
+   descrevia antes, e a diferença importa.
+
+   A versão anterior prometia registrar rotas e listeners em tempo de execução.
+   Ao implementar, isso se mostrou a solução errada por uma razão que só apareceu
+   com o multiempresa na frente: se o módulo de manufatura está ativo para a
+   empresa A e não para a B, **as rotas precisam existir de qualquer forma** —
+   elas atendem as duas. Registro dinâmico não resolveria o problema real e ainda
+   traria um grafo de injeção mutável em tempo de execução, que é caro de manter
+   e difícil de diagnosticar.
+
+   O que foi implementado separa duas coisas que estavam confundidas:
+
+   |               | O que é                         | Quando muda                     |
+   | ------------- | ------------------------------- | ------------------------------- |
+   | **Instalado** | O código está no artefato       | Numa atualização do produto     |
+   | **Ativo**     | Esta empresa habilitou o módulo | A qualquer momento, sem restart |
+
+   As rotas são registradas na partida, uma vez. A ativação é uma linha em
+   `company_modules`, e o guard `@RequiresModule` a consulta a cada requisição.
+   Ligar um módulo passa a valer na requisição seguinte, sem janela de
+   indisponibilidade — que era o objetivo — e um módulo pode estar ativo numa
+   empresa e inativo em outra na mesma instalação, que o mecanismo antigo não
+   permitiria.
+
+   O que se perde: um módulo de terceiro **recém-instalado** exige restart para
+   o código entrar. É aceitável e honesto — instalar código novo é evento de
+   implantação, não de operação diária.
 
 ### 5.1 Dependências
 

@@ -7,9 +7,9 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
+import { ApiErrorCode } from "@nexora/contracts";
 import {
   isRole,
-  kernelPermissions,
   settings,
   users,
   verifyAccessToken,
@@ -23,6 +23,8 @@ import { setRequestContext, type RequestWithContext } from "../context/request-c
 import { IS_PUBLIC } from "./public.decorator";
 import { REQUIRED_PERMISSION } from "./permissions.decorator";
 import { KeysService } from "./keys.service";
+import { ModulesService } from "../modules/modules.service";
+import { REQUIRED_MODULE } from "../modules/module.decorator";
 
 /** Chave sob a qual as concessoes por empresa sao guardadas em `settings`. */
 export const ROLE_GRANTS_KEY = "core.role_grants";
@@ -38,6 +40,7 @@ export class AuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly keys: KeysService,
+    private readonly modules: ModulesService,
     @Inject(DATABASE) private readonly db: Database,
   ) {}
 
@@ -78,6 +81,25 @@ export class AuthGuard implements CanActivate {
       ...(request.headers["user-agent"] ? { userAgent: request.headers["user-agent"] } : {}),
     });
 
+    // Ordem do ARCHITECTURE.md 6.3: autenticado -> modulo -> permissao.
+    // O modulo vem antes porque negar por modulo nao contratado e uma resposta
+    // diferente de negar por falta de permissao - a primeira e conversa
+    // comercial, a segunda e configuracao interna do cliente.
+    const requiredModule = this.reflector.getAllAndOverride<string>(REQUIRED_MODULE, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (requiredModule) {
+      const active = await this.modules.activeFor(claims.companyId);
+      if (!active.has(requiredModule)) {
+        throw new ForbiddenException({
+          code: ApiErrorCode.MODULE_NOT_LICENSED,
+          message: `O modulo "${requiredModule}" nao esta ativo para esta empresa.`,
+          details: [],
+        });
+      }
+    }
+
     const required = this.reflector.getAllAndOverride<string>(REQUIRED_PERMISSION, [
       context.getHandler(),
       context.getClass(),
@@ -85,8 +107,14 @@ export class AuthGuard implements CanActivate {
     if (!required) return true;
 
     const grants = await this.grantsFor(claims.companyId);
-    if (!kernelPermissions.can(claims.role, required, grants)) {
-      throw new ForbiddenException(`Requer a permissao ${required}.`);
+    // Catalogo completo (kernel + modulos): uma permissao declarada por modulo
+    // precisa existir para o registro, senao ele falha fechado e nega tudo.
+    if (!this.modules.permissions.can(claims.role, required, grants)) {
+      throw new ForbiddenException({
+        code: ApiErrorCode.PERMISSION_DENIED,
+        message: `Requer a permissao ${required}.`,
+        details: [],
+      });
     }
     return true;
   }

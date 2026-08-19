@@ -43,9 +43,16 @@ describe("fronteiras da arquitetura", () => {
   });
 
   it("o kernel nao importa nenhum modulo de negocio", () => {
-    const offenders = coreFiles.filter((f) =>
-      importsOf(f).some((i) => i.includes("/modules/") || i.startsWith("@nexora/module-")),
-    );
+    // Precisao importa aqui: `packages/core/src/modules` e o SISTEMA de modulos
+    // (infraestrutura do kernel), nao um modulo de negocio. Um modulo de
+    // negocio vive em `modules/` na raiz e e importado como `@nexora/module-*`
+    // ou por um caminho relativo que sobe ate essa pasta.
+    const ehModuloDeNegocio = (imported: string): boolean =>
+      imported.startsWith("@nexora/module-") || /(^|\/)\.\.\/modules\//.test(imported);
+
+    const offenders = coreFiles
+      .filter((f) => importsOf(f).some(ehModuloDeNegocio))
+      .map((f) => f.replace(ROOT, ""));
     expect(offenders).toEqual([]);
   });
 
@@ -77,5 +84,66 @@ describe("fronteiras da arquitetura", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("gerador de modulos", () => {
+  it("produz um modulo cujo manifesto e valido", async () => {
+    // Prova o gerador de verdade, e nao um modulo de exemplo comitado que
+    // ficaria desatualizado em relacao ao gerador na primeira mudanca.
+    const { execFileSync } = await import("node:child_process");
+    const { mkdtempSync, rmSync, readFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+
+    const work = mkdtempSync(join(tmpdir(), "nexora-gen-"));
+    try {
+      execFileSync("node", [join(ROOT, "scripts/new-module.mjs"), "exemplo"], {
+        cwd: work,
+        stdio: "pipe",
+      });
+
+      const manifestPath = join(work, "modules/exemplo/src/module.manifest.ts");
+      const source = readFileSync(manifestPath, "utf8");
+
+      // O gerador escreve TypeScript; validar o manifesto exige executa-lo, o
+      // que este teste nao faz. O que ele garante e que a forma esta certa: id,
+      // namespace de permissao e a estrutura que o schema exige.
+      expect(source).toContain('id: "exemplo"');
+      expect(source).toContain("exemplo.example.view");
+      expect(source).toMatch(/engine: "\^\d+\.\d+\.\d+"/);
+
+      for (const arquivo of [
+        "modules/exemplo/package.json",
+        "modules/exemplo/tsconfig.json",
+        "modules/exemplo/src/index.ts",
+        "modules/exemplo/src/domain/example.ts",
+        "modules/exemplo/src/migrations/0001_initial.sql",
+        "modules/exemplo/src/module.manifest.test.ts",
+        "modules/exemplo/README.md",
+      ]) {
+        expect(
+          safeStat(join(work, arquivo)) || readFileSync(join(work, arquivo), "utf8"),
+        ).toBeTruthy();
+      }
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it("recusa id fora do formato", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const work = mkdtempSync(join(tmpdir(), "nexora-gen-"));
+    try {
+      expect(() =>
+        execFileSync("node", [join(ROOT, "scripts/new-module.mjs"), "Vendas Novas"], {
+          cwd: work,
+          stdio: "pipe",
+        }),
+      ).toThrow();
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   });
 });

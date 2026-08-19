@@ -80,6 +80,13 @@ módulos e do kernel para módulo; gerador `pnpm nexora:module:new`;
 **Critério de saída:** um módulo de exemplo é criado pelo gerador, ativado e
 desativado sem restart, e o CI reprova um PR que faça módulo importar módulo.
 
+**Concluída** em 2026-08-18. A ativação sem restart foi implementada de forma
+diferente da que este roadmap e o `MODULE_SYSTEM.md` previam — separando
+_instalado_ (código no artefato) de _ativo_ (por empresa). O motivo está em
+`MODULE_SYSTEM.md` §5.4: registro dinâmico de rotas não resolveria o caso
+multiempresa, em que o mesmo módulo precisa estar ativo numa empresa e inativo
+em outra na mesma instalação.
+
 ---
 
 ## Fase 3 — Licenciamento (3–4 semanas)

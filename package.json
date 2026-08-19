@@ -15,7 +15,8 @@
     "test": "turbo run test --concurrency=1",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:coverage": "turbo run test:coverage --concurrency=1"
+    "test:coverage": "turbo run test:coverage --concurrency=1",
+    "nexora:module:new": "node scripts/new-module.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

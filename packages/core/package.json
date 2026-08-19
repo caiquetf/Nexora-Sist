@@ -23,7 +23,8 @@
     "decimal.js": "^10.6.0",
     "drizzle-orm": "^0.44.7",
     "jose": "^6.2.9",
-    "uuidv7": "^1.2.1"
+    "uuidv7": "^1.2.1",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",

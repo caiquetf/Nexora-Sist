@@ -25,6 +25,19 @@ export interface MigrationResult {
   readonly skipped: string[];
 }
 
+/**
+ * Uma origem de migrations: o kernel ou um modulo.
+ *
+ * Cada modulo e dono das proprias tabelas e das proprias migrations
+ * (MODULE_SYSTEM.md 7). O `id` prefixa o registro, entao dois modulos podem ter
+ * um `0001_initial.sql` sem colidir, e o historico diz de quem e cada arquivo.
+ */
+export interface MigrationSource {
+  /** "kernel" ou o id do modulo. */
+  readonly id: string;
+  readonly directory: string;
+}
+
 async function checksum(content: string): Promise<string> {
   const { createHash } = await import("node:crypto");
   return createHash("sha256").update(content).digest("hex");
@@ -58,6 +71,33 @@ export async function pendingMigrations(db: Database, directory: string): Promis
 }
 
 export async function runMigrations(db: Database, directory: string): Promise<MigrationResult> {
+  await db.execute(sql`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`);
+  try {
+    return await applySource(db, { id: KERNEL_SOURCE, directory });
+  } finally {
+    await db.execute(sql`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
+  }
+}
+
+/** Prefixo de origem do kernel. Migrations antigas foram registradas sem ele. */
+export const KERNEL_SOURCE = "kernel";
+
+/**
+ * Identificador de uma migration no historico.
+ *
+ * O kernel mantem o nome puro do arquivo, sem prefixo, para nao invalidar o
+ * registro das instalacoes que ja aplicaram estas migrations - reescrever o
+ * historico e exatamente o que o checksum existe para impedir.
+ */
+function qualify(sourceId: string, file: string): string {
+  return sourceId === KERNEL_SOURCE ? file : `${sourceId}:${file}`;
+}
+
+async function migrationFiles(directory: string): Promise<string[]> {
+  return (await readdir(directory)).filter((f) => f.endsWith(".sql")).sort();
+}
+
+async function ensureControlTable(db: Database): Promise<void> {
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS nexora_migrations (
       id          text PRIMARY KEY,
@@ -65,51 +105,59 @@ export async function runMigrations(db: Database, directory: string): Promise<Mi
       applied_at  timestamptz NOT NULL DEFAULT now()
     )
   `);
+}
 
-  await db.execute(sql`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`);
-  try {
-    const files = (await readdir(directory)).filter((f) => f.endsWith(".sql")).sort();
-    const rows = await db.execute<{ id: string; checksum: string }>(
-      sql`SELECT id, checksum FROM nexora_migrations`,
-    );
-    const applied = new Map(rows.rows.map((r) => [r.id, r.checksum]));
+async function appliedIds(db: Database): Promise<Set<string>> {
+  const { rows: exists } = await db.execute<{ present: boolean }>(
+    sql`SELECT to_regclass('nexora_migrations') IS NOT NULL AS present`,
+  );
+  if (!exists[0]?.present) return new Set();
+  const { rows } = await db.execute<{ id: string }>(sql`SELECT id FROM nexora_migrations`);
+  return new Set(rows.map((r) => r.id));
+}
 
-    const result: MigrationResult = { applied: [], skipped: [] };
+/** Aplica uma origem. O chamador ja segura a trava. */
+async function applySource(db: Database, source: MigrationSource): Promise<MigrationResult> {
+  await ensureControlTable(db);
 
-    for (const file of files) {
-      const content = await readFile(join(directory, file), "utf8");
-      const hash = await checksum(content);
-      const previous = applied.get(file);
+  const files = await migrationFiles(source.directory);
+  const rows = await db.execute<{ id: string; checksum: string }>(
+    sql`SELECT id, checksum FROM nexora_migrations`,
+  );
+  const applied = new Map(rows.rows.map((r) => [r.id, r.checksum]));
 
-      if (previous !== undefined) {
-        if (previous !== hash) {
-          throw new Error(
-            `A migration ${file} mudou depois de aplicada (checksum divergente). ` +
-              `Migration aplicada e um fato historico desta instalacao: crie uma nova ` +
-              `em vez de editar esta.`,
-          );
-        }
-        result.skipped.push(file);
-        continue;
-      }
+  const result: MigrationResult = { applied: [], skipped: [] };
 
-      // Cada migration na propria transacao: uma que falha nao deixa a anterior
-      // pela metade, e o registro entra junto com o efeito.
-      await db.transaction(async (tx) => {
-        for (const statement of splitStatements(content)) {
-          await tx.execute(sql.raw(statement));
-        }
-        await tx.execute(
-          sql`INSERT INTO nexora_migrations (id, checksum) VALUES (${file}, ${hash})`,
+  for (const file of files) {
+    const id = qualify(source.id, file);
+    const content = await readFile(join(source.directory, file), "utf8");
+    const hash = await checksum(content);
+    const previous = applied.get(id);
+
+    if (previous !== undefined) {
+      if (previous !== hash) {
+        throw new Error(
+          `A migration ${id} mudou depois de aplicada (checksum divergente). ` +
+            `Migration aplicada e um fato historico desta instalacao: crie uma nova ` +
+            `em vez de editar esta.`,
         );
-      });
-      result.applied.push(file);
+      }
+      result.skipped.push(id);
+      continue;
     }
 
-    return result;
-  } finally {
-    await db.execute(sql`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
+    // Cada migration na propria transacao: uma que falha nao deixa a anterior
+    // pela metade, e o registro entra junto com o efeito.
+    await db.transaction(async (tx) => {
+      for (const statement of splitStatements(content)) {
+        await tx.execute(sql.raw(statement));
+      }
+      await tx.execute(sql`INSERT INTO nexora_migrations (id, checksum) VALUES (${id}, ${hash})`);
+    });
+    result.applied.push(id);
   }
+
+  return result;
 }
 
 /**
@@ -120,6 +168,51 @@ export async function runMigrations(db: Database, directory: string): Promise<Mi
  * migration de RLS - por isso o marcador explicito, com o arquivo inteiro como
  * comando unico quando ele nao existe.
  */
+/**
+ * Aplica kernel e modulos, na ordem recebida.
+ *
+ * A ordem importa e vem de fora: o kernel primeiro, depois os modulos em ordem
+ * topologica (`resolveModules`). Um modulo cuja tabela referencia a de outro
+ * precisa que a dependencia ja exista.
+ *
+ * Uma trava so para o conjunto inteiro, e nao uma por origem: duas instancias
+ * subindo juntas nao podem intercalar migrations de modulos diferentes.
+ */
+export async function runAllMigrations(
+  db: Database,
+  sources: readonly MigrationSource[],
+): Promise<MigrationResult> {
+  const applied: string[] = [];
+  const skipped: string[] = [];
+
+  await db.execute(sql`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`);
+  try {
+    for (const source of sources) {
+      const result = await applySource(db, source);
+      applied.push(...result.applied);
+      skipped.push(...result.skipped);
+    }
+  } finally {
+    await db.execute(sql`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
+  }
+
+  return { applied, skipped };
+}
+
+/** Pendentes de todas as origens, sem aplicar nada. */
+export async function pendingFromSources(
+  db: Database,
+  sources: readonly MigrationSource[],
+): Promise<string[]> {
+  const pending: string[] = [];
+  for (const source of sources) {
+    const files = await migrationFiles(source.directory);
+    const applied = await appliedIds(db);
+    pending.push(...files.map((f) => qualify(source.id, f)).filter((id) => !applied.has(id)));
+  }
+  return pending;
+}
+
 function splitStatements(content: string): string[] {
   const parts = content.includes("--> statement-breakpoint")
     ? content.split("--> statement-breakpoint")
