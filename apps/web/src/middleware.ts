@@ -42,11 +42,14 @@ export function middleware(request: NextRequest): NextResponse {
 /**
  * O que o portao NAO cobre.
  *
- * A tela de entrada e as rotas de sessao ficam de fora por definicao - exigir
- * sessao para entrar seria um laco. Recursos estaticos ficam de fora porque nao
+ * A tela de entrada, a de instalacao e as rotas de sessao ficam de fora por
+ * definicao - exigir sessao para entrar seria um laco, e a instalacao existe
+ * justamente antes de haver qualquer conta. Recursos estaticos ficam de fora porque nao
  * ha nada a proteger neles e passar por aqui custaria uma verificacao por
  * arquivo.
  */
 export const config = {
-  matcher: ["/((?!entrar|session|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|woff2)$).*)"],
+  matcher: [
+    "/((?!entrar|instalacao|session|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|woff2)$).*)",
+  ],
 };

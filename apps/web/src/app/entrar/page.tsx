@@ -1,9 +1,28 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { apiFetch } from "../../lib/api";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Entrar · NEXORA" };
 
-export default function EntrarPage() {
+export default async function EntrarPage({
+  searchParams,
+}: {
+  readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [params, status] = await Promise.all([
+    searchParams,
+    apiFetch<{ pending: boolean }>("/bootstrap/status"),
+  ]);
+
+  // Instalacao nova nao tem conta nenhuma: pedir e-mail e senha aqui seria
+  // pedir algo que nao existe. Se a consulta falhar, a tela de entrada
+  // continua - errar para o lado de mostrar o login e menos ruim do que
+  // mandar para a instalacao quem ja instalou.
+  if (status.ok && status.data.pending) redirect("/instalacao");
+
+  const recemInstalado = params.instalado === "1";
+
   return (
     // `min-h-dvh` e nao `min-h-screen`: no celular, `vh` ignora a barra do
     // navegador e o rodape fica fora da tela ate alguem rolar.
@@ -13,6 +32,11 @@ export default function EntrarPage() {
           <h1 className="text-2xl">NEXORA</h1>
           <p className="text-sm text-text-muted">Entre para continuar.</p>
         </div>
+        {recemInstalado ? (
+          <p role="status" className="mb-4 rounded-md border border-success bg-surface p-3 text-sm">
+            Instalacao concluida. Entre com a conta que voce acabou de criar.
+          </p>
+        ) : null}
         <LoginForm />
       </div>
     </main>
