@@ -11,3 +11,4 @@ export * from "./error.js";
 export * from "./users.js";
 export * from "./companies.js";
 export * from "./permissions.js";
+export * from "./audit.js";

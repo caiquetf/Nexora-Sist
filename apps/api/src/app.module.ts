@@ -9,6 +9,7 @@ import { LicensingModule } from "./licensing/licensing.module";
 import { UsersModule } from "./users/users.module";
 import { CompaniesModule } from "./companies/companies.module";
 import { PermissionsModule } from "./permissions/permissions.module";
+import { AuditModule } from "./audit/audit.module";
 
 /**
  * Composicao da aplicacao.
@@ -27,6 +28,7 @@ import { PermissionsModule } from "./permissions/permissions.module";
     UsersModule,
     CompaniesModule,
     PermissionsModule,
+    AuditModule,
     HealthModule,
   ],
 })
