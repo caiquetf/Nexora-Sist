@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { jetBrainsMono, plusJakarta } from "./fonts/fonts";
+import { SCRIPT_DE_TEMA } from "../shell/tema";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -24,6 +25,13 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="pt-BR" className={`${plusJakarta.variable} ${jetBrainsMono.variable}`}>
+      <head>
+        {/* Antes da primeira pintura: sem isto, quem escolheu o tema escuro ve a
+            tela clara por um instante a cada navegacao. E o unico script inline
+            do projeto, e nao ha alternativa - qualquer coisa que espere o React
+            chega tarde demais. */}
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_DE_TEMA }} />
+      </head>
       <body>{children}</body>
     </html>
   );
