@@ -61,6 +61,11 @@ export const KERNEL_PERMISSIONS: readonly PermissionDefinition[] = Object.freeze
   perm("core.settings.view", "Ver configuracoes", "manager"),
   perm("core.settings.manage", "Alterar configuracoes", "admin"),
   perm("core.audit.view", "Consultar auditoria", "manager"),
+  // Par de `core.permission.manage`, que ja existia sozinha. Ver a matriz e
+  // diagnostico - "por que fulano nao consegue faturar?" se responde lendo,
+  // e obrigar quem responde a ser owner transformaria toda duvida de acesso
+  // num chamado para o dono da empresa.
+  perm("core.permission.view", "Ver a matriz de permissoes", "manager"),
 
   // Fixas. `core.permission.manage` guarda a propria matriz: se fosse
   // concedivel, um owner poderia revogar a si mesmo a capacidade de corrigir

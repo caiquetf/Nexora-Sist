@@ -8,6 +8,7 @@ import { HealthModule } from "./health/health.module";
 import { LicensingModule } from "./licensing/licensing.module";
 import { UsersModule } from "./users/users.module";
 import { CompaniesModule } from "./companies/companies.module";
+import { PermissionsModule } from "./permissions/permissions.module";
 
 /**
  * Composicao da aplicacao.
@@ -25,6 +26,7 @@ import { CompaniesModule } from "./companies/companies.module";
     BootstrapModule,
     UsersModule,
     CompaniesModule,
+    PermissionsModule,
     HealthModule,
   ],
 })
