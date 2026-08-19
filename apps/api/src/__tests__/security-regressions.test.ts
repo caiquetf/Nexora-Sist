@@ -2,7 +2,7 @@ import { settings, userCompanyAccess, users, withTenantTransaction } from "@nexo
 import { eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createHarness, resetDatabase, seedUser, type Harness } from "./app.harness";
+import { createHarness, seedUser, type Harness } from "./app.harness";
 
 const api = "/api/v1";
 
@@ -21,7 +21,7 @@ describe("regressoes de seguranca", () => {
     h = await createHarness();
   });
   afterAll(() => h.close());
-  beforeEach(() => resetDatabase(h.db));
+  beforeEach(() => h.reset());
 
   const login = (email: string, password: string, companyId?: string) =>
     request(h.app.getHttpServer())
@@ -152,7 +152,7 @@ describe("regressoes de qualidade", () => {
     h = await createHarness();
   });
   afterAll(() => h.close());
-  beforeEach(() => resetDatabase(h.db));
+  beforeEach(() => h.reset());
 
   it("o envelope de erro entrega os campos invalidos ao cliente", async () => {
     const res = await request(h.app.getHttpServer())

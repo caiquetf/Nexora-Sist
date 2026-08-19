@@ -95,7 +95,7 @@ em outra na mesma instalação.
 
 ---
 
-## Fase 3 — Licenciamento (3–4 semanas)
+## Fase 3 — Licenciamento (3–4 semanas) — **concluída**
 
 **Entregáveis:** identidade da instalação; formato e verificação Ed25519 offline
 para **os dois modelos de cobrança** (assinatura e perpétua);
@@ -109,6 +109,21 @@ exportação nem backup — provado por teste. E, especificamente: **manutençã
 vencida em licença perpétua não altera nada na operação** — também provado por
 teste, porque é a regra mais fácil de quebrar por descuido em uma refatoração
 futura.
+
+**Os três critérios estão provados**, e os testes foram verificados sabotando
+cada proteção e conferindo que reprovam — sem isso seriam testes verdes que não
+provam nada.
+
+Duas entregas mudaram de forma em relação ao planejado, ambas registradas:
+
+- **Emissão é uma CLI offline** (`tools/licensing/issue-license.mjs`), não um
+  painel web. A razão está em `LICENSING.md` §8: quem assina precisa da chave
+  privada, e um processo que escuta porta é o que não deve tê-la. Um painel
+  futuro nasce sobre a mesma biblioteca.
+- **A tela de licença do administrador ficou para a Fase 4**, junto com o shell e
+  o design system. A API está completa e testada (`GET /license`,
+  `POST /license/apply`); construir a tela antes do design system produziria algo
+  descartável — a mesma razão pela qual a Fase 4 existe.
 
 ---
 

@@ -11,7 +11,7 @@ import {
 } from "@nexora/core";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createHarness, resetDatabase, seedUser, type Harness } from "./app.harness";
+import { createHarness, seedUser, type Harness } from "./app.harness";
 
 const api = "/api/v1";
 
@@ -53,11 +53,7 @@ describe("licenciamento", () => {
   afterAll(() => h.close());
 
   beforeEach(async () => {
-    await resetDatabase(h.db);
-    // `resetDatabase` trunca tudo, inclusive a identidade: recria-a e zera o
-    // estado em memoria do servico, como uma partida limpa.
-    await h.license.initialize();
-    h.license.invalidate();
+    await h.reset();
   });
 
   const codigo = () => h.license.code;
@@ -333,6 +329,23 @@ describe("licenciamento", () => {
       const res = await aplicar(auth, perpetuaVencida()).expect(200);
       expect(res.body.capabilities.warning.operationAffected).toBe(false);
       expect(res.body.capabilities.warning.kind).toBe("maintenance_expired");
+    });
+  });
+
+  describe("cache do estado da licenca", () => {
+    it("um instante explicito nao vem do cache nem o envenena", async () => {
+      // O cache existe para nao verificar Ed25519 a cada requisicao. Mas ele
+      // guardava o resultado sem levar em conta o instante pedido: quem
+      // perguntasse por uma data especifica recebia, em silencio, a resposta
+      // calculada para outra. Errado nos dois sentidos - a resposta pedida vinha
+      // errada, e uma pergunta sobre o futuro passaria a valer para as
+      // requisicoes seguintes.
+      const { auth } = await entrar();
+      await aplicar(auth, envelope({ valid_until: "2027-01-01T00:00:00Z" })).expect(200);
+
+      expect(h.license.capabilities().state).toBe("active"); // aquece o cache
+      expect(h.license.capabilities(new Date("2030-01-01T00:00:00Z")).state).toBe("read_only");
+      expect(h.license.capabilities().state).toBe("active"); // o cache seguiu intacto
     });
   });
 

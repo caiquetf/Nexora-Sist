@@ -2,7 +2,7 @@ import { branches, companies, userCompanyAccess, users } from "@nexora/core";
 import { eq } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createHarness, resetDatabase, type Harness } from "./app.harness";
+import { createHarness, type Harness } from "./app.harness";
 
 const api = "/api/v1";
 
@@ -26,7 +26,7 @@ describe("instalacao inicial", () => {
     h = await createHarness();
   });
   afterAll(() => h.close());
-  beforeEach(() => resetDatabase(h.db));
+  beforeEach(() => h.reset());
 
   it("anuncia que a instalacao esta pendente enquanto nao ha usuario", async () => {
     const res = await request(h.app.getHttpServer()).get(`${api}/bootstrap/status`).expect(200);

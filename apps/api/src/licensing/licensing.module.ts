@@ -1,6 +1,7 @@
 import { Global, Module } from "@nestjs/common";
 import { loadEnv } from "../config/env";
 import { LicenseController } from "./license.controller";
+import { HeartbeatService } from "./heartbeat.service";
 import { LicenseService } from "./license.service";
 import { LICENSE_ENV } from "./license.tokens";
 
@@ -27,8 +28,9 @@ import { LICENSE_ENV } from "./license.tokens";
       },
     },
     LicenseService,
+    HeartbeatService,
   ],
   controllers: [LicenseController],
-  exports: [LicenseService],
+  exports: [LicenseService, HeartbeatService],
 })
 export class LicensingModule {}

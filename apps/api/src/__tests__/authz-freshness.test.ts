@@ -12,7 +12,7 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AuthService } from "../auth/auth.service";
 import { HttpExceptionFilter } from "../common/http-exception.filter";
-import { createHarness, resetDatabase, seedUser, type Harness } from "./app.harness";
+import { createHarness, seedUser, type Harness } from "./app.harness";
 
 const api = "/api/v1";
 
@@ -30,7 +30,7 @@ describe("autorizacao e lida a cada requisicao", () => {
     h = await createHarness();
   });
   afterAll(() => h.close());
-  beforeEach(() => resetDatabase(h.db));
+  beforeEach(() => h.reset());
 
   const entrar = async (role: "admin" | "viewer" = "admin") => {
     const user = await seedUser(h.db, { role });
@@ -132,7 +132,7 @@ describe("bloqueio por forca bruta", () => {
     h = await createHarness();
   });
   afterAll(() => h.close());
-  beforeEach(() => resetDatabase(h.db));
+  beforeEach(() => h.reset());
 
   it("zera o contador quando o bloqueio vence, dando nova chance ao usuario", async () => {
     const user = await seedUser(h.db);
@@ -174,7 +174,7 @@ describe("higiene de tokens", () => {
     h = await createHarness();
   });
   afterAll(() => h.close());
-  beforeEach(() => resetDatabase(h.db));
+  beforeEach(() => h.reset());
 
   it("pedir recuperacao de senha invalida o pedido anterior", async () => {
     const user = await seedUser(h.db);

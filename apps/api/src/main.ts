@@ -16,6 +16,7 @@ import { loadEnv } from "./config/env";
 import { migrationSources } from "./config/paths";
 import { ENGINE_VERSION, INSTALLED_MODULES } from "./modules/installed";
 import { LicenseService } from "./licensing/license.service";
+import { HeartbeatService } from "./licensing/heartbeat.service";
 
 async function bootstrap(): Promise<void> {
   const env = loadEnv();
@@ -74,6 +75,10 @@ async function bootstrap(): Promise<void> {
   const capacidades = await licenca.initialize();
   bootLogger.log(`Instalacao ${licenca.code} - licenca: ${capacidades.state}`);
   if (capacidades.warning) bootLogger.warn(capacidades.warning.message);
+
+  // Depois de tudo o mais estar de pe, e sem esperar por ele: uma instalacao
+  // sem rede de saida sobe igual, o que e cenario contratado e nao degradacao.
+  app.get(HeartbeatService).start();
 
   // OpenAPI SEMPRE ativo (ARCHITECTURE.md 6.1). A API e produto: integradores
   // de PDV, e-commerce e marketplace precisam da referencia, e uma referencia

@@ -1,0 +1,37 @@
+# O que NUNCA entra no contexto de build.
+#
+# Hoje os Dockerfiles copiam caminhos especificos, entao nada daqui chegaria a
+# imagem de qualquer forma. Este arquivo existe para o dia em que alguem
+# escrever `COPY . .` - e porque enviar segredo ao daemon de build ja e uma
+# exposicao desnecessaria, mesmo que ele nao termine no artefato.
+
+# Segredos. A chave privada de licenciamento NUNCA entra no artefato entregue
+# ao cliente (LICENSING.md 4.4, briefing 12).
+secrets/
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+*.nexora-license
+
+# Ferramentas INTERNAS do fabricante. O emissor de licenca nao faz parte do
+# produto: ele assina, e assinar acontece numa maquina offline.
+tools/
+
+# Ruido de build e de desenvolvimento.
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.next/
+**/.next/
+.turbo/
+**/.turbo/
+coverage/
+**/coverage/
+.git/
+.github/
+.claude/
+*.md
+!README.md

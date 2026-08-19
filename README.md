@@ -22,7 +22,7 @@ contrata.
 
 ## Estado atual
 
-**Fases 0 a 2 concluídas.** Nenhum módulo de negócio existe ainda; o que está de
+**Fases 0 a 3 concluídas.** Nenhum módulo de negócio existe ainda; o que está de
 pé é a fundação sobre a qual eles serão construídos:
 
 - **Kernel** — empresas e filiais, usuários, autenticação (Argon2id, tokens
@@ -36,6 +36,10 @@ pé é a fundação sobre a qual eles serão construídos:
   dependências, slots, ativação por empresa sem restart, migrations por módulo.
 - **Instalação** — rota de bootstrap que cria a primeira empresa e o primeiro
   owner, e se fecha assim que existe um usuário.
+- **Licenciamento** — identidade da instalação, licença assinada em Ed25519
+  verificada offline, dois modelos de cobrança (assinatura degrada em três
+  estágios; perpétua nunca degrada), gate de estado que jamais bloqueia leitura,
+  exportação ou backup, heartbeat opcional e tolerante a falha, e emissor offline.
 - **Operação** — migrations com checksum aplicadas por um processo próprio,
   OpenAPI, log estruturado com correlação, CI completo.
 

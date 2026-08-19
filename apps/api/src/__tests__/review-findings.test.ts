@@ -13,7 +13,7 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sanitizeTraceId } from "../common/request-logger.middleware";
 import { loadEnv } from "../config/env";
-import { createHarness, resetDatabase, seedUser, type Harness } from "./app.harness";
+import { createHarness, seedUser, type Harness } from "./app.harness";
 
 const api = "/api/v1";
 
@@ -32,7 +32,7 @@ describe("regressoes da revisao de codigo", () => {
     h = await createHarness();
   });
   afterAll(() => h.close());
-  beforeEach(() => resetDatabase(h.db));
+  beforeEach(() => h.reset());
 
   const login = (email: string, password: string, companyId?: string) =>
     request(h.app.getHttpServer())
@@ -307,7 +307,7 @@ describe("IP do cliente atras do proxy reverso", () => {
     // escapar do limitador e sujar a auditoria.
     const h = await createHarness({ trustProxyHops: 0 });
     try {
-      await resetDatabase(h.db);
+      await h.reset();
       const user = await seedUser(h.db);
       await request(h.app.getHttpServer())
         .post(`${api}/auth/login`)
@@ -332,7 +332,7 @@ describe("IP do cliente atras do proxy reverso", () => {
     // instalacao inteira, e cada `created_ip` da auditoria guardava o proxy.
     const h = await createHarness({ trustProxyHops: 1 });
     try {
-      await resetDatabase(h.db);
+      await h.reset();
       const user = await seedUser(h.db);
       await request(h.app.getHttpServer())
         .post(`${api}/auth/login`)

@@ -79,6 +79,10 @@ export class LicenseService {
     if (identidade.licenseEnvelope) {
       this.adopt(identidade.licenseEnvelope);
     } else {
+      // Sem licenca no banco, o estado em memoria tambem nao pode ter uma. Sem
+      // isto, uma licenca removida do banco continuaria valendo no processo ate
+      // o proximo restart - e quem a removeu nao teria nenhum sinal disso.
+      this.adopt(null);
       await this.adoptFromFile();
     }
 
@@ -131,7 +135,14 @@ export class LicenseService {
     return verifyLicense(envelope, this.keys);
   }
 
-  private adopt(envelope: string): void {
+  private adopt(envelope: string | null): void {
+    this.cache = null;
+    if (envelope === null) {
+      this.envelope = null;
+      this.license = null;
+      return;
+    }
+
     const resultado = this.verify(envelope);
     this.envelope = envelope;
     // Envelope recusado deixa a licenca NULA, e o estado resolvido vira
@@ -180,14 +191,30 @@ export class LicenseService {
     return { ok: true, capabilities: this.capabilities() };
   }
 
-  /** O que a licenca permite agora. */
-  capabilities(now: Date = new Date()): LicenseCapabilities {
+  /**
+   * O que a licenca permite agora.
+   *
+   * Sem argumento, usa o relogio e o cache. COM um instante explicito, calcula
+   * sempre e nao guarda: um `now` que caisse no cache devolveria o estado de
+   * outro momento em silencio - e quem passa um instante especifico esta
+   * perguntando exatamente sobre aquele. Tambem nao ENVENENA o cache, senao uma
+   * pergunta sobre o futuro passaria a valer para as requisicoes seguintes.
+   */
+  capabilities(now?: Date): LicenseCapabilities {
+    if (now) return this.compute(now);
+
     const agora = Date.now();
     if (this.cache && agora - this.cache.at < LicenseService.CACHE_MS) {
       return this.cache.capabilities;
     }
 
-    const capabilities = usesDevelopmentLicense(this.env.NODE_ENV, this.license)
+    const capabilities = this.compute(new Date());
+    this.cache = { at: agora, capabilities };
+    return capabilities;
+  }
+
+  private compute(now: Date): LicenseCapabilities {
+    return usesDevelopmentLicense(this.env.NODE_ENV, this.license)
       ? this.developmentCapabilities()
       : resolveCapabilities({
           license: this.license,
@@ -195,9 +222,6 @@ export class LicenseService {
           engineVersion: this.engineVersion,
           now,
         });
-
-    this.cache = { at: agora, capabilities };
-    return capabilities;
   }
 
   /**
@@ -241,6 +265,29 @@ export class LicenseService {
   }
 
   private avisouDesenvolvimento = false;
+
+  /**
+   * Aplica uma licenca vinda do servidor de licenciamento.
+   *
+   * Passa pela MESMA verificacao de qualquer outra, e recusa em silencio quando
+   * nao confere: a resposta de um servidor nao e mais confiavel que um arquivo,
+   * e um canal remoto que dispensasse a assinatura seria justamente o mais
+   * atacavel dos tres.
+   */
+  async applyFromHeartbeat(envelope: string): Promise<boolean> {
+    const limpo = envelope.trim();
+    const resultado = this.verify(limpo);
+    if (!resultado.ok) return false;
+    if (resultado.license.installation_id !== this.installationCode) return false;
+
+    await storeLicense(this.db, {
+      envelope: limpo,
+      licenseId: resultado.license.license_id,
+      source: "heartbeat",
+    });
+    this.adopt(limpo);
+    return true;
+  }
 
   /** Descarta o cache. Usado ao trocar a licenca e pelo teste. */
   invalidate(): void {

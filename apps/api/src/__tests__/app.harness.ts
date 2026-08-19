@@ -46,6 +46,17 @@ export interface Harness {
   readonly app: INestApplication;
   /** O licenciamento desta instancia: o teste aplica licenca e adianta o relogio por aqui. */
   readonly license: LicenseService;
+  /**
+   * Limpa o banco E devolve o licenciamento ao estado de uma partida limpa.
+   *
+   * Prefira este a `resetDatabase(h.db)` cru: `TRUNCATE users CASCADE` leva
+   * junto a `installation`, porque ela referencia `users` em
+   * `license_applied_by`. Truncar sem reinicializar deixa o codigo da instalacao
+   * em memoria apontando para uma linha que nao existe mais - e o proximo teste
+   * que aplicar licenca falha com uma mensagem sobre identidade ausente, longe
+   * da causa.
+   */
+  reset(): Promise<void>;
   /** Conexao de administracao: montagem e verificacao do cenario. */
   readonly db: Database;
   /** Conexao com o papel da aplicacao, sujeita a RLS. */
@@ -126,6 +137,10 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   return {
     app,
     license,
+    reset: async () => {
+      await resetDatabase(db);
+      await license.initialize();
+    },
     db,
     appDb,
     close: async () => {

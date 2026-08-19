@@ -151,6 +151,38 @@ Regras verificadas por teste de arquitetura (`MODULE_SYSTEM.md` §6):
 
 `pnpm nexora:module:new <id> [--name "Nome"]` gera a estrutura certa.
 
+### Licenciamento
+
+Licença assinada em Ed25519, verificada **offline**, resolvida no servidor a cada
+requisição com cache in-process de segundos — nunca embutida em token.
+
+Dois modelos de cobrança no mesmo formato, separados **no tipo** (união
+discriminada por `billing_model`): `valid_until` não existe na perpétua, então
+código que tentasse verificar vencimento de uso numa perpétua não compila.
+Assinatura degrada em três estágios; **perpétua nunca degrada** — manutenção
+vencida congela atualização e encerra suporte, e não altera nada na operação.
+Bloquear uma perpétua é quebra de contrato, e é a regra mais fácil de quebrar
+numa refatoração distraída.
+
+O que **nenhum** estado de licença pode fazer: impedir ler, exportar ou migrar
+dados. Não existe ramo em `license.guard.ts` capaz de negar um `GET`, e é assim
+que deve continuar.
+
+O gate de escrita falha fechado — toda rota que muda estado exige direito de
+escrita, salvo `@LicenseExempt(motivo)`, com o motivo no código. Rota nova nasce
+protegida.
+
+Duas condições distintas para um módulo: `MODULE_NOT_LICENSED` (não contratado,
+conversa comercial) e `MODULE_NOT_ACTIVE` (contratado e desligado pela empresa).
+
+Chave privada **nunca** entra aqui. `EMBEDDED_LICENSE_KEYS` guarda só as
+públicas; `LICENSE_PUBLIC_KEYS` é recusada em produção. Emissão é
+`tools/licensing/issue-license.mjs`, que nunca entra numa imagem.
+
+Fora de produção e sem licença, `usesDevelopmentLicense` libera tudo. Depende de
+`NODE_ENV !== "production"` de propósito — não de arquivo ou variável ausente —
+para que nenhuma configuração a ligue no servidor de um cliente.
+
 ### Dinheiro e numeração
 
 Valor monetário em `decimal.js`, persistido como string em `NUMERIC` —

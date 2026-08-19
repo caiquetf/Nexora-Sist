@@ -184,6 +184,29 @@ carrega licença
 Resultado em cache in-process por segundos, invalidado ao trocar a licença.
 A licença **não** é embutida em token (ver `ARCHITECTURE.md` §6.2).
 
+**Implementado na Fase 3.** Detalhes que a implementação fixou, e que valem como
+contrato para quem mexer nisso depois:
+
+- **A partida nunca é derrubada por licença ausente ou vencida.** É por uma
+  instalação sem licença que o administrador entra, exporta os dados e aplica a
+  licença nova; recusar subir transformaria pendência comercial em
+  indisponibilidade total.
+- **Duas condições distintas para um módulo**, com códigos de erro próprios:
+  `MODULE_NOT_LICENSED` (não contratado — conversa comercial com o fabricante) e
+  `MODULE_NOT_ACTIVE` (contratado e desligado pela empresa — chave que o próprio
+  administrador liga).
+- **O gate de estado falha fechado.** Todo método que muda estado exige direito
+  de escrita, salvo isenção explícita com motivo declarado no código
+  (`@LicenseExempt`). Leitura nunca é verificada: não existe ramo no guard capaz
+  de negar um `GET`. As isenções são autenticação, instalação inicial e a própria
+  aplicação de licença — o caminho de saída de um estado não pode depender dele.
+- **Chave pública só embarcada em produção.** `LICENSE_PUBLIC_KEYS` é _recusada_
+  com `NODE_ENV=production`, e um artefato sem nenhuma chave embarcada não sobe.
+- **Permissões de desenvolvimento** existem fora de produção, numa única função
+  (`usesDevelopmentLicense`) que depende de `NODE_ENV !== "production"` — e não da
+  ausência de arquivo ou variável — para que nenhuma configuração as ligue no
+  servidor de um cliente.
+
 ---
 
 ## 5. Servidor de licenciamento
@@ -205,6 +228,27 @@ emitir licença, receber _heartbeat_ e registrar ativações.
 
 Valor real do heartbeat: renovação automática, aviso de vencimento próximo,
 detecção de clonagem, e telemetria de versão para suporte.
+
+**O que sai do ambiente do cliente**, exatamente — implementado em
+`HeartbeatService.payload()`, e é este método que a tela do administrador mostra:
+
+| Campo             | Conteúdo                          |
+| ----------------- | --------------------------------- |
+| `installation_id` | `NXR-XXXX-XXXX-XXXX`              |
+| `license_id`      | identificador da licença, ou nulo |
+| `version`         | versão do NEXORA instalada        |
+| `active_users`    | um **número**, nunca uma lista    |
+| `modules`         | módulos contratados               |
+| `state`           | estado da licença                 |
+
+Nenhum nome, e-mail, documento de cliente final, registro fiscal ou conteúdo de
+negócio. Um campo novo aqui é decisão de privacidade, não detalhe — por isso o
+teste afirma o conjunto de chaves por igualdade, e não por "contém".
+
+**A licença que o servidor devolve passa pela mesma verificação de assinatura de
+qualquer outra.** O canal remoto é o mais atacável dos três: quem controla a rede
+entre o cliente e o fabricante poderia injetar uma licença, e a resposta de um
+servidor não vale mais que um arquivo.
 
 ---
 
@@ -327,7 +371,7 @@ usuários existentes automaticamente.
  Pedido comercial
       │
       ▼
- Painel de licenciamento (interno, acesso restrito e auditado)
+ Emissor (interno, offline - `tools/licensing/issue-license.mjs`)
       │
       ├─ valida: perpétua só é permitida em Business e Enterprise (§4.3)
       ├─ monta payload conforme billing_model (§4.1 ou §4.2)
@@ -342,8 +386,17 @@ usuários existentes automaticamente.
 ```
 
 Toda emissão, renovação, alteração e revogação é auditada, com operador
-identificado. O painel de licenciamento é sistema interno do fabricante — não faz
-parte do artefato entregue ao cliente.
+identificado. O emissor é ferramenta interna do fabricante — não faz parte do
+artefato entregue ao cliente, e o `.dockerignore` mais um teste de arquitetura
+garantem que `tools/` nunca entre numa imagem.
+
+**Por que uma CLI, e não um painel web** (decisão da Fase 3): quem assina precisa
+da chave privada, e um processo que escuta porta é exatamente o que não deve
+tê-la — comprometer o emissor é poder emitir perpétua Enterprise para qualquer
+instalação. A CLI roda numa máquina offline, que é onde o §4.4 manda a chave
+viver. Um painel futuro nasce sobre a mesma biblioteca, já testada; ele passa a
+valer a pena quando houver mais de uma pessoa emitindo — aí `--operator` deixa de
+ser suficiente, porque numa CLI ele é declarado por quem roda, não autenticado.
 
 **Renovação em cada modelo:**
 

@@ -2,7 +2,7 @@ import { auditLog, refreshTokens, settings, users } from "@nexora/core";
 import { eq } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createHarness, resetDatabase, seedUser, type Harness } from "./app.harness";
+import { createHarness, seedUser, type Harness } from "./app.harness";
 
 const api = "/api/v1";
 
@@ -13,7 +13,7 @@ describe("autenticacao", () => {
     h = await createHarness();
   });
   afterAll(() => h.close());
-  beforeEach(() => resetDatabase(h.db));
+  beforeEach(() => h.reset());
 
   const login = (email: string, password: string) =>
     request(h.app.getHttpServer()).post(`${api}/auth/login`).send({ email, password });

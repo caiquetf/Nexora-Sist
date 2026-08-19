@@ -92,6 +92,35 @@ describe("fronteiras da arquitetura", () => {
     expect(classifica(noCore, "../../../../modules/sales/src/index.js")).toBe(true);
   });
 
+  it("o artefato entregue ao cliente NAO carrega as ferramentas do fabricante", () => {
+    // O emissor de licenca assina, e assinar acontece numa maquina offline. Um
+    // artefato que carregasse a ferramenta nao entregaria a chave junto - mas
+    // entregaria o caminho pronto para usa-la, e nao ha razao para isso estar la.
+    // Segredo pelo mesmo motivo, com peso maior: a chave privada de
+    // licenciamento nunca entra em imagem, em CI nem em artefato.
+    const dockerfiles = [
+      "infrastructure/docker/api.Dockerfile",
+      "infrastructure/docker/web.Dockerfile",
+    ].map((f) => ({ f, texto: readFileSync(join(ROOT, f), "utf8") }));
+
+    const proibidos = [
+      /^\s*COPY\s+[^\n]*\btools\//m,
+      /^\s*COPY\s+[^\n]*\bsecrets\//m,
+      /^\s*COPY\s+\.\s/m,
+    ];
+    const offenders = dockerfiles
+      .filter(({ texto }) => proibidos.some((p) => p.test(texto)))
+      .map(({ f }) => f);
+    expect(offenders).toEqual([]);
+  });
+
+  it("o .dockerignore protege segredo e ferramenta", () => {
+    const ignore = readFileSync(join(ROOT, ".dockerignore"), "utf8");
+    for (const entrada of ["secrets/", "*.pem", "tools/", "*.nexora-license"]) {
+      expect(ignore).toContain(entrada);
+    }
+  });
+
   it("o kernel nao depende do framework HTTP", () => {
     // O kernel e consumido pela API, por processos one-shot (migrate) e, no
     // futuro, por um worker. Amarra-lo a NestJS ou a Express fecharia essas

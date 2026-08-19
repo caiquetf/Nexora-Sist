@@ -5,6 +5,7 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AppModule } from "../app.module";
 import { configureApp } from "../app.setup";
+import { LicenseService } from "../licensing/license.service";
 import { loadEnv } from "../config/env";
 import { ENGINE_VERSION_TOKEN, INSTALLED_MODULES_TOKEN } from "../modules/installed";
 import { RequiresModule } from "../modules/module.decorator";
@@ -64,6 +65,7 @@ class TesteVendasController {
 
 describe("sistema de modulos", () => {
   let app: NestExpressApplication;
+  let licenca: LicenseService;
   let admin: Database;
   let pool: ReturnType<typeof createPool>;
 
@@ -93,6 +95,8 @@ describe("sistema de modulos", () => {
     // A mesma configuracao da partida de producao (app.setup.ts).
     configureApp(app, loadEnv());
     await app.init();
+    licenca = app.get(LicenseService);
+    await licenca.initialize();
     Logger.overrideLogger(false);
   });
 
@@ -101,7 +105,12 @@ describe("sistema de modulos", () => {
     await pool.end();
   });
 
-  beforeEach(() => resetDatabase(admin));
+  // `TRUNCATE users CASCADE` leva junto a `installation`, que a referencia:
+  // reinicializar devolve o licenciamento ao estado de uma partida limpa.
+  beforeEach(async () => {
+    await resetDatabase(admin);
+    await licenca.initialize();
+  });
 
   async function autenticar(role: "admin" | "viewer" = "admin") {
     const user = await seedUser(admin, { role });
