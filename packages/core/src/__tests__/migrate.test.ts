@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, createPool, type Database } from "../persistence/db.js";
-import { pendingMigrations, runMigrations } from "../persistence/migrate.js";
+import { pendingFromSources, runAllMigrations, runMigrations } from "../persistence/migrate.js";
 import { checkRlsStatus } from "../persistence/rls-guard.js";
 import {
   ADMIN_DATABASE_URL,
@@ -71,7 +71,7 @@ describe("runner de migrations", () => {
     await vazio.execute(sql`CREATE SCHEMA IF NOT EXISTS migvazio`);
     await vazio.execute(sql`SET search_path TO migvazio`);
     try {
-      const pendentes = await pendingMigrations(vazio, dir);
+      const pendentes = await pendingFromSources(vazio, [{ id: "kernel", directory: dir }]);
       expect(pendentes.length).toBeGreaterThan(0);
     } finally {
       await vazio.execute(sql`DROP SCHEMA IF EXISTS migvazio CASCADE`);
@@ -80,7 +80,7 @@ describe("runner de migrations", () => {
 
   it("lista apenas o que falta depois de aplicar", async () => {
     await runMigrations(db, dir);
-    expect(await pendingMigrations(db, dir)).toEqual([]);
+    expect(await pendingFromSources(db, [{ id: "kernel", directory: dir }])).toEqual([]);
   });
 
   it("nao registra migration cujo SQL falhou", async () => {
@@ -120,6 +120,78 @@ describe("guarda de Row Level Security", () => {
       expect(status.enforced).toBe(true);
     } finally {
       await pool.end();
+    }
+  });
+});
+
+describe("migrations de multiplas origens", () => {
+  let db: Database;
+  let kernel: string;
+  let modulo: string;
+  let pool: ReturnType<typeof createPool>;
+
+  beforeAll(async () => {
+    pool = createPool(ADMIN_DATABASE_URL, 1);
+    db = createDatabase(pool);
+    await db.execute(sql`CREATE SCHEMA IF NOT EXISTS multitest`);
+    await db.execute(sql`SET search_path TO multitest`);
+    kernel = await mkdtemp(join(tmpdir(), "nexora-kernel-"));
+    modulo = await mkdtemp(join(tmpdir(), "nexora-mod-"));
+  });
+
+  afterAll(async () => {
+    await db.execute(sql`DROP SCHEMA IF EXISTS multitest CASCADE`);
+    await pool.end();
+    await rm(kernel, { recursive: true, force: true });
+    await rm(modulo, { recursive: true, force: true });
+  });
+
+  it("aplica o kernel primeiro e o modulo depois, prefixando o registro", async () => {
+    // O prefixo permite que dois modulos tenham um 0001_initial.sql sem colidir,
+    // e faz o historico dizer de quem e cada arquivo.
+    await writeFile(
+      join(kernel, "0001_base.sql"),
+      "CREATE TABLE multitest.base (id int PRIMARY KEY);",
+    );
+    await writeFile(
+      join(modulo, "0001_initial.sql"),
+      "CREATE TABLE multitest.vendas (id int PRIMARY KEY, base_id int REFERENCES multitest.base(id));",
+    );
+
+    const resultado = await runAllMigrations(db, [
+      { id: "kernel", directory: kernel },
+      { id: "vendas", directory: modulo },
+    ]);
+
+    expect(resultado.applied).toEqual(["0001_base.sql", "vendas:0001_initial.sql"]);
+  });
+
+  it("nao reaplica na segunda passada", async () => {
+    const resultado = await runAllMigrations(db, [
+      { id: "kernel", directory: kernel },
+      { id: "vendas", directory: modulo },
+    ]);
+    expect(resultado.applied).toEqual([]);
+    expect(resultado.skipped).toContain("vendas:0001_initial.sql");
+  });
+
+  it("lista as pendencias de todas as origens", async () => {
+    await writeFile(join(modulo, "0002_extra.sql"), "CREATE TABLE multitest.extra (id int);");
+    const pendentes = await pendingFromSources(db, [
+      { id: "kernel", directory: kernel },
+      { id: "vendas", directory: modulo },
+    ]);
+    expect(pendentes).toEqual(["vendas:0002_extra.sql"]);
+  });
+
+  it("dois modulos podem ter o MESMO nome de arquivo sem colidir", async () => {
+    const outro = await mkdtemp(join(tmpdir(), "nexora-mod2-"));
+    try {
+      await writeFile(join(outro, "0001_initial.sql"), "CREATE TABLE multitest.estoque (id int);");
+      const resultado = await runAllMigrations(db, [{ id: "estoque", directory: outro }]);
+      expect(resultado.applied).toEqual(["estoque:0001_initial.sql"]);
+    } finally {
+      await rm(outro, { recursive: true, force: true });
     }
   });
 });
