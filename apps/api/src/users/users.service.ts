@@ -296,6 +296,26 @@ export class UsersService {
         }
       }
 
+      // Nada reconhecido para mudar: devolve o estado atual, sem trilha. A
+      // auditoria registra o que aconteceu, e um PATCH vazio nao aconteceu.
+      const mudancas =
+        input.name !== undefined ||
+        input.role !== undefined ||
+        input.isActive !== undefined ||
+        input.branchIds !== undefined;
+      if (!mudancas) {
+        const semMudanca = await this.branchLinks(companyId, [userId]);
+        return {
+          id: userId,
+          email: antes.email,
+          name: antes.name,
+          role: antes.role,
+          isActive: antes.isActive && antes.linkActive,
+          lastLoginAt: antes.lastLoginAt?.toISOString() ?? null,
+          branchIds: semMudanca.get(userId) ?? [],
+        };
+      }
+
       if (input.name !== undefined || input.isActive !== undefined) {
         await tx
           .update(users)

@@ -363,6 +363,24 @@ não muda código.
 login. Ao exceder, o sistema impede criar novo usuário e avisa — **nunca** desativa
 usuários existentes automaticamente.
 
+**Como cada teto é contado** (decisão da Fase 4, registrada porque é comercial e
+não técnica):
+
+| Teto     | Escopo da contagem       |
+| -------- | ------------------------ |
+| Usuários | a **instalação** inteira |
+| Empresas | a **instalação** inteira |
+| Filiais  | **por empresa**          |
+
+Usuários e empresas contam a instalação porque a licença é dela: contar usuários
+por empresa daria a uma instalação de três empresas o triplo do teto contratado.
+Filiais contam por empresa porque é o que a tabela acima comunica — uma edição que
+vende três empresas e dez filiais, se somasse, entregaria pouco mais de três
+filiais por empresa, e não é isso que o cliente entende ao ler a linha.
+
+Em todos os casos vale a mesma regra: exceder **impede criar**, e jamais desativa
+o que já existe.
+
 ---
 
 ## 8. Emissão
