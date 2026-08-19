@@ -41,7 +41,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
       const body: ApiError = {
         code: carried.code ?? codeForStatus(status),
-        message: carried.message ?? exception.message,
+        // O NestJS entrega `message` como array em alguns casos, e o contrato
+        // declara string. Deixar passar quebraria o cliente que valida a
+        // resposta com o schema compartilhado - no pior momento possivel, que
+        // e quando ele ja esta tentando exibir um erro.
+        message: normalizeMessage(carried.message) ?? exception.message,
         details: Array.isArray(carried.details) ? carried.details : [],
         traceId,
       };
@@ -61,6 +65,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     };
     response.status(HttpStatus.INTERNAL_SERVER_ERROR).json(body);
   }
+}
+
+function normalizeMessage(message: unknown): string | undefined {
+  if (typeof message === "string") return message;
+  if (Array.isArray(message)) return message.filter((m) => typeof m === "string").join("; ");
+  return undefined;
 }
 
 function codeForStatus(status: number): string {

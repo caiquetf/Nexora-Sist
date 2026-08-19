@@ -39,10 +39,6 @@ describe("ciclo de vida de modulo", () => {
 
   beforeEach(async () => {
     await truncateAll(admin);
-    await admin.execute(
-      // company_modules nao entra no truncate compartilhado do kernel.
-      (await import("drizzle-orm")).sql`TRUNCATE TABLE company_modules CASCADE`,
-    );
     const inseridas = await admin
       .insert(companies)
       .values([

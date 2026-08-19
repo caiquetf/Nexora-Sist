@@ -46,9 +46,13 @@ na §7 deste documento.
 
 Três camadas em toda rota de módulo, na ordem — detalhe em `ARCHITECTURE.md` §6.3:
 
-1. Autenticado?
-2. Módulo licenciado?
-3. Papel tem a permissão? E o escopo alcança a empresa/filial?
+1. Autenticado? (assinatura, nonce de sessão, usuário ativo)
+2. O vínculo com a empresa está ativo, e a empresa também?
+3. Módulo ativo para esta empresa?
+4. O papel — **lido do banco, nunca do token** — tem a permissão?
+
+Os quatro custam **uma** consulta: a mesma leitura que confere o nonce traz o
+vínculo, o papel e o estado da empresa.
 
 Propriedades do modelo de permissões (`MODULE_SYSTEM.md` §8):
 

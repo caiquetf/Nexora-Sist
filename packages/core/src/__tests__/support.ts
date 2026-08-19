@@ -50,14 +50,27 @@ export async function closeTestDatabases(): Promise<void> {
   app = null;
 }
 
-/** Limpa as tabelas do kernel entre testes. Exige o papel dono. */
+/**
+ * Limpa as tabelas de negocio entre testes.
+ *
+ * A lista vem do BANCO, e nao escrita a mao. Uma lista fixa envelhece: a tabela
+ * `company_modules` da Fase 2 ficou de fora dela e passou a vazar estado entre
+ * testes, o que aparece como teste instavel e nunca como erro claro. Derivando
+ * do catalogo, uma migration nova entra sozinha.
+ *
+ * `nexora_migrations` fica de fora de proposito: ela e o historico do schema,
+ * nao dado de teste, e apaga-la faria o runner reaplicar tudo.
+ */
 export async function truncateAll(db: Database): Promise<void> {
-  await db.execute(sql`
-    TRUNCATE TABLE
-      audit_log, document_sequences, settings,
-      password_reset_tokens, refresh_tokens,
-      user_branch_access, user_company_access,
-      branches, users, companies
-    RESTART IDENTITY CASCADE
+  const { rows } = await db.execute<{ tabela: string }>(sql`
+    SELECT tablename AS tabela
+    FROM pg_tables
+    WHERE schemaname = 'public' AND tablename <> 'nexora_migrations'
   `);
+  if (rows.length === 0) return;
+
+  const lista = rows.map((r) => `"${r.tabela}"`).join(", ");
+  // CASCADE resolve as chaves estrangeiras entre elas; RESTART IDENTITY zera
+  // qualquer sequence.
+  await db.execute(sql.raw(`TRUNCATE TABLE ${lista} RESTART IDENTITY CASCADE`));
 }

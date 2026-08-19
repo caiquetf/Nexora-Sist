@@ -17,12 +17,21 @@ import {
   type Executor,
   type Role,
 } from "@nexora/core";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { loadEnv } from "../config/env";
 import { DATABASE } from "../persistence/database.module";
 import { KeysService } from "./keys.service";
 import type { ChangePasswordInput, LoginInput } from "./auth.dto";
+
+/**
+ * Por quanto tempo um refresh token ja consumido continua no banco.
+ *
+ * E a janela em que a deteccao de reuso ainda funciona: apagar cedo demais
+ * transformaria um token roubado reapresentado em "token desconhecido" - um 401
+ * sem alarme, sem derrubar a familia e sem registro do incidente.
+ */
+const REUSE_DETECTION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface SessionTokens {
   readonly accessToken: string;
@@ -74,15 +83,22 @@ export class AuthService {
       throw new UnauthorizedException("E-mail ou senha invalidos.");
     }
 
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
+    const agora = new Date();
+    if (user.lockedUntil && user.lockedUntil > agora) {
       await equalizeTiming();
       await this.auditFailure(email, meta, "locked", user.id);
       throw new UnauthorizedException("E-mail ou senha invalidos.");
     }
 
+    // Bloqueio vencido zera o contador. Sem isto, o usuario legitimo que erra
+    // uma vez depois de cumprir os quinze minutos e bloqueado de novo na hora,
+    // porque o contador continuava em cinco - o castigo virava permanente na
+    // pratica, que e exatamente o que o bloqueio temporario existe para evitar.
+    const tentativasAnteriores = user.lockedUntil ? 0 : user.failedLoginAttempts;
+
     const ok = await verifyPassword(input.password, user.passwordHash);
     if (!ok) {
-      await this.registerFailedAttempt(user.id, user.failedLoginAttempts);
+      await this.registerFailedAttempt(user.id, tentativasAnteriores);
       await this.auditFailure(email, meta, "wrong_password", user.id);
       throw new UnauthorizedException("E-mail ou senha invalidos.");
     }
@@ -117,6 +133,8 @@ export class AuthService {
         .update(users)
         .set({ failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() })
         .where(eq(users.id, user.id));
+
+      await this.purgeDeadTokens(tx, user.id);
 
       const tokens = await this.issueSession(tx, {
         userId: user.id,
@@ -313,10 +331,21 @@ export class AuthService {
     if (!user || !user.isActive) return null;
 
     const token = randomBytes(32).toString("base64url");
-    await this.db.insert(passwordResetTokens).values({
-      userId: user.id,
-      tokenHash: hashToken(token),
-      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+    await this.db.transaction(async (tx) => {
+      // Pedir de novo invalida o pedido anterior. Sem isto, cada clique no
+      // "esqueci minha senha" deixava mais um token valido circulando por
+      // quinze minutos - inclusive os que foram parar na caixa de entrada
+      // errada, ou que vazaram num encaminhamento.
+      await tx
+        .update(passwordResetTokens)
+        .set({ usedAt: new Date() })
+        .where(and(eq(passwordResetTokens.userId, user.id), isNull(passwordResetTokens.usedAt)));
+
+      await tx.insert(passwordResetTokens).values({
+        userId: user.id,
+        tokenHash: hashToken(token),
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      });
     });
     return token;
   }
@@ -406,6 +435,34 @@ export class AuthService {
     });
 
     return { accessToken, refreshToken, expiresInSeconds: this.env.ACCESS_TOKEN_TTL_SECONDS };
+  }
+
+  /**
+   * Remove os refresh tokens deste usuario que nao servem mais para nada.
+   *
+   * Um token consumido, revogado ou vencido nunca mais sera aceito - guardar
+   * cada rotacao para sempre faria a tabela crescer com o USO, e nao com o
+   * numero de sessoes. Feito no login, que ja e uma escrita, em vez de exigir
+   * um agendador que o produto ainda nao tem.
+   *
+   * A janela de retencao existe para a deteccao de reuso: um token consumido
+   * ha pouco precisa continuar no banco, senao reapresenta-lo pareceria apenas
+   * "token desconhecido" e o alarme nao dispararia.
+   */
+  private async purgeDeadTokens(tx: Executor, userId: string): Promise<void> {
+    const limite = new Date(Date.now() - REUSE_DETECTION_WINDOW_MS);
+    await tx
+      .delete(refreshTokens)
+      .where(
+        and(
+          eq(refreshTokens.userId, userId),
+          or(
+            lt(refreshTokens.expiresAt, new Date()),
+            and(isNotNull(refreshTokens.consumedAt), lt(refreshTokens.consumedAt, limite)),
+            and(isNotNull(refreshTokens.revokedAt), lt(refreshTokens.revokedAt, limite)),
+          ),
+        ),
+      );
   }
 
   private async rotateSessionNonce(tx: Executor, userId: string): Promise<void> {

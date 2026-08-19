@@ -9,13 +9,16 @@ import {
 import { Reflector } from "@nestjs/core";
 import { ApiErrorCode } from "@nexora/contracts";
 import {
+  companies,
   isRole,
   settings,
+  userCompanyAccess,
   users,
   verifyAccessToken,
   withTenantTransaction,
   type Database,
   type PermissionGrants,
+  type Role,
 } from "@nexora/core";
 import { and, eq, isNull } from "drizzle-orm";
 import { DATABASE } from "../persistence/database.module";
@@ -57,26 +60,57 @@ export class AuthGuard implements CanActivate {
 
     const claims = await verifyAccessToken(token, this.keys.publicKey);
     if (!claims) throw new UnauthorizedException("Token invalido ou expirado.");
-    if (!isRole(claims.role)) throw new UnauthorizedException("Token invalido.");
 
-    // O nonce e conferido a cada requisicao, contra o banco. E o que faz logout,
-    // troca de senha e desativacao valerem NA HORA, e nao quando o token
-    // expirar. Custa uma leitura por requisicao, e e o preco de revogacao real.
-    const [user] = await this.db
-      .select({ nonce: users.sessionNonce, active: users.isActive, email: users.email })
+    // Uma leitura por requisicao resolve IDENTIDADE e AUTORIZACAO de uma vez.
+    //
+    // Identidade: o nonce faz logout, troca de senha e desativacao valerem na
+    // hora, sem lista negra.
+    //
+    // Autorizacao: o vinculo com a empresa e o PAPEL vem do banco, nunca do
+    // token. Confiar no papel do token deixaria um usuario rebaixado de admin
+    // para viewer operando como admin ate o token expirar, e um usuario
+    // removido da empresa continuaria dentro dela - por ate quinze minutos, sem
+    // nada no sistema indicando isso. O token e afirmacao de IDENTIDADE; o que
+    // essa identidade pode fazer se decide aqui, sempre fresco.
+    const [session] = await this.db
+      .select({
+        nonce: users.sessionNonce,
+        userActive: users.isActive,
+        email: users.email,
+        role: userCompanyAccess.role,
+        linkActive: userCompanyAccess.isActive,
+        companyActive: companies.isActive,
+        companyDeletedAt: companies.deletedAt,
+      })
       .from(users)
+      .innerJoin(
+        userCompanyAccess,
+        and(
+          eq(userCompanyAccess.userId, users.id),
+          eq(userCompanyAccess.companyId, claims.companyId),
+        ),
+      )
+      .innerJoin(companies, eq(companies.id, userCompanyAccess.companyId))
       .where(and(eq(users.id, claims.sub), isNull(users.deletedAt)))
       .limit(1);
 
-    if (!user || !user.active) throw new UnauthorizedException("Sessao invalida.");
-    if (user.nonce !== claims.snonce) throw new UnauthorizedException("Sessao encerrada.");
+    // Vinculo ausente cai aqui tambem: o innerJoin nao devolve linha.
+    if (!session || !session.userActive) throw new UnauthorizedException("Sessao invalida.");
+    if (session.nonce !== claims.snonce) throw new UnauthorizedException("Sessao encerrada.");
+    if (!session.linkActive) throw new UnauthorizedException("Sem acesso a esta empresa.");
+    if (!session.companyActive || session.companyDeletedAt !== null) {
+      throw new UnauthorizedException("Empresa desativada.");
+    }
+
+    const role = session.role as Role;
+    if (!isRole(role)) throw new UnauthorizedException("Sessao invalida.");
 
     setRequestContext(request, {
       userId: claims.sub,
       companyId: claims.companyId,
       ...(claims.branchId ? { branchId: claims.branchId } : {}),
-      role: claims.role,
-      email: user.email,
+      role,
+      email: session.email,
       ...(request.ip ? { ipAddress: request.ip } : {}),
       ...(request.headers["user-agent"] ? { userAgent: request.headers["user-agent"] } : {}),
     });
@@ -109,7 +143,7 @@ export class AuthGuard implements CanActivate {
     const grants = await this.grantsFor(claims.companyId);
     // Catalogo completo (kernel + modulos): uma permissao declarada por modulo
     // precisa existir para o registro, senao ele falha fechado e nega tudo.
-    if (!this.modules.permissions.can(claims.role, required, grants)) {
+    if (!this.modules.permissions.can(role, required, grants)) {
       throw new ForbiddenException({
         code: ApiErrorCode.PERMISSION_DENIED,
         message: `Requer a permissao ${required}.`,
