@@ -1,7 +1,9 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
-import type { Database } from "./db.js";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import { schema, type Database } from "./db.js";
 
 /**
  * Aplicador de migrations.
@@ -43,13 +45,57 @@ async function checksum(content: string): Promise<string> {
   return createHash("sha256").update(content).digest("hex");
 }
 
-export async function runMigrations(db: Database, directory: string): Promise<MigrationResult> {
+/**
+ * Segura a trava de migration numa conexao RESERVADA e roda `fn` por ela.
+ *
+ * `pg_advisory_lock` e de SESSAO, e uma sessao no PostgreSQL e uma conexao. Um
+ * `db.execute` sobre um pool nao escolhe a conexao: pede uma, usa, devolve. Foi
+ * o defeito daqui - a trava era pedida numa conexao, as migrations rodavam
+ * possivelmente noutra e o `pg_advisory_unlock` caia numa terceira. Destravar
+ * uma trava que a sessao nao segura nao levanta erro, apenas devolve `false` com
+ * um WARNING; a trava original ficava pendurada na primeira conexao pelo tempo
+ * de vida dela no pool. A proxima instalacao ou atualizacao que tentasse migrar
+ * ficaria esperando para sempre - sem mensagem de erro, so parada.
+ *
+ * Com a conexao reservada, travar, migrar e destravar acontecem na MESMA sessao,
+ * que e a unica forma de a trava significar algo.
+ */
+async function withMigrationLock<T>(
+  db: Database,
+  fn: (locked: Database) => Promise<T>,
+): Promise<T> {
+  const client: unknown = db.$client;
+  if (!(client instanceof Pool)) {
+    // Conexao unica (nao um pool): sessao e conexao ja sao a mesma coisa.
+    return lockAround(db, fn);
+  }
+
+  const reservada = await client.connect();
+  let travaSolta = false;
+  try {
+    const locked = drizzle(reservada, { schema }) as unknown as Database;
+    const resultado = await lockAround(locked, fn);
+    travaSolta = true;
+    return resultado;
+  } finally {
+    // Se o destravamento nao chegou a acontecer, esta conexao pode ainda estar
+    // segurando a trava. Devolve-la ao pool contaminaria a proxima migration;
+    // destrui-la encerra a sessao, e o PostgreSQL libera a trava com ela.
+    reservada.release(!travaSolta);
+  }
+}
+
+async function lockAround<T>(db: Database, fn: (locked: Database) => Promise<T>): Promise<T> {
   await db.execute(sql`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`);
   try {
-    return await applySource(db, { id: KERNEL_SOURCE, directory });
+    return await fn(db);
   } finally {
     await db.execute(sql`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
   }
+}
+
+export async function runMigrations(db: Database, directory: string): Promise<MigrationResult> {
+  return withMigrationLock(db, (locked) => applySource(locked, { id: KERNEL_SOURCE, directory }));
 }
 
 /** Prefixo de origem do kernel. Migrations antigas foram registradas sem ele. */
@@ -158,16 +204,13 @@ export async function runAllMigrations(
   const applied: string[] = [];
   const skipped: string[] = [];
 
-  await db.execute(sql`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`);
-  try {
+  await withMigrationLock(db, async (locked) => {
     for (const source of sources) {
-      const result = await applySource(db, source);
+      const result = await applySource(locked, source);
       applied.push(...result.applied);
       skipped.push(...result.skipped);
     }
-  } finally {
-    await db.execute(sql`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
-  }
+  });
 
   return { applied, skipped };
 }

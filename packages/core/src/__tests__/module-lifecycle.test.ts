@@ -142,6 +142,51 @@ describe("ciclo de vida de modulo", () => {
         .where(eq(auditLog.action, "core.module.activate"));
       expect(evento!.entityId).toBe("estoque");
     });
+
+    it("ativar de novo, na mesma versao, NAO gera novo registro de auditoria", async () => {
+      // A trilha registra o que aconteceu. Ativar o que ja estava ativo, na
+      // mesma versao, nao muda nada - e um clique repetido na tela geraria uma
+      // fila de "ativou" identicos, na qual a ativacao verdadeira deixa de ser
+      // distinguivel do ruido.
+      for (let i = 0; i < 3; i++) {
+        await naEmpresa(empresa, (tx) =>
+          activateModule(tx, {
+            companyId: empresa,
+            userId: usuario,
+            manifest: estoque,
+            installed: instalados,
+          }),
+        );
+      }
+      const eventos = await admin
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.action, "core.module.activate"));
+      expect(eventos).toHaveLength(1);
+    });
+
+    it("ativar noutra VERSAO gera registro, com a versao anterior no `before`", async () => {
+      // Aqui algo mudou de fato: a atualizacao do modulo e o evento que um
+      // auditor precisa encontrar.
+      const novaVersao = defineModule({ ...estoque, version: "1.1.0" });
+      for (const manifest of [estoque, novaVersao]) {
+        await naEmpresa(empresa, (tx) =>
+          activateModule(tx, {
+            companyId: empresa,
+            userId: usuario,
+            manifest,
+            installed: [novaVersao, vendas],
+          }),
+        );
+      }
+      const eventos = await admin
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.action, "core.module.activate"));
+      expect(eventos).toHaveLength(2);
+      expect((eventos[1]!.before as { version: string }).version).toBe("1.0.0");
+      expect((eventos[1]!.after as { version: string }).version).toBe("1.1.0");
+    });
   });
 
   describe("desativacao", () => {
@@ -244,6 +289,48 @@ describe("ciclo de vida de modulo", () => {
         .from(auditLog)
         .where(eq(auditLog.action, "core.module.deactivate"));
       expect((evento!.after as { dataPreserved: boolean }).dataPreserved).toBe(true);
+    });
+
+    it("desativar duas vezes registra UMA desativacao", async () => {
+      // O `UPDATE` da segunda chamada nao encontra linha ativa e nao altera
+      // nada; sem a condicao `is_active = true` e o `returning`, a auditoria
+      // gravava um "desativou" a cada chamada. Registro falso e pior que
+      // registro ausente: a trilha e consultada em disputa, e uma linha
+      // inventada ali contamina as verdadeiras.
+      for (let i = 0; i < 2; i++) {
+        await naEmpresa(empresa, (tx) =>
+          deactivateModule(tx, {
+            companyId: empresa,
+            userId: usuario,
+            moduleId: "estoque",
+            installed: instalados,
+          }),
+        );
+      }
+      const eventos = await admin
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.action, "core.module.deactivate"));
+      expect(eventos).toHaveLength(1);
+    });
+
+    it("desativar um modulo que NUNCA foi ativado nao registra nada", async () => {
+      // `vendas` nao tem linha nenhuma nesta empresa. A operacao e idempotente
+      // e silenciosa - mas a trilha nao pode afirmar um desligamento que nao
+      // houve.
+      await naEmpresa(empresa, (tx) =>
+        deactivateModule(tx, {
+          companyId: empresa,
+          userId: usuario,
+          moduleId: "vendas",
+          installed: instalados,
+        }),
+      );
+      const eventos = await admin
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.action, "core.module.deactivate"));
+      expect(eventos).toEqual([]);
     });
 
     it("religar restaura o estado ativo", async () => {

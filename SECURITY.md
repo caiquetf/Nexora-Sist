@@ -67,25 +67,72 @@ caso de uso: filtro por `company_id`/`branch_id` é injetado pelo contexto da
 requisição, com Row Level Security no PostgreSQL como segunda barreira, e teste
 automatizado que falha se qualquer consulta de negócio escapar do escopo.
 
+**Cobertura da RLS.** A verificação é derivada do catálogo do banco, não de uma
+lista escrita à mão: toda tabela que carrega dado de uma empresa precisa ter RLS
+habilitada **e forçada**, e cada exceção precisa estar registrada com o motivo
+(`packages/core/src/__tests__/rls-coverage.test.ts`). Duas formas de pertencer a
+uma empresa contam — ter coluna `company_id` ou **ser** a empresa. `companies`
+não tem `company_id`, ficou fora da primeira versão dessa verificação e ficou sem
+policy; a política dela é assimétrica de propósito:
+
+- **Com escopo publicado** — onde roda todo o código de negócio — só a própria
+  empresa existe, na leitura e na escrita.
+- **Sem escopo publicado** — três caminhos do kernel anteriores à escolha da
+  empresa: conferir se a empresa do token está ativa, listar as empresas do
+  usuário no login e criar a primeira empresa da instalação. Nesses três o
+  isolamento é da aplicação, que sempre cruza com `user_company_access`.
+
+As exceções permanentes seguem a mesma natureza — `users`,
+`user_company_access`, `refresh_tokens` e `audit_log` são lidas antes de existir
+uma empresa resolvida, e nenhuma delas guarda segredo (`refresh_tokens` armazena
+hash, nunca o token).
+
+**O menu não protege nada, mas não pode mentir.** A navegação é calculada com as
+**mesmas** concessões que os guards usam. Um menu decidido pelo catálogo padrão
+discordaria do backend nas duas direções: item visível que responde 403, e item
+ausente para quem a empresa autorizou.
+
 ---
 
 ## 4. Aplicação
 
-| Vetor           | Mitigação                                                                                                                                              |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| SQL Injection   | Consulta parametrizada sempre. SQL dinâmico só por _builder_; concatenação de entrada em SQL é bloqueada por lint                                      |
-| XSS             | React escapa por padrão; `dangerouslySetInnerHTML` proibido por lint; CSP restritiva sem `unsafe-inline` em produção                                   |
-| CSRF            | Cookie `SameSite=Lax` + token anti-CSRF em mutações por formulário                                                                                     |
-| SSRF            | Toda URL fornecida pelo usuário (webhook, integração) passa por allowlist de esquema e bloqueio de faixa privada                                       |
-| Upload          | Tipo verificado por conteúdo, não por extensão; tamanho limitado; armazenado fora da raiz web; nome gerado pelo servidor; varredura antivírus opcional |
-| Path traversal  | Caminho nunca montado com entrada do usuário; identificadores opacos                                                                                   |
-| Desserialização | Nenhuma desserialização de objeto vinda do cliente                                                                                                     |
-| Mass assignment | DTO com Zod, _allowlist_ de campos; nunca `Object.assign(entity, body)`                                                                                |
-| IDOR            | Todo acesso por id valida escopo de empresa/filial antes de responder                                                                                  |
-| Rate limiting   | Global por IP, específico e mais estrito em autenticação, e por chave de API. **Toda a API, não só o login** — corrige a lacuna observada no Celerp    |
-| Enumeração      | Respostas e tempos uniformes em login e recuperação de senha                                                                                           |
-| Cabeçalhos      | HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, CSP                                                  |
-| Erro            | Mensagem genérica ao cliente + `traceId`; detalhe só no log do servidor                                                                                |
+| Vetor                 | Mitigação                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SQL Injection         | Consulta parametrizada sempre. SQL dinâmico só por _builder_; concatenação de entrada em SQL é bloqueada por lint                                      |
+| XSS                   | React escapa por padrão; `dangerouslySetInnerHTML` proibido por lint; CSP restritiva sem `unsafe-inline` em produção                                   |
+| CSRF                  | Cookie `SameSite=Lax` + token anti-CSRF em mutações por formulário                                                                                     |
+| SSRF                  | Toda URL fornecida pelo usuário (webhook, integração) passa por allowlist de esquema e bloqueio de faixa privada                                       |
+| Upload                | Tipo verificado por conteúdo, não por extensão; tamanho limitado; armazenado fora da raiz web; nome gerado pelo servidor; varredura antivírus opcional |
+| Path traversal        | Caminho nunca montado com entrada do usuário; identificadores opacos                                                                                   |
+| Desserialização       | Nenhuma desserialização de objeto vinda do cliente                                                                                                     |
+| Mass assignment       | DTO com Zod, _allowlist_ de campos; nunca `Object.assign(entity, body)`                                                                                |
+| IDOR                  | Todo acesso por id valida escopo de empresa/filial antes de responder                                                                                  |
+| Rate limiting         | Global por IP, específico e mais estrito em autenticação, e por chave de API. **Toda a API, não só o login** — corrige a lacuna observada no Celerp    |
+| Enumeração            | Respostas e tempos uniformes em login e recuperação de senha                                                                                           |
+| Cabeçalhos            | HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, CSP                                                  |
+| Erro                  | Mensagem genérica ao cliente + `traceId`; detalhe só no log do servidor                                                                                |
+| Cabeçalho de rastreio | `x-trace-id` vindo do cliente é **entrada validada** (formato e tamanho); fora do formato é descartado e um identificador novo é gerado                |
+
+### 4.1 Quem é o cliente: `TRUST_PROXY_HOPS`
+
+Limite por IP e IP na auditoria só valem se o endereço for o do cliente. Atrás de
+proxy reverso o socket vem do proxy, e sem `trust proxy` o Express reporta o
+endereço **dele** para todo mundo: o limite por IP passa a ser um balde único
+para a instalação inteira, e cada `created_ip` da trilha guarda o proxy.
+
+É um **número de saltos**, não um booleano, porque `X-Forwarded-For` é cabeçalho
+de cliente — qualquer um pode enviar. Confiar na cadeia toda deixaria o atacante
+escolher o próprio IP e escapar do limitador; com N saltos o Express desconta
+exatamente os proxies declarados e descarta o resto.
+
+| Topologia                                           | `TRUST_PROXY_HOPS` |
+| --------------------------------------------------- | ------------------ |
+| API exposta direto (padrão)                         | `0`                |
+| Atrás do Nginx do NEXORA (compose de produção)      | `1`                |
+| Com CDN ou balanceador do cliente à frente do Nginx | `2` ou mais        |
+
+Nunca aumente "por segurança": cada salto a mais é uma entrada de
+`X-Forwarded-For` que o cliente pode escrever.
 
 ---
 

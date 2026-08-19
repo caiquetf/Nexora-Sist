@@ -1,5 +1,6 @@
 import { Test } from "@nestjs/testing";
 import { INestApplication, Logger } from "@nestjs/common";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import {
   companies,
   createDatabase,
@@ -15,7 +16,8 @@ import { sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { resolve } from "node:path";
 import { AppModule } from "../app.module";
-import { HttpExceptionFilter } from "../common/http-exception.filter";
+import { configureApp } from "../app.setup";
+import { loadEnv } from "../config/env";
 
 // Sem `import.meta`: a API compila para CommonJS, e o vitest roda com o
 // diretorio do pacote como cwd.
@@ -55,7 +57,17 @@ export interface Harness {
  * rotas com guards globais, banco real e Argon2 real. Um teste com repositorio
  * falso provaria que o teste combina com o teste.
  */
-export async function createHarness(): Promise<Harness> {
+export interface HarnessOptions {
+  /**
+   * Quantos proxies reversos simular na frente da aplicacao.
+   *
+   * Espelha `TRUST_PROXY_HOPS`. O padrao 0 e o da producao sem proxy; os casos
+   * que verificam a leitura do IP do cliente atras do Nginx passam 1.
+   */
+  readonly trustProxyHops?: number;
+}
+
+export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   // A aplicacao conecta pelo papel restrito, como em producao.
   process.env.DATABASE_URL = APP_DATABASE_URL;
   process.env.NODE_ENV = "development";
@@ -63,6 +75,7 @@ export async function createHarness(): Promise<Harness> {
   // que os casos de autenticacao testem autenticacao; o limitador tem os
   // proprios testes em rate-limit.test.ts.
   process.env.RATE_LIMIT_ENABLED = "false";
+  process.env.TRUST_PROXY_HOPS = String(options.trustProxyHops ?? 0);
 
   const adminPool = createPool(ADMIN_DATABASE_URL, 5);
   const db = createDatabase(adminPool);
@@ -73,9 +86,12 @@ export async function createHarness(): Promise<Harness> {
   const appDb = createDatabase(appPool);
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = moduleRef.createNestApplication({ logger: false });
-  app.useGlobalFilters(new HttpExceptionFilter());
-  app.setGlobalPrefix("api/v1");
+  const app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
+  // A MESMA configuracao da partida de producao (app.setup.ts), e nao uma copia
+  // parcial: helmet, `trust proxy`, filtro de erro e prefixo. Antes daqui o
+  // `trust proxy` e os cabecalhos de seguranca existiam so em `main.ts`, fora do
+  // alcance de qualquer teste.
+  configureApp(app, loadEnv());
   await app.init();
 
   // O aviso de chave efemera e esperado nos testes; silencia o ruido.

@@ -174,6 +174,13 @@ correspondente. O menu escondido nunca é a proteção.
    ação separada, explícita, confirmada e auditada.
 2. **Licença expirada não desativa retroativamente o passado.** Ver
    `LICENSING.md` §6.
+
+   2.1. **A trilha registra o que aconteceu, e só.** Ativar e desativar são
+   idempotentes: repetir a operação não muda nada no banco e não gera registro de
+   auditoria. Auditoria que afirma um desligamento que não houve é pior que
+   auditoria ausente — a trilha é consultada em disputa, e um registro inventado
+   contamina os verdadeiros.
+
 3. **Ativação é transacional.** Migrations e registro em uma transação: se
    falhar, o módulo volta a INATIVO com o erro registrado, e o sistema continua
    operando.
@@ -248,7 +255,12 @@ modules/sales/src/migrations/
 
 - Ordem: kernel primeiro; depois módulos em ordem topológica.
 - Sob advisory lock do PostgreSQL, com `lock_timeout` e `statement_timeout`
-  (padrão observado no Celerp, correto e replicado).
+  (padrão observado no Celerp, correto e replicado). O advisory lock é de
+  **sessão**, e sessão é conexão: travar, migrar e destravar acontecem numa
+  conexão **reservada** do pool. Pedir a trava "pelo pool" não escolhe a conexão —
+  o destravamento pode cair numa sessão que não segura a trava, o que devolve
+  `false` com um WARNING em vez de erro, e a trava fica pendurada até aquela
+  conexão morrer: a próxima atualização espera para sempre, sem mensagem.
 - Registro em `nexora_migrations` com id, módulo, checksum e data.
 - **Checksum divergente falha o start.** Migration já aplicada não pode ser
   editada — é um fato histórico daquela instalação.

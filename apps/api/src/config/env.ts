@@ -43,6 +43,25 @@ const envSchema = z.object({
     .default("true")
     .transform((v) => v !== "false"),
   RATE_LIMIT_DEFAULT_PER_MINUTE: z.coerce.number().int().positive().default(300),
+
+  /**
+   * Quantos proxies reversos ha na frente da API.
+   *
+   * O NEXORA e servido atras do proprio Nginx (infrastructure/docker), e sem
+   * este ajuste `request.ip` e o endereco do Nginx para TODO mundo: o limite
+   * por IP vira um balde global para a instalacao inteira e o IP gravado na
+   * auditoria e sempre o do proxy.
+   *
+   * E um numero de saltos, nao um booleano, porque `X-Forwarded-For` e
+   * cabecalho de cliente - qualquer um pode enviar. Confiar na cadeia toda
+   * deixaria o atacante escolher o proprio IP e escapar do limitador. Com N
+   * saltos o Express le da direita para a esquerda e ignora o que o cliente
+   * escreveu.
+   *
+   * Padrao 0 (nao confia em nada) porque exposicao direta e a hipotese segura:
+   * quem coloca proxy sabe quantos colocou. O compose de producao define 1.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -25,8 +25,49 @@ if (!/^[a-z][a-z0-9-]*$/.test(rawId)) {
   process.exit(1);
 }
 
-const nameFlag = rest.indexOf("--name");
-const displayName = nameFlag !== -1 ? rest[nameFlag + 1] : rawId[0].toUpperCase() + rawId.slice(1);
+/**
+ * `--name` precisa de VALOR, e o valor precisa ser seguro para gerar codigo.
+ *
+ * Duas coisas quebravam aqui. `--name` no fim da linha lia `undefined` e o
+ * gerador seguia em frente escrevendo a palavra "undefined" no manifesto, no
+ * menu, no README e no titulo do teste do modulo novo - a pessoa descobria
+ * lendo o codigo depois. E o valor entrava sem tratamento em literais de string
+ * TypeScript: uma aspa fecharia o literal e o arquivo gerado nem compilaria,
+ * uma crase ou `${` mudaria o significado dos templates.
+ *
+ * Erro na hora, com a mensagem certa, em vez de arquivo torto para consertar a
+ * mao.
+ */
+const NOME_VALIDO = /^[\p{L}\p{N} ()./&+-]{1,60}$/u;
+
+function displayNameFrom(args) {
+  const flag = args.indexOf("--name");
+  if (flag === -1) {
+    const desconhecido = args.find((a) => a.startsWith("-"));
+    if (desconhecido) {
+      console.error(`Opcao desconhecida: "${desconhecido}". A unica opcao e --name.`);
+      process.exit(1);
+    }
+    return rawId[0].toUpperCase() + rawId.slice(1);
+  }
+
+  const valor = args[flag + 1];
+  if (valor === undefined || valor.startsWith("-")) {
+    console.error('--name precisa de um valor: --name "Nome exibido"');
+    process.exit(1);
+  }
+  const limpo = valor.trim();
+  if (!NOME_VALIDO.test(limpo)) {
+    console.error(
+      `Nome invalido: "${valor}". Use letras, digitos, espaco e ( ) . / & + - ` +
+        "(sem aspas, crase ou barra invertida: o nome entra em codigo gerado).",
+    );
+    process.exit(1);
+  }
+  return limpo;
+}
+
+const displayName = displayNameFrom(rest);
 
 /** O namespace de permissao usa sublinhado, porque o ponto ja separa os niveis. */
 const ns = rawId.replace(/-/g, "_");

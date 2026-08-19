@@ -13,6 +13,33 @@ import {
   closeTestDatabases,
 } from "./support.js";
 
+/**
+ * Pool cujo `search_path` vale para TODA conexao que ele abrir.
+ *
+ * A versao anterior fazia `SET search_path` por `db.execute` num pool de uma
+ * conexao, contando que fosse sempre a mesma. Nao e: o `SET` vale para a sessao,
+ * e o pool devolve a conexao ao terminar a consulta - fechada por tempo de
+ * inatividade, a proxima nasce com `search_path` padrao e as migrations passam a
+ * escrever no schema errado. A opcao na URL vai no handshake de cada conexao,
+ * entao o pool pode ter o tamanho que quiser.
+ */
+function schemaPool(schema: string): ReturnType<typeof createPool> {
+  const url = new URL(ADMIN_DATABASE_URL);
+  url.searchParams.set("options", `-csearch_path=${schema}`);
+  // Mais de uma conexao de proposito: e o que torna o caso da trava de
+  // migration um teste de verdade (ver "solta a trava ao terminar").
+  return createPool(url.toString(), 4);
+}
+
+async function comAdmin(statement: string): Promise<void> {
+  const pool = createPool(ADMIN_DATABASE_URL, 1);
+  try {
+    await createDatabase(pool).execute(sql.raw(statement));
+  } finally {
+    await pool.end();
+  }
+}
+
 describe("runner de migrations", () => {
   let db: Database;
   let dir: string;
@@ -20,18 +47,15 @@ describe("runner de migrations", () => {
 
   beforeAll(async () => {
     // Schema proprio para nao colidir com as tabelas do kernel.
-    // Uma conexao so: `SET search_path` vale por conexao, e com pool maior a
-    // instrucao seguinte poderia sair por outra, fora do schema de teste.
-    pool = createPool(ADMIN_DATABASE_URL, 1);
+    await comAdmin("CREATE SCHEMA IF NOT EXISTS migtest");
+    pool = schemaPool("migtest");
     db = createDatabase(pool);
-    await db.execute(sql`CREATE SCHEMA IF NOT EXISTS migtest`);
-    await db.execute(sql`SET search_path TO migtest`);
     dir = await mkdtemp(join(tmpdir(), "nexora-mig-"));
   });
 
   afterAll(async () => {
-    await db.execute(sql`DROP SCHEMA IF EXISTS migtest CASCADE`);
     await pool.end();
+    await comAdmin("DROP SCHEMA IF EXISTS migtest CASCADE");
     await rm(dir, { recursive: true, force: true });
   });
 
@@ -67,20 +91,81 @@ describe("runner de migrations", () => {
     // O caso de uma instalacao nova, e o mais importante desta verificacao.
     // Consultar a tabela inexistente levantaria um erro cru do PostgreSQL em
     // vez da mensagem que diz ao operador o que fazer.
-    const vazio = createDatabase(createPool(ADMIN_DATABASE_URL, 1));
-    await vazio.execute(sql`CREATE SCHEMA IF NOT EXISTS migvazio`);
-    await vazio.execute(sql`SET search_path TO migvazio`);
+    await comAdmin("CREATE SCHEMA IF NOT EXISTS migvazio");
+    const vazioPool = schemaPool("migvazio");
     try {
-      const pendentes = await pendingFromSources(vazio, [{ id: "kernel", directory: dir }]);
+      const pendentes = await pendingFromSources(createDatabase(vazioPool), [
+        { id: "kernel", directory: dir },
+      ]);
       expect(pendentes.length).toBeGreaterThan(0);
     } finally {
-      await vazio.execute(sql`DROP SCHEMA IF EXISTS migvazio CASCADE`);
+      await vazioPool.end();
+      await comAdmin("DROP SCHEMA IF EXISTS migvazio CASCADE");
     }
   });
 
   it("lista apenas o que falta depois de aplicar", async () => {
     await runMigrations(db, dir);
     expect(await pendingFromSources(db, [{ id: "kernel", directory: dir }])).toEqual([]);
+  });
+
+  it("aplica a migration na MESMA sessao que segura a trava", async () => {
+    // O invariante que a trava depende de ter, e que faltava.
+    //
+    // `pg_advisory_lock` e de SESSAO, e uma sessao no PostgreSQL e UMA conexao.
+    // Pedir a trava por um pool nao escolhe conexao: pede uma, usa, devolve. Se
+    // o SQL da migration sair por outra conexao, a trava nao esta protegendo o
+    // trabalho; se o `pg_advisory_unlock` sair por uma terceira, ele destrava
+    // uma trava que aquela sessao nao tem - o que NAO levanta erro, apenas
+    // devolve `false` com um WARNING - e a trava original fica pendurada na
+    // conexao que a pediu, ate ela morrer. A proxima atualizacao que tentar
+    // migrar espera por ela para sempre.
+    //
+    // Este caso e verificado de dentro do proprio SQL, e nao pelo sintoma: hoje
+    // o node-postgres devolve preferencialmente a conexao usada por ultimo, o
+    // que fazia a versao errada funcionar por acidente na maior parte das
+    // execucoes. Depender desse detalhe do pool e o defeito; o teste afirma a
+    // exigencia diretamente, entao ele reprova qualquer versao futura que volte
+    // a espalhar o trabalho por conexoes.
+    await writeFile(
+      join(dir, "0005_na_sessao_da_trava.sql"),
+      `DO $$
+       BEGIN
+         IF NOT EXISTS (
+           SELECT 1 FROM pg_locks
+           WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+         ) THEN
+           RAISE EXCEPTION 'migration rodando fora da sessao que segura a trava';
+         END IF;
+       END $$;`,
+    );
+
+    const resultado = await runMigrations(db, dir);
+    expect(resultado.applied).toContain("0005_na_sessao_da_trava.sql");
+  });
+
+  it("duas migrations simultaneas nao deixam a trava pendurada", async () => {
+    // O cenario real que a trava existe para resolver: duas instancias da API
+    // subindo juntas. As duas terminam, e nenhuma trava sobra no banco.
+    const outroA = await mkdtemp(join(tmpdir(), "nexora-par-a-"));
+    const outroB = await mkdtemp(join(tmpdir(), "nexora-par-b-"));
+    try {
+      await writeFile(join(outroA, "0001_par_a.sql"), "CREATE TABLE migtest.par_a (id int);");
+      await writeFile(join(outroB, "0001_par_b.sql"), "CREATE TABLE migtest.par_b (id int);");
+
+      await Promise.all([runMigrations(db, outroA), runMigrations(db, outroB)]);
+
+      const { rows } = await db.execute<{ n: string }>(sql`
+        SELECT count(*)::text AS n
+        FROM pg_locks
+        WHERE locktype = 'advisory'
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      `);
+      expect(rows[0]!.n).toBe("0");
+    } finally {
+      await rm(outroA, { recursive: true, force: true });
+      await rm(outroB, { recursive: true, force: true });
+    }
   });
 
   it("nao registra migration cujo SQL falhou", async () => {
@@ -131,17 +216,16 @@ describe("migrations de multiplas origens", () => {
   let pool: ReturnType<typeof createPool>;
 
   beforeAll(async () => {
-    pool = createPool(ADMIN_DATABASE_URL, 1);
+    await comAdmin("CREATE SCHEMA IF NOT EXISTS multitest");
+    pool = schemaPool("multitest");
     db = createDatabase(pool);
-    await db.execute(sql`CREATE SCHEMA IF NOT EXISTS multitest`);
-    await db.execute(sql`SET search_path TO multitest`);
     kernel = await mkdtemp(join(tmpdir(), "nexora-kernel-"));
     modulo = await mkdtemp(join(tmpdir(), "nexora-mod-"));
   });
 
   afterAll(async () => {
-    await db.execute(sql`DROP SCHEMA IF EXISTS multitest CASCADE`);
     await pool.end();
+    await comAdmin("DROP SCHEMA IF EXISTS multitest CASCADE");
     await rm(kernel, { recursive: true, force: true });
     await rm(modulo, { recursive: true, force: true });
   });

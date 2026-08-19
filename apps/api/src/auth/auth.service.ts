@@ -20,7 +20,7 @@ import {
   type Executor,
   type Role,
 } from "@nexora/core";
-import { and, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { loadEnv } from "../config/env";
 import { DATABASE } from "../persistence/database.module";
@@ -103,11 +103,11 @@ export class AuthService {
     // uma vez depois de cumprir os quinze minutos e bloqueado de novo na hora,
     // porque o contador continuava em cinco - o castigo virava permanente na
     // pratica, que e exatamente o que o bloqueio temporario existe para evitar.
-    const tentativasAnteriores = user.lockedUntil ? 0 : user.failedLoginAttempts;
+    const bloqueioVencido = user.lockedUntil !== null;
 
     const ok = await verifyPassword(input.password, user.passwordHash);
     if (!ok) {
-      await this.registerFailedAttempt(user.id, tentativasAnteriores);
+      await this.registerFailedAttempt(user.id, bloqueioVencido);
       await this.auditFailure(email, meta, "wrong_password", user.id);
       throw new UnauthorizedException("E-mail ou senha invalidos.");
     }
@@ -184,10 +184,17 @@ export class AuthService {
 
     try {
       return await this.db.transaction(async (tx) => {
+        // FOR UPDATE serializa renovacoes concorrentes do MESMO token. Sem a
+        // trava, duas requisicoes leem a linha ainda nao consumida e as duas
+        // passam: um token roubado devolveria sessao viva, sem alarme de reuso
+        // e sem derrubar a familia - exatamente o ataque que a deteccao existe
+        // para pegar. Mesma classe de corrida ja resolvida na numeracao de
+        // documentos.
         const [stored] = await tx
           .select()
           .from(refreshTokens)
           .where(eq(refreshTokens.tokenHash, tokenHash))
+          .for("update")
           .limit(1);
 
         if (!stored) throw new UnauthorizedException("Sessao invalida.");
@@ -415,11 +422,18 @@ export class AuthService {
           ),
         );
 
+      // O vinculo precisa ser cruzado com a EMPRESA, e nao apenas com o
+      // usuario. Filtrar so por `userId` fazia um vinculo em qualquer empresa
+      // esvaziar a lista de filiais em TODAS as outras: o usuario ficava sem
+      // filial nenhuma na empresa B por ter um vinculo na empresa A, e o guard
+      // entao negava qualquer filial que ele escolhesse.
       const vinculos = await tx
         .select({ branchId: userBranchAccess.branchId })
         .from(userBranchAccess)
-        .where(eq(userBranchAccess.userId, userId));
+        .innerJoin(branches, eq(branches.id, userBranchAccess.branchId))
+        .where(and(eq(userBranchAccess.userId, userId), eq(branches.companyId, companyId)));
 
+      // Sem vinculo NESTA empresa: acesso a todas as filiais dela.
       if (vinculos.length === 0) return daEmpresa;
       const permitidas = new Set(vinculos.map((v) => v.branchId));
       return daEmpresa.filter((b) => permitidas.has(b.id));
@@ -526,16 +540,22 @@ export class AuthService {
    * um ataque de forca bruta em negacao de servico contra o usuario legitimo,
    * que e justamente o que o atacante queria.
    */
-  private async registerFailedAttempt(userId: string, current: number): Promise<void> {
-    const attempts = current + 1;
-    const shouldLock = attempts >= this.env.LOGIN_MAX_ATTEMPTS;
+  private async registerFailedAttempt(userId: string, resetCounter: boolean): Promise<void> {
+    // Incremento no BANCO, e nao em memoria. Ler o contador no inicio do login
+    // e escrever `lido + 1` faz N tentativas paralelas gravarem todas o mesmo
+    // valor 1, e o bloqueio nunca dispara - que e justamente o cenario de um
+    // ataque por forca bruta, o unico em que ele precisaria disparar.
+    const max = this.env.LOGIN_MAX_ATTEMPTS;
+    const lockMs = this.env.LOGIN_LOCK_MINUTES * 60_000;
+    const base = resetCounter ? sql`0` : sql`${users.failedLoginAttempts}`;
+
     await this.db
       .update(users)
       .set({
-        failedLoginAttempts: attempts,
-        lockedUntil: shouldLock
-          ? new Date(Date.now() + this.env.LOGIN_LOCK_MINUTES * 60_000)
-          : null,
+        failedLoginAttempts: sql`${base} + 1`,
+        lockedUntil: sql`CASE WHEN ${base} + 1 >= ${max}
+                              THEN now() + (${lockMs} || ' milliseconds')::interval
+                              ELSE NULL END`,
       })
       .where(eq(users.id, userId));
   }

@@ -19,7 +19,7 @@ import {
   type PermissionRegistry,
   type SlotSnapshot,
 } from "@nexora/core";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { DATABASE } from "../persistence/database.module";
 import { ENGINE_VERSION_TOKEN, INSTALLED_MODULES_TOKEN } from "./installed";
 
@@ -116,10 +116,25 @@ export class ModulesService {
     return withTenantTransaction(this.db, companyId, async (tx) => {
       const activeModules = await activeModuleIds(tx, companyId);
 
+      // Escopo EMPRESA, explicitamente: `settings` e unica por
+      // (chave, empresa, filial, usuario), entao filtrar so por empresa+chave
+      // tambem casa linhas de filial e de usuario. Com `limit(1)` sem ordem, o
+      // Postgres devolveria qualquer uma delas - uma preferencia pessoal
+      // gravada sob a mesma chave passaria a valer como a matriz de permissoes
+      // da empresa inteira, e qual linha ganha mudaria conforme o plano de
+      // execucao. A matriz de papeis e por empresa; filial e usuario nao a
+      // sobrescrevem.
       const [row] = await tx
         .select({ value: settings.value })
         .from(settings)
-        .where(and(eq(settings.companyId, companyId), eq(settings.key, ROLE_GRANTS_KEY)))
+        .where(
+          and(
+            eq(settings.companyId, companyId),
+            isNull(settings.branchId),
+            isNull(settings.userId),
+            eq(settings.key, ROLE_GRANTS_KEY),
+          ),
+        )
         .limit(1);
 
       return { activeModules, grants: parseGrants(row?.value) };
@@ -132,10 +147,21 @@ export class ModulesService {
     );
   }
 
-  /** Menu, widgets e abas que este usuario deve enxergar. */
-  async visibleFor(companyId: string, can: (permission: string) => boolean): Promise<SlotSnapshot> {
-    const active = await this.activeFor(companyId);
-    return visibleSlots(this.slots, { activeModules: active, can });
+  /**
+   * Menu, widgets e abas que este usuario deve enxergar.
+   *
+   * Le modulos ativos E concessoes: decidir o menu com o catalogo padrao,
+   * ignorando as concessoes da empresa, produziria um menu que discorda dos
+   * guards - item visivel que responde 403 quando a empresa restringiu a
+   * permissao, e item ausente para quem a empresa concedeu. O menu nao protege
+   * nada (cada rota tem o proprio guard), mas tem de dizer a verdade.
+   */
+  async navigationFor(companyId: string, role: string): Promise<SlotSnapshot> {
+    const { activeModules, grants } = await this.gateDataFor(companyId);
+    return visibleSlots(this.slots, {
+      activeModules,
+      can: (permission) => this.permissionRegistry.can(role, permission, grants),
+    });
   }
 
   async activate(companyId: string, userId: string, moduleId: string): Promise<void> {

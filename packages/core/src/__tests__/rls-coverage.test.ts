@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../persistence/db.js";
 import { withTenantTransaction } from "../persistence/db.js";
-import { adminDatabase, appDatabase, closeTestDatabases } from "./support.js";
+import { adminDatabase, appDatabase, closeTestDatabases, truncateAll } from "./support.js";
 
 /**
  * Cobertura de Row Level Security, derivada do CATALOGO do banco.
@@ -15,6 +15,40 @@ import { adminDatabase, appDatabase, closeTestDatabases } from "./support.js";
  * Estes casos nao inspecionam codigo - inspecionam o banco. Uma tabela nova,
  * de qualquer modulo, entra sozinha na verificacao.
  */
+/**
+ * Tabelas que carregam dado de UMA empresa, lidas do catalogo.
+ *
+ * Duas formas de pertencer a uma empresa, e a segunda quase escapou: a comum e
+ * ter coluna `company_id`; a outra e SER a empresa. `companies` nao tem
+ * `company_id` - a chave de empresa dela e o proprio `id` - e por isso a versao
+ * anterior desta consulta, que procurava so pela coluna, nao a enxergava. A
+ * tabela raiz do multiempresa ficou sem RLS e a verificacao passou verde. Nao
+ * de novo: `companies` entra explicitamente.
+ */
+const CATALOGO_TENANT = sql`
+  SELECT c.relname AS tabela,
+         c.relrowsecurity AS enabled,
+         c.relforcerowsecurity AS forced
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public'
+    AND c.relkind = 'r'
+    AND (
+      c.relname = 'companies'
+      OR EXISTS (
+        SELECT 1 FROM pg_attribute a
+        WHERE a.attrelid = c.oid AND a.attname = 'company_id' AND NOT a.attisdropped
+      )
+    )
+  ORDER BY 1
+`;
+
+interface LinhaCatalogo {
+  tabela: string;
+  enabled: boolean;
+  forced: boolean;
+}
+
 describe("cobertura de RLS", () => {
   let admin: Database;
   let app: Database;
@@ -25,17 +59,9 @@ describe("cobertura de RLS", () => {
   });
   afterAll(closeTestDatabases);
 
-  /** Tabelas com `company_id` - as que carregam dado de uma empresa. */
-  async function tenantTables(): Promise<string[]> {
-    const { rows } = await admin.execute<{ tabela: string }>(sql`
-      SELECT c.relname AS tabela
-      FROM pg_class c
-      JOIN pg_namespace n ON n.oid = c.relnamespace
-      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'company_id'
-      WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT a.attisdropped
-      ORDER BY 1
-    `);
-    return rows.map((r) => r.tabela);
+  async function catalogo(): Promise<LinhaCatalogo[]> {
+    const { rows } = await admin.execute<LinhaCatalogo>(CATALOGO_TENANT);
+    return rows;
   }
 
   /**
@@ -57,17 +83,11 @@ describe("cobertura de RLS", () => {
     ["user_company_access", "e o que RESOLVE qual empresa o usuario pode acessar"],
   ]);
 
-  it("toda tabela com company_id tem RLS habilitada E forcada", async () => {
+  it("toda tabela de empresa tem RLS habilitada E forcada", async () => {
     // FORCE importa: sem ele o DONO da tabela ignora a policy, e a aplicacao
     // conecta como dono em boa parte das instalacoes.
-    const { rows } = await admin.execute<{ tabela: string; enabled: boolean; forced: boolean }>(sql`
-      SELECT c.relname AS tabela, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced
-      FROM pg_class c
-      JOIN pg_namespace n ON n.oid = c.relnamespace
-      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'company_id'
-      WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT a.attisdropped
-      ORDER BY 1
-    `);
+    const rows = await catalogo();
+    expect(rows.map((r) => r.tabela)).toContain("companies");
 
     const semProtecao = rows.filter((r) => !r.enabled || !r.forced).map((r) => r.tabela);
     const naoJustificadas = semProtecao.filter((t) => !FORA_DA_RLS.has(t));
@@ -82,7 +102,14 @@ describe("cobertura de RLS", () => {
   it("toda tabela protegida devolve ZERO linhas sem escopo publicado", async () => {
     // E o comportamento correto - falha fechada - e tambem a explicacao para o
     // sintoma "funciona no teste, volta vazio em producao".
-    const tabelas = (await tenantTables()).filter((t) => !FORA_DA_RLS.has(t));
+    // `companies` sai daqui, e nao por descuido: a policy dela permite leitura
+    // quando NAO ha escopo publicado, porque tres caminhos do kernel precisam
+    // disso antes de a empresa estar escolhida - conferir se a empresa do token
+    // esta ativa, listar as empresas do usuario no login e criar a primeira
+    // empresa da instalacao. O caso dela e verificado a seguir, com escopo.
+    const tabelas = (await catalogo())
+      .map((r) => r.tabela)
+      .filter((t) => !FORA_DA_RLS.has(t) && t !== "companies");
     expect(tabelas.length).toBeGreaterThan(3);
 
     const comVazamento: string[] = [];
@@ -110,5 +137,37 @@ describe("cobertura de RLS", () => {
       return rows[0]!.n;
     });
     expect(Number(total)).toBeGreaterThanOrEqual(0);
+  });
+
+  it("dentro de um escopo, `companies` mostra UMA empresa e recusa escrever noutra", async () => {
+    // O caso que a policy de `companies` existe para fechar (0008): codigo
+    // rodando DENTRO de um escopo - todo modulo, todo ScopedDb - tocando a
+    // empresa errada. Sem escopo a tabela e legivel de proposito, e o teste
+    // anterior nao a cobre; este cobre.
+    await truncateAll(admin);
+    const { rows: criadas } = await admin.execute<{ id: string }>(sql`
+      INSERT INTO companies (id, legal_name, document, base_currency)
+      VALUES (gen_random_uuid(), 'Empresa A', '00000000000191', 'BRL'),
+             (gen_random_uuid(), 'Empresa B', '00000000000272', 'BRL')
+      RETURNING id
+    `);
+    const [a, b] = criadas;
+    expect(a && b).toBeTruthy();
+
+    await withTenantTransaction(app, a!.id, async (tx) => {
+      const { rows } = await tx.execute<{ id: string }>(sql`SELECT id FROM companies`);
+      expect(rows.map((r) => r.id)).toEqual([a!.id]);
+    });
+
+    // A escrita cruzada nao falha com erro: a linha simplesmente nao esta
+    // visivel para o UPDATE, entao ele nao afeta nada - que e o resultado certo.
+    await withTenantTransaction(app, a!.id, async (tx) => {
+      await tx.execute(sql`UPDATE companies SET legal_name = 'Sequestrada' WHERE id = ${b!.id}`);
+    });
+
+    const { rows: depois } = await admin.execute<{ legal_name: string }>(
+      sql`SELECT legal_name FROM companies WHERE id = ${b!.id}`,
+    );
+    expect(depois[0]?.legal_name).toBe("Empresa B");
   });
 });

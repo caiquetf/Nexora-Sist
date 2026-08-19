@@ -109,6 +109,18 @@ export async function activateModule(
     );
   }
 
+  // Estado ANTERIOR, para a trilha registrar so o que de fato mudou.
+  const [anterior] = await tx
+    .select({ isActive: companyModules.isActive, version: companyModules.activatedVersion })
+    .from(companyModules)
+    .where(
+      and(
+        eq(companyModules.companyId, params.companyId),
+        eq(companyModules.moduleId, params.manifest.id),
+      ),
+    )
+    .limit(1);
+
   const now = new Date();
   await tx
     .insert(companyModules)
@@ -133,12 +145,20 @@ export async function activateModule(
       },
     });
 
+  // Ativar o que ja estava ativo, na mesma versao, nao mudou nada - e a trilha
+  // nao registra o que nao aconteceu. Um clique repetido na tela geraria uma
+  // sequencia de "ativou" identicos, e quem for auditar depois nao teria como
+  // distinguir a ativacao verdadeira do ruido.
+  const semMudanca = anterior?.isActive === true && anterior.version === params.manifest.version;
+  if (semMudanca) return;
+
   await recordAudit(tx, {
     companyId: params.companyId,
     userId: params.userId,
     action: "core.module.activate",
     entityType: "module",
     entityId: params.manifest.id,
+    before: anterior ? { active: anterior.isActive, version: anterior.version } : null,
     after: { version: params.manifest.version },
   });
 }
@@ -172,7 +192,13 @@ export async function deactivateModule(
     );
   }
 
-  await tx
+  // `isActive = true` na condicao, e `returning` para saber se alguma linha
+  // realmente mudou de estado. Sem isso, desativar um modulo que nunca foi
+  // ativado - ou desativa-lo duas vezes - nao alterava nada no banco e ainda
+  // assim gravava "desativou" na trilha. Auditoria que afirma o que nao
+  // aconteceu e pior do que auditoria ausente: ela e consultada em disputa, e
+  // um registro falso ali contamina os verdadeiros.
+  const alteradas = await tx
     .update(companyModules)
     .set({
       isActive: false,
@@ -183,8 +209,13 @@ export async function deactivateModule(
       and(
         eq(companyModules.companyId, params.companyId),
         eq(companyModules.moduleId, params.moduleId),
+        eq(companyModules.isActive, true),
       ),
-    );
+    )
+    .returning({ moduleId: companyModules.moduleId });
+
+  // Nada mudou: operacao idempotente, sem erro e sem registro.
+  if (alteradas.length === 0) return;
 
   await recordAudit(tx, {
     companyId: params.companyId,

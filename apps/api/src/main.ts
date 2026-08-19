@@ -1,8 +1,8 @@
 import "reflect-metadata";
 import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
-import helmet from "helmet";
 import {
   assertRlsEnforceable,
   createDatabase,
@@ -11,28 +11,22 @@ import {
   resolveModules,
 } from "@nexora/core";
 import { AppModule } from "./app.module";
-import { HttpExceptionFilter } from "./common/http-exception.filter";
+import { configureApp } from "./app.setup";
 import { loadEnv } from "./config/env";
 import { migrationSources } from "./config/paths";
 import { ENGINE_VERSION, INSTALLED_MODULES } from "./modules/installed";
 
 async function bootstrap(): Promise<void> {
   const env = loadEnv();
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger:
       env.LOG_LEVEL === "debug" ? ["debug", "log", "warn", "error"] : ["log", "warn", "error"],
   });
 
-  // O padrao do helmet para frameguard e SAMEORIGIN; SECURITY.md 4 especifica
-  // DENY. Um ERP nunca precisa ser embutido em iframe, nem pela propria
-  // origem, e DENY fecha a porta de clickjacking sem excecao a manter.
-  app.use(helmet({ frameguard: { action: "deny" } }));
-  app.useGlobalFilters(new HttpExceptionFilter());
-  // A validacao de entrada e por schema Zod, aplicada por rota com
-  // ZodValidationPipe (common/zod-validation.pipe.ts). Nao ha pipe global:
-  // o ValidationPipe do Nest depende de class-validator, que este projeto nao
-  // usa - o schema vem de @nexora/contracts e e compartilhado com a interface.
-  app.setGlobalPrefix("api/v1");
+  // A MESMA configuracao que o arranjo de teste aplica (app.setup.ts): enquanto
+  // cada um montava a sua, a suite exercitava uma aplicacao diferente da que o
+  // cliente recebe.
+  configureApp(app, env);
   app.enableShutdownHooks();
 
   // Antes de aceitar trafego: o papel do banco esta sujeito a Row Level

@@ -29,9 +29,7 @@ export class ModulesController {
    */
   @Get("navigation")
   navigation(@Ctx() ctx: RequestContext) {
-    return this.modules.visibleFor(ctx.companyId, (permission) =>
-      this.modules.permissions.can(ctx.role, permission),
-    );
+    return this.modules.navigationFor(ctx.companyId, ctx.role);
   }
 
   @Post(":moduleId/activate")

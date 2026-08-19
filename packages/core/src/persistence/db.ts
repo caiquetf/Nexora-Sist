@@ -1,4 +1,5 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { NodePgClient } from "drizzle-orm/node-postgres/session";
 import { sql } from "drizzle-orm";
 import { Pool } from "pg";
 import * as auditSchema from "../audit/schema.js";
@@ -13,7 +14,15 @@ export const schema = {
   ...numberingSchema,
 };
 
-export type Database = NodePgDatabase<typeof schema>;
+/**
+ * O banco, como o resto do codigo o recebe.
+ *
+ * A intersecao com `$client` nao e enfeite: e o que o `drizzle()` devolve de
+ * fato, e o aplicador de migrations precisa dele para RESERVAR uma conexao -
+ * advisory lock e de sessao, e sessao e conexao (ver `migrate.ts`). Sem
+ * declara-lo, o tipo esconderia do compilador algo que existe em execucao.
+ */
+export type Database = NodePgDatabase<typeof schema> & { $client: NodePgClient };
 /** Uma transacao tem a mesma superficie do banco, entao um repositorio nao
  *  precisa saber se esta ou nao dentro de uma. */
 export type Executor = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];

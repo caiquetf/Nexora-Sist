@@ -4,10 +4,12 @@ import { eq } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AppModule } from "../app.module";
-import { HttpExceptionFilter } from "../common/http-exception.filter";
+import { configureApp } from "../app.setup";
+import { loadEnv } from "../config/env";
 import { ENGINE_VERSION_TOKEN, INSTALLED_MODULES_TOKEN } from "../modules/installed";
 import { RequiresModule } from "../modules/module.decorator";
-import { Controller, Get, INestApplication, Logger } from "@nestjs/common";
+import { Controller, Get, Logger } from "@nestjs/common";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Ctx, type RequestContext } from "../context/request-context";
 import { RequiresPermission } from "../auth/permissions.decorator";
 import { APP_DATABASE_URL, ADMIN_DATABASE_URL, resetDatabase, seedUser } from "./app.harness";
@@ -61,7 +63,7 @@ class TesteVendasController {
 }
 
 describe("sistema de modulos", () => {
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let admin: Database;
   let pool: ReturnType<typeof createPool>;
 
@@ -87,9 +89,9 @@ describe("sistema de modulos", () => {
       .useValue("0.1.0")
       .compile();
 
-    app = moduleRef.createNestApplication({ logger: false });
-    app.useGlobalFilters(new HttpExceptionFilter());
-    app.setGlobalPrefix("api/v1");
+    app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
+    // A mesma configuracao da partida de producao (app.setup.ts).
+    configureApp(app, loadEnv());
     await app.init();
     Logger.overrideLogger(false);
   });
@@ -281,6 +283,82 @@ describe("sistema de modulos", () => {
         .set("Authorization", auth)
         .expect(200);
       expect(depois.body.nav.map((n: { key: string }) => n.key)).toEqual(["itens"]);
+    });
+
+    /** Grava a matriz de permissoes, no escopo pedido. */
+    async function gravarConcessoes(
+      companyId: string,
+      grants: Record<string, string[]>,
+      escopo: { userId?: string } = {},
+    ): Promise<void> {
+      await admin.execute(sql`
+        INSERT INTO settings (id, company_id, branch_id, user_id, key, value)
+        VALUES (gen_random_uuid(), ${companyId}, NULL, ${escopo.userId ?? null},
+                'core.role_grants', ${JSON.stringify(grants)})
+      `);
+    }
+
+    /** Segundo usuario NA MESMA empresa, com outro papel. */
+    async function acompanhante(companyId: string, role: "viewer" | "manager") {
+      const user = await seedUser(admin, { role, companyId });
+      const { body } = await request(app.getHttpServer())
+        .post(`${api}/auth/login`)
+        .send({ email: user.email, password: user.password })
+        .expect(200);
+      return { user, auth: `Bearer ${body.accessToken}` };
+    }
+
+    it("esconde o item quando a EMPRESA restringiu a permissao", async () => {
+      // O defeito: a navegacao decidia com o catalogo padrao e ignorava as
+      // concessoes da empresa, enquanto o guard de cada rota as considerava. O
+      // menu passava a discordar do backend nas duas direcoes - item visivel que
+      // responde 403, e item ausente para quem a empresa autorizou. O menu nao
+      // protege nada, mas tem de dizer a verdade.
+      const gestor = await autenticar();
+      await request(app.getHttpServer())
+        .post(`${api}/modules/estoque/activate`)
+        .set("Authorization", gestor.auth)
+        .expect(204);
+
+      const espectador = await acompanhante(gestor.user.companyId, "viewer");
+      // Por padrao `estoque.item.view` vale a partir de `viewer`; aqui a empresa
+      // reserva o item ao papel `manager`.
+      await gravarConcessoes(gestor.user.companyId, { "estoque.item.view": ["manager"] });
+
+      const res = await request(app.getHttpServer())
+        .get(`${api}/modules/navigation`)
+        .set("Authorization", espectador.auth)
+        .expect(200);
+      expect(res.body.nav.map((n: { key: string }) => n.key)).not.toContain("itens");
+    });
+
+    it("ignora concessao gravada em escopo de USUARIO", async () => {
+      // `settings` e unica por (chave, empresa, filial, usuario). A leitura
+      // filtrava apenas por empresa e chave, com `limit(1)` e sem ordem: uma
+      // linha de escopo pessoal sob a mesma chave podia ser devolvida como se
+      // fosse a matriz da empresa - e qual linha ganhava dependia do plano de
+      // execucao. A matriz de papeis e por EMPRESA; filial e usuario nao a
+      // sobrescrevem.
+      const gestor = await autenticar();
+      await request(app.getHttpServer())
+        .post(`${api}/modules/estoque/activate`)
+        .set("Authorization", gestor.auth)
+        .expect(204);
+
+      const espectador = await acompanhante(gestor.user.companyId, "viewer");
+      await gravarConcessoes(
+        gestor.user.companyId,
+        { "estoque.item.view": ["manager"] },
+        { userId: espectador.user.userId },
+      );
+
+      // Sem linha de escopo EMPRESA, vale o padrao do catalogo - que inclui
+      // `viewer`.
+      const res = await request(app.getHttpServer())
+        .get(`${api}/modules/navigation`)
+        .set("Authorization", espectador.auth)
+        .expect(200);
+      expect(res.body.nav.map((n: { key: string }) => n.key)).toContain("itens");
     });
   });
 
