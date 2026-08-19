@@ -21,6 +21,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.0",
     "eslint": "^9.39.0",
+    "globals": "^17.11.0",
     "jose": "^6.2.9",
     "prettier": "^3.6.2",
     "turbo": "^2.5.8",

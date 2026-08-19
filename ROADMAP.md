@@ -144,6 +144,30 @@ só ganham rota aqui.
 horizontal. A tabela é o componente mais usado do ERP; fechar isso aqui evita
 retrabalho em todos os módulos seguintes.
 
+**Concluída** em 2026-08-19. O critério é verificado por máquina, e não por
+inspeção: `e2e/celular.spec.ts` abre cada tela num viewport de 360 px e compara
+a largura do documento com a da janela — nove telas, mais a gaveta de navegação
+aberta, que é o momento em que mais elementos disputam a largura.
+
+Quatro decisões que fogem do que este roadmap previa, e por quê:
+
+- **Sem TanStack Table.** O componente de tabela é próprio, em cerca de 300
+  linhas. A listagem deste produto é paginada **no servidor**, e o que a
+  TanStack resolve bem — ordenar, filtrar e paginar em memória — é exatamente o
+  que aqui seria defeito: ordenar a página visível produz uma tela que parece
+  ordenada e não está.
+- **Formulários em Server Actions**, com o mesmo schema Zod dos contratos
+  validando dos dois lados. A validação do navegador evita a ida à rede; a que
+  vale é a do backend, porque a API é produto e não pode confiar em nada que
+  chegue pronto da interface.
+- **Sem shadcn/ui.** Os primitivos são próprios, sobre os tokens do
+  `BRAND_SYSTEM.md`. Foram cinco componentes; a dependência traria um sistema de
+  temas concorrente com o que a identidade já define.
+- **A tela de licença**, adiada da Fase 3, entrou aqui — e construí-la
+  encontrou um defeito real na API: `licensedModules` viajava como `Set`, que o
+  `JSON.stringify` transforma em `{}`, então os módulos contratados nunca
+  chegavam a cliente nenhum.
+
 ---
 
 ## Fase 4.5 — Instalador e backup (3–4 semanas)

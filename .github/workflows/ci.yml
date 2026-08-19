@@ -74,6 +74,61 @@ jobs:
         run: pnpm test:coverage
       - run: pnpm build
 
+  e2e:
+    name: Ponta a ponta
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: nexora
+          POSTGRES_PASSWORD: nexora
+          POSTGRES_DB: nexora_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Banco proprio do E2E, com o mesmo papel restrito da producao: a suite
+      # sobe a API de verdade, e superusuario ignoraria toda policy de RLS.
+      - name: Preparar o banco do E2E
+        env:
+          PGPASSWORD: nexora
+          NEXORA_E2E_PGHOST: localhost
+        run: bash e2e/preparar-banco.sh
+
+      # A suite roda contra o artefato de producao - `next build` em modo
+      # standalone e a API compilada -, e nao contra o servidor de
+      # desenvolvimento: e o que o cliente instala.
+      - run: pnpm build
+
+      # So o Chromium: o alvo do produto e um navegador baseado em Chromium no
+      # balcao, e baixar os tres triplicaria o tempo sem cobrir mais nada.
+      - run: pnpm --filter @nexora/e2e exec playwright install --with-deps chromium
+
+      - name: Testes de ponta a ponta
+        run: pnpm --filter @nexora/e2e test:e2e
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: e2e/test-results/
+          retention-days: 7
+
   docker:
     name: Imagens Docker constroem
     runs-on: ubuntu-latest
@@ -120,13 +175,14 @@ jobs:
   # os anteriores passaram.
   ci:
     name: CI
-    needs: [verify, docker, licenses]
+    needs: [verify, e2e, docker, licenses]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Verificar resultados
         run: |
-          for r in "${{ needs.verify.result }}" "${{ needs.docker.result }}" "${{ needs.licenses.result }}"; do
+          for r in "${{ needs.verify.result }}" "${{ needs.e2e.result }}" \
+                   "${{ needs.docker.result }}" "${{ needs.licenses.result }}"; do
             if [ "$r" != "success" ]; then
               echo "Um ou mais jobs falharam."
               exit 1

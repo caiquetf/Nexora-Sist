@@ -97,9 +97,18 @@ ferramenta, não pela expectativa**:
 | decimal.js                 | MIT                | ☐          |
 | Argon2 (`@node-rs/argon2`) | MIT                | ☐          |
 | Vitest                     | MIT                | ☐          |
-| Playwright                 | Apache-2.0         | ☐          |
+| Playwright                 | Apache-2.0         | ☑ 1.62.1   |
 | Nginx                      | BSD-2              | ☐          |
 | Docker (engine)            | Apache-2.0         | ☐          |
+
+O **Playwright** entrou na Fase 4, como dependência **apenas de
+desenvolvimento**: ele dirige o navegador nos testes de ponta a ponta e nunca
+entra no artefato instalado no cliente. Foi verificado à mão porque
+`scripts/check-licenses.mjs` roda com `--prod` — de propósito: o que precisa
+passar pela política é o que é **distribuído**.
+
+O navegador que ele baixa (Chromium, BSD-3-Clause e outras) fica na máquina de
+quem desenvolve e no runner do CI, nunca no servidor do cliente.
 
 ### 3.1 Exceções aprovadas (LGPL — seção 1.3)
 

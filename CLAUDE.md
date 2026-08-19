@@ -35,6 +35,25 @@ isolamento passaram verdes. O passo "Criar o papel da aplicação" em
 `.github/workflows/ci.yml` é a receita exata; `database/scripts/bootstrap-roles.sh`
 é o equivalente de produção.
 
+**Os testes de ponta a ponta** sobem a API e o Next de verdade e dirigem um
+navegador, contra um banco **próprio** (`nexora_e2e`) — os dois truncam tabelas,
+e compartilhar faria uma suíte apagar o cenário da outra:
+
+```bash
+bash e2e/preparar-banco.sh                                   # uma vez
+pnpm build                                                   # rodam contra o artefato, não contra o dev server
+pnpm --filter @nexora/e2e exec playwright install chromium
+pnpm --filter @nexora/e2e test:e2e
+```
+
+Duas armadilhas já pagas, ambas com o mesmo sintoma — teste verde que não
+testou nada, ou falha que não se parece com a causa — e ambas resolvidas dentro
+do `e2e/playwright.config.ts`: servidor **nunca** é reaproveitado (senão a suíte
+testa a build anterior), e a cópia de `.next/static` para dentro do standalone
+faz parte do comando que sobe o servidor (sem ela o Next entrega o HTML e não
+entrega o JavaScript: a tela aparece inteira e não reage a clique nenhum).
+`e2e/README.md` tem o resto.
+
 Um arquivo ou caso específico:
 
 ```bash

@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    // `dom` porque `page.evaluate` recebe codigo que roda NO navegador: sem as
+    // definicoes do DOM, `document` nao existe para o TypeScript, ainda que
+    // exista onde a funcao de fato executa.
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["**/*.ts"]
+}
