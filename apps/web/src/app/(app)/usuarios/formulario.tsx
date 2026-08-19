@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { ROLE_VALUES, type BranchSummary, type UserSummary } from "@nexora/contracts";
-import { Button, Field } from "../../../ui";
+import { Aviso, Button, Field } from "../../../ui";
 import { ROTULO_DE_PAPEL } from "../../../lib/rotulos";
-import { ESTADO_INICIAL, TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
+import { ESTADO_INICIAL, type EstadoDeFormulario } from "../../../lib/formulario";
 
 /**
  * Cadastro e edicao de usuario.
@@ -34,23 +34,7 @@ export function FormularioDeUsuario({
     <form action={enviar} className="flex max-w-2xl flex-col gap-4">
       {usuario ? <input type="hidden" name="userId" value={usuario.id} /> : null}
 
-      {/* Resumo do erro antes dos campos: quem usa leitor de tela encontra o
-          problema sem varrer o formulario inteiro atras do campo vermelho. */}
-      {estado.mensagem ? (
-        <p
-          role={estado.ok ? "status" : "alert"}
-          className={
-            estado.ok
-              ? "rounded-md border border-success bg-surface p-3 text-sm"
-              : "rounded-md border border-danger bg-surface p-3 text-sm"
-          }
-        >
-          {estado.mensagem}
-          {!estado.ok && estado.traceId && estado.traceId !== TRACE_LOCAL ? (
-            <span className="block text-xs text-text-muted">Referencia: {estado.traceId}</span>
-          ) : null}
-        </p>
-      ) : null}
+      <Aviso estado={estado} />
 
       <Field label="Nome" error={estado.campos?.name} required>
         {(props) => (

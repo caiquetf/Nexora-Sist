@@ -36,3 +36,26 @@ export function dataHora(iso: string | null): string {
   if (Number.isNaN(d.getTime())) return "—";
   return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(d);
 }
+
+/**
+ * CNPJ ou CPF para leitura.
+ *
+ * O banco guarda so digitos - pontuacao e formatacao de tela, e guardar
+ * `12.345.678/0001-90` e `12345678000190` como coisas diferentes cadastraria a
+ * mesma empresa duas vezes sem o indice unico perceber. A pontuacao volta aqui,
+ * onde alguem le.
+ *
+ * Valor com tamanho inesperado sai como veio: inventar pontuacao sobre um
+ * documento truncado inventaria um documento.
+ */
+export function documento(valor: string | null): string {
+  if (!valor) return "—";
+  const digitos = valor.replace(/\D/g, "");
+  if (digitos.length === 14) {
+    return digitos.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+  }
+  if (digitos.length === 11) {
+    return digitos.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
+  }
+  return valor;
+}
