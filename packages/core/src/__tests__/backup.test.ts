@@ -11,6 +11,7 @@ import {
   migracoesAplicadas,
   restaurarBackup,
   verificarBackup,
+  verificarRestaurando,
   BancoNaoVazioError,
 } from "../backup/index.js";
 import {
@@ -356,6 +357,138 @@ describe("a restauracao", () => {
       await expect(stat(temporario)).rejects.toThrow();
     } finally {
       await alvo.descartar();
+    }
+  });
+});
+
+describe("a verificacao profunda", () => {
+  /** URL de manutencao: mesma instancia, banco `postgres`. */
+  const manutencao = (): string => {
+    const url = new URL(ADMIN_DATABASE_URL);
+    url.pathname = "/postgres";
+    return url.toString();
+  };
+
+  it("restaura de verdade e confere o que voltou", LIMITE, async () => {
+    await semear(admin);
+    const arquivo = await tirarBackup();
+
+    const resultado = await verificarRestaurando({
+      arquivo,
+      senha: SENHA,
+      manutencaoUrl: manutencao(),
+      prefixo: "nexora_verifica_teste",
+      prepararSchema: async (destino) => {
+        await runMigrations(destino, MIGRATIONS_DIR);
+      },
+    });
+
+    expect(resultado.ok, JSON.stringify(resultado)).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.totalDeLinhas).toBeGreaterThan(0);
+    expect(resultado.tabelas.find((t) => t.tabela === "companies")?.linhas).toBe(1);
+  });
+
+  it("reprova o backup que restaura vazio", LIMITE, async () => {
+    // Banco de origem sem nenhuma linha: o arquivo fica integro, a senha
+    // confere, e mesmo assim ele nao serve para nada. E o desfecho que passa
+    // por backup ate alguem precisar dele.
+    const arquivo = await tirarBackup("vazio.nxbk");
+
+    const resultado = await verificarRestaurando({
+      arquivo,
+      senha: SENHA,
+      manutencaoUrl: manutencao(),
+      prefixo: "nexora_verifica_teste",
+      prepararSchema: async (destino) => {
+        await runMigrations(destino, MIGRATIONS_DIR);
+      },
+    });
+
+    expect(resultado.ok).toBe(false);
+    if (!resultado.ok) expect(resultado.motivo).toBe("banco_vazio");
+  });
+
+  it("reprova quando o schema preparado nao e o dos dados", LIMITE, async () => {
+    await semear(admin);
+    const arquivo = await tirarBackup();
+
+    const resultado = await verificarRestaurando({
+      arquivo,
+      senha: SENHA,
+      manutencaoUrl: manutencao(),
+      prefixo: "nexora_verifica_teste",
+      // Nenhum schema: as tabelas nao existem e a carga falha. E o mesmo
+      // caminho de uma restauracao para uma versao incompativel.
+      prepararSchema: async () => {},
+    });
+
+    expect(resultado.ok).toBe(false);
+    if (!resultado.ok) expect(resultado.motivo).toBe("restauracao_falhou");
+  });
+
+  it("reprova dados com orfao de chave estrangeira", LIMITE, async () => {
+    const semeado = await semear(admin);
+
+    // Corrompe a ORIGEM do jeito que a realidade corrompe: apagando um pai com
+    // a checagem desligada. E o mesmo estado que um disco com defeito, um
+    // `DELETE` feito a mao em producao ou uma restauracao anterior mal feita
+    // deixariam para tras - e o backup copiaria fielmente.
+    // O gatilho que barra o `DELETE` do pai vive na tabela PAI, e nao na
+    // filha: e ele que pergunta "alguem ainda referencia isto?".
+    await admin.execute(sql.raw(`ALTER TABLE companies DISABLE TRIGGER ALL`));
+    try {
+      await admin.execute(sql`DELETE FROM companies WHERE id = ${semeado.empresa}`);
+    } finally {
+      await admin.execute(sql.raw(`ALTER TABLE companies ENABLE TRIGGER ALL`));
+    }
+
+    const arquivo = await tirarBackup("com-orfao.nxbk");
+
+    const resultado = await verificarRestaurando({
+      arquivo,
+      senha: SENHA,
+      manutencaoUrl: manutencao(),
+      prefixo: "nexora_verifica_teste",
+      prepararSchema: async (destino) => {
+        await runMigrations(destino, MIGRATIONS_DIR);
+      },
+    });
+
+    // A carga usa `--disable-triggers`, que desliga tambem a integridade
+    // referencial: sem esta conferencia, o `pg_restore` viraria um carregador
+    // que aceita qualquer coisa e diz que deu certo.
+    expect(resultado.ok).toBe(false);
+    if (resultado.ok) return;
+    expect(resultado.motivo).toBe("integridade");
+    expect(resultado.orfaos?.[0]?.tabela).toBe("branches");
+    expect(resultado.orfaos?.[0]?.quantidade).toBe(1);
+  });
+
+  it("nao deixa banco temporario para tras", LIMITE, async () => {
+    await semear(admin);
+    const arquivo = await tirarBackup();
+
+    await verificarRestaurando({
+      arquivo,
+      senha: SENHA,
+      manutencaoUrl: manutencao(),
+      prefixo: "nexora_verifica_teste",
+      prepararSchema: async (destino) => {
+        await runMigrations(destino, MIGRATIONS_DIR);
+      },
+    });
+
+    const pool = createPool(manutencao(), 1);
+    try {
+      const { rows } = await createDatabase(pool).execute<{ datname: string }>(sql`
+        SELECT datname FROM pg_database WHERE datname LIKE 'nexora_verifica_teste%'
+      `);
+      // Um banco orfao por verificacao encheria o disco do cliente em silencio -
+      // e a verificacao deve rodar depois de TODO backup agendado.
+      expect(rows).toHaveLength(0);
+    } finally {
+      await pool.end();
     }
   });
 });

@@ -135,8 +135,29 @@ async function appliedIds(db: Database): Promise<Set<string>> {
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * Restringe o conjunto a aplicar.
+ *
+ * `ate` existe para a RESTAURACAO de backup: os dados de um arquivo pertencem
+ * ao schema que existia quando ele foi tirado, entao o destino precisa ser
+ * levado ate exatamente aquele ponto - nem menos, senao falta tabela, nem
+ * mais, porque uma migration que transforma dados rodaria contra tabelas
+ * vazias e o dado chegaria depois, sem a transformacao.
+ *
+ * E uma LISTA de identificadores, e nao um "ate a migration X": a ordem de
+ * duas origens diferentes - kernel e modulos - nao e uma linha unica, e um
+ * corte por posicao aplicaria migration de modulo que o backup nao tinha.
+ */
+export interface OpcoesDeAplicacao {
+  readonly ate?: readonly string[];
+}
+
 /** Aplica uma origem. O chamador ja segura a trava. */
-async function applySource(db: Database, source: MigrationSource): Promise<MigrationResult> {
+async function applySource(
+  db: Database,
+  source: MigrationSource,
+  opcoes: OpcoesDeAplicacao = {},
+): Promise<MigrationResult> {
   await ensureControlTable(db);
 
   const files = await migrationFiles(source.directory);
@@ -146,9 +167,13 @@ async function applySource(db: Database, source: MigrationSource): Promise<Migra
   const applied = new Map(rows.rows.map((r) => [r.id, r.checksum]));
 
   const result: MigrationResult = { applied: [], skipped: [] };
+  const permitidas = opcoes.ate ? new Set(opcoes.ate) : null;
 
   for (const file of files) {
     const id = qualify(source.id, file);
+    // Fora do recorte: nao aplica e nao registra como pulada - ela nao foi
+    // ignorada, ela ainda nao chegou a vez dela.
+    if (permitidas && !permitidas.has(id)) continue;
     const content = await readFile(join(source.directory, file), "utf8");
     const hash = await checksum(content);
     const previous = applied.get(id);
@@ -200,13 +225,14 @@ async function applySource(db: Database, source: MigrationSource): Promise<Migra
 export async function runAllMigrations(
   db: Database,
   sources: readonly MigrationSource[],
+  opcoes: OpcoesDeAplicacao = {},
 ): Promise<MigrationResult> {
   const applied: string[] = [];
   const skipped: string[] = [];
 
   await withMigrationLock(db, async (locked) => {
     for (const source of sources) {
-      const result = await applySource(locked, source);
+      const result = await applySource(locked, source, opcoes);
       applied.push(...result.applied);
       skipped.push(...result.skipped);
     }

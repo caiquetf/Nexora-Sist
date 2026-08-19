@@ -129,6 +129,102 @@ jobs:
           path: e2e/test-results/
           retention-days: 7
 
+  backup:
+    name: Backup restaura e e verificado
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: nexora
+          POSTGRES_PASSWORD: nexora
+          POSTGRES_DB: nexora_backup
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # `pg_dump` e `pg_restore` precisam ser da versao do SERVIDOR ou mais
+      # novos. O runner traz a 16; o servico roda a 17, e a combinacao falha
+      # com "server version mismatch" - que e exatamente o erro que um cliente
+      # veria ao atualizar o PostgreSQL sem atualizar as ferramentas.
+      - name: Ferramentas cliente do PostgreSQL 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] \
+            https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+          pg_dump --version
+
+      - run: pnpm --filter @nexora/contracts --filter @nexora/core --filter @nexora/api build
+
+      # O criterio de saida da fase, exatamente como o roadmap o define: um
+      # backup tirado, restaurado num banco VAZIO e verificado - por maquina,
+      # em toda mudanca. Backup configurado nao e backup valido, e a diferenca
+      # so aparece no dia em que ele e necessario.
+      - name: Preparar dados, tirar backup, provar e restaurar
+        env:
+          MIGRATION_DATABASE_URL: postgresql://nexora:nexora@localhost:5432/nexora_backup
+          BACKUP_DATABASE_URL: postgresql://nexora:nexora@localhost:5432/nexora_backup
+          BACKUP_MAINTENANCE_URL: postgresql://nexora:nexora@localhost:5432/postgres
+          BACKUP_PASSPHRASE: apenas-para-o-ci-nao-e-segredo
+          NEXORA_INSTALLATION: NXR-CI00-0000-0000
+          PGPASSWORD: nexora
+        run: |
+          set -euo pipefail
+          node apps/api/dist/migrate.js
+
+          psql -h localhost -U nexora -d nexora_backup -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO companies (id, legal_name, document, base_currency)
+          VALUES (gen_random_uuid(), 'Empresa do CI LTDA', '11222333000144', 'BRL');
+          INSERT INTO branches (id, company_id, code, name, is_headquarters)
+          SELECT gen_random_uuid(), id, '001', 'Matriz', true FROM companies;
+          SQL
+
+          node apps/api/dist/backup.js criar --destino /tmp/ci.nxbk
+          node apps/api/dist/backup.js info  --arquivo /tmp/ci.nxbk
+          node apps/api/dist/backup.js provar --arquivo /tmp/ci.nxbk
+
+          # E a restauracao de verdade, num banco vazio de verdade.
+          psql -h localhost -U nexora -d postgres -v ON_ERROR_STOP=1 \
+            -c 'CREATE DATABASE nexora_restaurado'
+          BACKUP_DATABASE_URL=postgresql://nexora:nexora@localhost:5432/nexora_restaurado \
+            node apps/api/dist/backup.js restaurar --arquivo /tmp/ci.nxbk
+
+          linhas=$(psql -h localhost -U nexora -d nexora_restaurado -tAc \
+            "SELECT count(*) FROM companies WHERE legal_name = 'Empresa do CI LTDA'")
+          test "$linhas" = "1" || { echo "a empresa nao voltou na restauracao"; exit 1; }
+          echo "Backup tirado, provado e restaurado."
+
+      # Senha errada precisa REPROVAR. Sem este caso, um erro que fizesse a
+      # verificacao passar sempre deixaria o criterio de saida verde e inutil.
+      - name: A verificacao reprova a senha errada
+        env:
+          BACKUP_PASSPHRASE: esta-senha-esta-errada-mesmo
+        run: |
+          if node apps/api/dist/backup.js verificar --arquivo /tmp/ci.nxbk; then
+            echo "a verificacao aceitou a senha errada"
+            exit 1
+          fi
+          echo "Senha errada reprovada, como esperado."
+
   docker:
     name: Imagens Docker constroem
     runs-on: ubuntu-latest
@@ -175,14 +271,15 @@ jobs:
   # os anteriores passaram.
   ci:
     name: CI
-    needs: [verify, e2e, docker, licenses]
+    needs: [verify, e2e, backup, docker, licenses]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Verificar resultados
         run: |
           for r in "${{ needs.verify.result }}" "${{ needs.e2e.result }}" \
-                   "${{ needs.docker.result }}" "${{ needs.licenses.result }}"; do
+                   "${{ needs.backup.result }}" "${{ needs.docker.result }}" \
+                   "${{ needs.licenses.result }}"; do
             if [ "$r" != "success" ]; then
               echo "Um ou mais jobs falharam."
               exit 1

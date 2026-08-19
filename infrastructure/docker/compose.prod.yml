@@ -45,6 +45,38 @@ services:
       postgres:
         condition: service_healthy
 
+  # Backup automatico. Processo proprio, com o papel DONO: ele le todas as
+  # tabelas, e a aplicacao - que conecta pelo papel restrito e esta sujeita a
+  # RLS - leria apenas as linhas da empresa do contexto, produzindo um backup
+  # silenciosamente incompleto.
+  #
+  # Restaurar NAO tem servico aqui, e nao e esquecimento: e a operacao mais
+  # destrutiva do produto e exige superusuario. Roda a mao, por quem administra
+  # o servidor, com o comando documentado em BACKUP.md.
+  backup:
+    image: ghcr.io/caiquetf/nexora-api:${NEXORA_VERSION:-latest}
+    command: ["node", "dist/backup.js", "agendar", "--pasta", "/backups"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      BACKUP_DATABASE_URL: postgresql://nexora_owner:${NEXORA_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      # Sem ela o processo nem comeca. Guarde-a FORA deste servidor: um backup
+      # cifrado com uma senha que so existe na maquina que ele deveria salvar
+      # nao protege de incendio, roubo nem ransomware.
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?defina BACKUP_PASSPHRASE}
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
+      NEXORA_INSTALLATION: ${NEXORA_INSTALLATION:-desconhecida}
+      # Fuso do servidor: "backup as 2h" e a madrugada de quem opera a loja.
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
   api:
     image: ghcr.io/caiquetf/nexora-api:${NEXORA_VERSION:-latest}
     restart: unless-stopped
