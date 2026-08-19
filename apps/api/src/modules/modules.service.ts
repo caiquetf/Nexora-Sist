@@ -13,12 +13,32 @@ import {
   withTenantTransaction,
   type Database,
   type ModuleManifest,
+  settings,
   type ModuleStatus,
+  type PermissionGrants,
   type PermissionRegistry,
   type SlotSnapshot,
 } from "@nexora/core";
+import { and, eq } from "drizzle-orm";
 import { DATABASE } from "../persistence/database.module";
 import { ENGINE_VERSION_TOKEN, INSTALLED_MODULES_TOKEN } from "./installed";
+
+/** Chave sob a qual as concessoes por empresa sao guardadas em `settings`. */
+export const ROLE_GRANTS_KEY = "core.role_grants";
+
+/**
+ * Concessao ilegivel cai no padrao do registro, que e o comportamento seguro:
+ * o padrao nunca concede mais do que o catalogo previu.
+ */
+function parseGrants(value: string | undefined): PermissionGrants {
+  if (!value) return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === "object" && parsed !== null ? (parsed as PermissionGrants) : {};
+  } catch {
+    return {};
+  }
+}
 
 @Injectable()
 export class ModulesService {
@@ -80,6 +100,30 @@ export class ModulesService {
    */
   async activeFor(companyId: string): Promise<ReadonlySet<string>> {
     return withTenantTransaction(this.db, companyId, (tx) => activeModuleIds(tx, companyId));
+  }
+
+  /**
+   * Modulos ativos E concessoes de permissao, numa transacao so.
+   *
+   * As duas leituras precisam do mesmo escopo publicado, e abrir duas
+   * transacoes por requisicao dobrava o custo fixo sem nenhum ganho: eram
+   * BEGIN, dois SET LOCAL e COMMIT duas vezes antes do handler comecar.
+   */
+  async gateDataFor(companyId: string): Promise<{
+    activeModules: ReadonlySet<string>;
+    grants: PermissionGrants;
+  }> {
+    return withTenantTransaction(this.db, companyId, async (tx) => {
+      const activeModules = await activeModuleIds(tx, companyId);
+
+      const [row] = await tx
+        .select({ value: settings.value })
+        .from(settings)
+        .where(and(eq(settings.companyId, companyId), eq(settings.key, ROLE_GRANTS_KEY)))
+        .limit(1);
+
+      return { activeModules, grants: parseGrants(row?.value) };
+    });
   }
 
   async statusFor(companyId: string): Promise<ModuleStatus[]> {

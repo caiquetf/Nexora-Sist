@@ -1,0 +1,124 @@
+import { ConflictException, Inject, Injectable } from "@nestjs/common";
+import {
+  branches,
+  companies,
+  hashPassword,
+  recordAudit,
+  userCompanyAccess,
+  users,
+  type Database,
+} from "@nexora/core";
+import { sql } from "drizzle-orm";
+import { uuidv7 } from "uuidv7";
+import { DATABASE } from "../persistence/database.module";
+import type { BootstrapInput } from "./bootstrap.dto";
+
+export interface BootstrapResult {
+  readonly companyId: string;
+  readonly branchId: string;
+  readonly userId: string;
+}
+
+/**
+ * Trava que serializa a instalacao inicial.
+ *
+ * Constante arbitraria e estavel; identifica ESTA trava entre todas do banco.
+ */
+const BOOTSTRAP_LOCK_KEY = 8_147_233_902;
+
+@Injectable()
+export class BootstrapService {
+  constructor(@Inject(DATABASE) private readonly db: Database) {}
+
+  /** Ja existe alguem? E o que decide se a rota de instalacao ainda responde. */
+  async isPending(): Promise<boolean> {
+    const { rows } = await this.db.execute<{ vazio: boolean }>(
+      sql`SELECT NOT EXISTS (SELECT 1 FROM users) AS vazio`,
+    );
+    return rows[0]?.vazio ?? false;
+  }
+
+  /**
+   * Cria empresa, filial e o primeiro owner, numa transacao so.
+   *
+   * A trava de transacao serializa duas requisicoes simultaneas: sem ela, as
+   * duas veriam a tabela vazia e criariam duas empresas, e a instalacao
+   * nasceria com dois donos que nao sabem um do outro. A perdedora encontra a
+   * tabela ja povoada e recebe 409.
+   */
+  async run(
+    input: BootstrapInput,
+    meta: { ipAddress?: string | undefined },
+  ): Promise<BootstrapResult> {
+    const passwordHash = await hashPassword(input.owner.password);
+
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_KEY})`);
+
+      const { rows } = await tx.execute<{ existe: boolean }>(
+        sql`SELECT EXISTS (SELECT 1 FROM users) AS existe`,
+      );
+      if (rows[0]?.existe) {
+        throw new ConflictException("Esta instalacao ja foi configurada.");
+      }
+
+      const [company] = await tx
+        .insert(companies)
+        .values({
+          legalName: input.company.legalName,
+          tradeName: input.company.tradeName ?? null,
+          document: input.company.document,
+          baseCurrency: input.company.baseCurrency,
+        })
+        .returning();
+
+      // A empresa acabou de nascer, entao o escopo so passa a existir agora.
+      // As tabelas seguintes tem Row Level Security e a policy exige
+      // `app.company_id`; sem publicar aqui, a insercao da filial seria negada
+      // pela propria protecao que queremos - este e o unico ponto do sistema em
+      // que o escopo e descoberto no meio da transacao.
+      await tx.execute(sql`SELECT set_config('app.company_id', ${company!.id}, true)`);
+      await tx.execute(sql`SELECT set_config('app.user_id', '', true)`);
+
+      const [branch] = await tx
+        .insert(branches)
+        .values({
+          companyId: company!.id,
+          code: "001",
+          name: input.branchName,
+          isHeadquarters: true,
+        })
+        .returning();
+
+      const [user] = await tx
+        .insert(users)
+        .values({
+          email: input.owner.email.trim().toLowerCase(),
+          name: input.owner.name,
+          passwordHash,
+          sessionNonce: uuidv7(),
+        })
+        .returning();
+
+      await tx.insert(userCompanyAccess).values({
+        userId: user!.id,
+        companyId: company!.id,
+        // Owner, e nao admin: quem instala precisa poder editar a matriz de
+        // permissoes e cuidar do ciclo de vida da empresa, que sao owner-only.
+        role: "owner",
+      });
+
+      await recordAudit(tx, {
+        companyId: company!.id,
+        userId: user!.id,
+        action: "core.installation.bootstrap",
+        entityType: "company",
+        entityId: company!.id,
+        after: { legalName: company!.legalName, ownerEmail: user!.email },
+        ipAddress: meta.ipAddress,
+      });
+
+      return { companyId: company!.id, branchId: branch!.id, userId: user!.id };
+    });
+  }
+}

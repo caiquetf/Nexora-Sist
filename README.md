@@ -22,9 +22,22 @@ contrata.
 
 ## Estado atual
 
-**Fase 0 — fundação.** Nenhum módulo de negócio existe ainda. O que está de pé:
-monorepo verificado (lint, tipos, testes e build passando), API NestJS com health
-check, interface Next.js, empacotamento Docker e CI completo.
+**Fases 0 a 2 concluídas.** Nenhum módulo de negócio existe ainda; o que está de
+pé é a fundação sobre a qual eles serão construídos:
+
+- **Kernel** — empresas e filiais, usuários, autenticação (Argon2id, tokens
+  EdDSA, refresh rotativo com detecção de reuso, nonce de sessão), RBAC com
+  catálogo fechado, auditoria, numeração sem lacuna, aritmética monetária
+  decimal.
+- **Isolamento multiempresa em duas barreiras** — escopo no tipo (`ScopedDb`) e
+  Row Level Security no PostgreSQL, com a aplicação rodando por um papel que não
+  contorna policy.
+- **Sistema de módulos** — manifesto validado, resolução topológica de
+  dependências, slots, ativação por empresa sem restart, migrations por módulo.
+- **Instalação** — rota de bootstrap que cria a primeira empresa e o primeiro
+  owner, e se fecha assim que existe um usuário.
+- **Operação** — migrations com checksum aplicadas por um processo próprio,
+  OpenAPI, log estruturado com correlação, CI completo.
 
 Roadmap das 17 fases em [`ROADMAP.md`](ROADMAP.md).
 

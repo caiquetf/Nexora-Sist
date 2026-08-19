@@ -1,6 +1,7 @@
 import { MiddlewareConsumer, Module, type NestModule } from "@nestjs/common";
 import { RequestLoggerMiddleware } from "./common/request-logger.middleware";
 import { AuthModule } from "./auth/auth.module";
+import { BootstrapModule } from "./bootstrap/bootstrap.module";
 import { ModulesModule } from "./modules/modules.module";
 import { DatabaseModule } from "./persistence/database.module";
 import { HealthModule } from "./health/health.module";
@@ -12,7 +13,7 @@ import { HealthModule } from "./health/health.module";
  * partir do manifesto (MODULE_SYSTEM.md 5), e nao listados aqui a mao. O kernel
  * nunca importa um modulo de negocio diretamente.
  */
-@Module({ imports: [DatabaseModule, ModulesModule, AuthModule, HealthModule] })
+@Module({ imports: [DatabaseModule, ModulesModule, AuthModule, BootstrapModule, HealthModule] })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer.apply(RequestLoggerMiddleware).forRoutes("*path");

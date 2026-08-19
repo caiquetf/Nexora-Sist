@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { BadRequestException, Inject, Injectable, UnauthorizedException } from "@nestjs/common";
 import {
+  branches,
   companies,
   equalizeTiming,
   generateRefreshToken,
@@ -10,9 +11,11 @@ import {
   recordAudit,
   refreshTokens,
   signAccessToken,
+  userBranchAccess,
   userCompanyAccess,
   users,
   verifyPassword,
+  withTenantTransaction,
   type Database,
   type Executor,
   type Role,
@@ -43,6 +46,12 @@ export interface CompanyOption {
   readonly id: string;
   readonly name: string;
   readonly role: Role;
+}
+
+export interface BranchOption {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
 }
 
 export interface RequestMeta {
@@ -377,6 +386,43 @@ export class AuthService {
         entityType: "user",
         entityId: stored.userId,
       });
+    });
+  }
+
+  /**
+   * Filiais desta empresa que o usuario alcanca.
+   *
+   * Ausencia de vinculo em `user_branch_access` significa acesso a TODAS as
+   * filiais - o caso comum, e o que evita exigir manutencao de vinculo a cada
+   * filial nova. Havendo ao menos um vinculo, o acesso passa a ser exatamente
+   * o conjunto listado.
+   */
+  async branchesFor(userId: string, companyId: string): Promise<BranchOption[]> {
+    // `branches` tem Row Level Security. Ler fora de uma transacao com escopo
+    // devolveria zero linhas em producao e funcionaria em teste com
+    // superusuario - o mesmo defeito que ja apareceu nas concessoes de
+    // permissao. O teste `rls-coverage` existe para que a proxima ocorrencia
+    // seja encontrada por maquina.
+    return withTenantTransaction(this.db, companyId, async (tx) => {
+      const daEmpresa = await tx
+        .select({ id: branches.id, code: branches.code, name: branches.name })
+        .from(branches)
+        .where(
+          and(
+            eq(branches.companyId, companyId),
+            eq(branches.isActive, true),
+            isNull(branches.deletedAt),
+          ),
+        );
+
+      const vinculos = await tx
+        .select({ branchId: userBranchAccess.branchId })
+        .from(userBranchAccess)
+        .where(eq(userBranchAccess.userId, userId));
+
+      if (vinculos.length === 0) return daEmpresa;
+      const permitidas = new Set(vinculos.map((v) => v.branchId));
+      return daEmpresa.filter((b) => permitidas.has(b.id));
     });
   }
 

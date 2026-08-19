@@ -11,13 +11,10 @@ import { ApiErrorCode } from "@nexora/contracts";
 import {
   companies,
   isRole,
-  settings,
   userCompanyAccess,
   users,
   verifyAccessToken,
-  withTenantTransaction,
   type Database,
-  type PermissionGrants,
   type Role,
 } from "@nexora/core";
 import { and, eq, isNull } from "drizzle-orm";
@@ -25,12 +22,10 @@ import { DATABASE } from "../persistence/database.module";
 import { setRequestContext, type RequestWithContext } from "../context/request-context";
 import { IS_PUBLIC } from "./public.decorator";
 import { REQUIRED_PERMISSION } from "./permissions.decorator";
+import { AuthService } from "./auth.service";
 import { KeysService } from "./keys.service";
 import { ModulesService } from "../modules/modules.service";
 import { REQUIRED_MODULE } from "../modules/module.decorator";
-
-/** Chave sob a qual as concessoes por empresa sao guardadas em `settings`. */
-export const ROLE_GRANTS_KEY = "core.role_grants";
 
 /**
  * Autenticacao e autorizacao, na ordem do ARCHITECTURE.md 6.3.
@@ -44,6 +39,7 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly keys: KeysService,
     private readonly modules: ModulesService,
+    private readonly auth: AuthService,
     @Inject(DATABASE) private readonly db: Database,
   ) {}
 
@@ -105,6 +101,15 @@ export class AuthGuard implements CanActivate {
     const role = session.role as Role;
     if (!isRole(role)) throw new UnauthorizedException("Sessao invalida.");
 
+    // Filial escolhida: confere o acesso na mesma requisicao, pela mesma razao
+    // que o papel vem do banco. Um vinculo retirado precisa valer agora.
+    if (claims.branchId) {
+      const alcancaveis = await this.auth.branchesFor(claims.sub, claims.companyId);
+      if (!alcancaveis.some((b) => b.id === claims.branchId)) {
+        throw new UnauthorizedException("Sem acesso a esta filial.");
+      }
+    }
+
     setRequestContext(request, {
       userId: claims.sub,
       companyId: claims.companyId,
@@ -123,24 +128,27 @@ export class AuthGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (requiredModule) {
-      const active = await this.modules.activeFor(claims.companyId);
-      if (!active.has(requiredModule)) {
-        throw new ForbiddenException({
-          code: ApiErrorCode.MODULE_NOT_LICENSED,
-          message: `O modulo "${requiredModule}" nao esta ativo para esta empresa.`,
-          details: [],
-        });
-      }
-    }
-
     const required = this.reflector.getAllAndOverride<string>(REQUIRED_PERMISSION, [
       context.getHandler(),
       context.getClass(),
     ]);
+
+    if (!requiredModule && !required) return true;
+
+    // Uma leitura com escopo cobre as duas decisoes.
+    const gate = await this.modules.gateDataFor(claims.companyId);
+
+    if (requiredModule && !gate.activeModules.has(requiredModule)) {
+      throw new ForbiddenException({
+        code: ApiErrorCode.MODULE_NOT_LICENSED,
+        message: `O modulo "${requiredModule}" nao esta ativo para esta empresa.`,
+        details: [],
+      });
+    }
+
     if (!required) return true;
 
-    const grants = await this.grantsFor(claims.companyId);
+    const grants = gate.grants;
     // Catalogo completo (kernel + modulos): uma permissao declarada por modulo
     // precisa existir para o registro, senao ele falha fechado e nega tudo.
     if (!this.modules.permissions.can(role, required, grants)) {
@@ -151,38 +159,6 @@ export class AuthGuard implements CanActivate {
       });
     }
     return true;
-  }
-
-  /**
-   * Concessoes desta empresa, guardadas como uma linha de `settings`.
-   *
-   * Resolvidas por requisicao, e nao embutidas no token: uma permissao revogada
-   * agora vale agora, e nao daqui a quinze minutos (ARCHITECTURE.md 6.2).
-   *
-   * A leitura acontece DENTRO de uma transacao com escopo. `settings` tem Row
-   * Level Security, e sem o escopo publicado a policy so libera as linhas de
-   * nivel sistema - a linha da empresa ficaria invisivel e toda empresa cairia
-   * calada no padrao do registro, ignorando a configuracao do cliente. Isso
-   * acontecia apenas em producao: os testes rodavam como superusuario, que
-   * ignora RLS, e passavam sem exercitar a policy.
-   */
-  private async grantsFor(companyId: string): Promise<PermissionGrants> {
-    const [row] = await withTenantTransaction(this.db, companyId, (tx) =>
-      tx
-        .select({ value: settings.value })
-        .from(settings)
-        .where(and(eq(settings.companyId, companyId), eq(settings.key, ROLE_GRANTS_KEY)))
-        .limit(1),
-    );
-    if (!row) return {};
-    try {
-      const parsed: unknown = JSON.parse(row.value);
-      return typeof parsed === "object" && parsed !== null ? (parsed as PermissionGrants) : {};
-    } catch {
-      // Concessao ilegivel cai no padrao do registro, que e o comportamento
-      // seguro: o padrao nunca concede mais do que o catalogo previu.
-      return {};
-    }
   }
 }
 

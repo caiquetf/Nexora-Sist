@@ -60,7 +60,13 @@ fechado; contexto de requisição com escopo; auditoria; log técnico estruturad
 com correlação por requisição; `money`, `rate` e `numbering`; migrations com
 checksum e aplicador próprio; OpenAPI; health check.
 
-**Concluída** em 2026-08-18. As configurações hierárquicas têm o schema e a
+**Concluída** em 2026-08-18, incluindo a **instalação inicial**: a rota de
+bootstrap que cria a primeira empresa, a primeira filial e o primeiro owner, e
+que se fecha para sempre assim que existe um usuário. Ela não estava em nenhuma
+fase deste roadmap — a revisão sistêmica encontrou uma instalação nova que
+terminava num sistema em que ninguém conseguia entrar.
+
+As configurações hierárquicas têm o schema e a
 policy de escrita; a resolução em cascata (sistema → empresa → filial → usuário)
 fica para a Fase 4, junto com a tela que a consome.
 
@@ -111,12 +117,48 @@ futura.
 **Entregáveis:** design system Nexora (identidade própria, §56); shell da
 aplicação responsivo com navegação derivada da licença; **componente de tabela**
 (coluna, filtro, ordenação, paginação, seleção, exportação, comportamento mobile);
-formulários com Zod; CRUD de usuários, papéis e permissões; tela de auditoria;
-E2E de login e gestão de acesso.
+formulários com Zod; CRUD de usuários, papéis e permissões; **CRUD de empresas e
+filiais**, com atribuição de acesso por filial; tela de auditoria; tela de
+instalação inicial (consome a rota de bootstrap); E2E de login e gestão de acesso.
+
+As permissões `core.user.manage`, `core.company.manage`, `core.company.view`,
+`core.audit.view` e `core.permission.manage` existem no catálogo desde a Fase 1 e
+só ganham rota aqui.
 
 **Critério de saída:** operável em tela de 360 px de largura sem rolagem
 horizontal. A tabela é o componente mais usado do ERP; fechar isso aqui evita
 retrabalho em todos os módulos seguintes.
+
+---
+
+## Fase 4.5 — Instalador e backup (3–4 semanas)
+
+Ausente das primeiras versões deste roadmap. O briefing dedica duas seções ao
+assunto (§21 instalador, §22 backup) e nenhuma fase o cobria — a revisão
+sistêmica encontrou a lacuna.
+
+Vem antes dos módulos de negócio de propósito: a partir da Fase 5 existe dado
+real de cliente, e a primeira instalação que perder dados sem backup encerra a
+conversa comercial.
+
+**Entregáveis:**
+
+- **Instalador** — assistente que provisiona banco, cria os dois papéis
+  (`nexora_owner`/`nexora_app`), gera as chaves EdDSA, aplica migrations, sobe os
+  serviços e conduz à tela de instalação inicial. Hoje isso é uma sequência de
+  comandos documentada; precisa ser um caminho único e verificável.
+- **Backup** — manual e agendado, criptografado (AES-256-GCM), com metadados de
+  versão e de schema.
+- **Restauração** — para a mesma versão e para uma versão posterior, com
+  migrations aplicadas na sequência certa.
+- **Verificação** — restaurar de fato num banco temporário e conferir a
+  integridade. Backup configurado não é backup válido, e a diferença só aparece
+  no dia em que ele é necessário.
+- **Exportação completa** em formato aberto (CSV/JSON), disponível em qualquer
+  estado de licença (`LICENSING.md` §2).
+
+**Critério de saída:** um backup tirado, restaurado num banco vazio e verificado
+automaticamente, em CI.
 
 ---
 

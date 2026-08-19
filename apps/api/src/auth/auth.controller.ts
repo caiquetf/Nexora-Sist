@@ -61,13 +61,16 @@ export class AuthController {
 
   /** Identidade da sessao atual. Util ao frontend e ao diagnostico de suporte. */
   @Get("me")
-  me(@Ctx() ctx: RequestContext) {
+  async me(@Ctx() ctx: RequestContext) {
     return {
       userId: ctx.userId,
       email: ctx.email,
       companyId: ctx.companyId,
       branchId: ctx.branchId ?? null,
       role: ctx.role,
+      // As filiais que esta pessoa alcanca nesta empresa. A interface usa para
+      // montar o seletor; o backend confere o acesso em toda requisicao.
+      branches: await this.auth.branchesFor(ctx.userId, ctx.companyId),
     };
   }
 

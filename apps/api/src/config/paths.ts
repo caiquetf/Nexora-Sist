@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { MigrationSource } from "@nexora/core";
 
 /**
  * Diretorio das migrations.
@@ -49,4 +50,35 @@ export function appVersion(): string {
     }
   }
   return "desconhecida";
+}
+
+/**
+ * Origens de migration, na ordem em que devem ser aplicadas.
+ *
+ * O kernel primeiro, depois os modulos em ordem topologica - um modulo cuja
+ * tabela referencia a de outro precisa que a dependencia ja exista.
+ *
+ * Um modulo sem pasta de migrations simplesmente nao entra na lista: nem todo
+ * modulo tem tabela propria.
+ */
+export function migrationSources(moduleIds: readonly string[]): MigrationSource[] {
+  const sources: MigrationSource[] = [{ id: "kernel", directory: migrationsDirectory() }];
+
+  for (const id of moduleIds) {
+    const directory = moduleMigrationsDirectory(id);
+    if (directory) sources.push({ id, directory });
+  }
+  return sources;
+}
+
+/** Onde ficam as migrations de um modulo, ou `null` se ele nao tem. */
+export function moduleMigrationsDirectory(moduleId: string): string | null {
+  const candidates = [
+    // Na imagem, os modulos viajam compilados ao lado do bundle.
+    resolve(__dirname, `../../modules/${moduleId}/migrations`),
+    // Em desenvolvimento, na raiz do monorepo.
+    resolve(process.cwd(), `../../modules/${moduleId}/src/migrations`),
+    resolve(process.cwd(), `modules/${moduleId}/src/migrations`),
+  ];
+  return candidates.find((c) => existsSync(c)) ?? null;
 }

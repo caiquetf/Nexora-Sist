@@ -3,11 +3,18 @@ import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import helmet from "helmet";
-import { assertRlsEnforceable, createDatabase, createPool, pendingMigrations } from "@nexora/core";
+import {
+  assertRlsEnforceable,
+  createDatabase,
+  createPool,
+  pendingFromSources,
+  resolveModules,
+} from "@nexora/core";
 import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./common/http-exception.filter";
 import { loadEnv } from "./config/env";
-import { migrationsDirectory } from "./config/paths";
+import { migrationSources } from "./config/paths";
+import { ENGINE_VERSION, INSTALLED_MODULES } from "./modules/installed";
 
 async function bootstrap(): Promise<void> {
   const env = loadEnv();
@@ -46,7 +53,11 @@ async function bootstrap(): Promise<void> {
     // Banco desatualizado derruba a partida. A alternativa - subir e responder
     // com tabela faltando ou coluna antiga - transforma um erro de implantacao
     // visivel num defeito intermitente no cliente.
-    const pending = await pendingMigrations(db, migrationsDirectory());
+    const { order } = resolveModules({
+      manifests: INSTALLED_MODULES,
+      engineVersion: ENGINE_VERSION,
+    });
+    const pending = await pendingFromSources(db, migrationSources(order.map((m) => m.id)));
     if (pending.length > 0) {
       throw new Error(
         `Banco desatualizado: ${pending.length} migration(s) pendente(s):\n` +
