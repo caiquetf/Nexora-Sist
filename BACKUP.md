@@ -156,7 +156,32 @@ banco, e por isso o CI instala explicitamente a versão do servidor.
 
 ---
 
-## 8. O que o CI garante
+## 8. Exportação não é backup
+
+São coisas diferentes, e confundi-las custa caro nos dois sentidos.
+
+O **backup** é para _restaurar este sistema_: cifrado, com o schema exato a que
+os dados pertencem, e só o NEXORA sabe lê-lo. A **exportação** (`GET /export`, ou
+o botão em _Empresa → Seus dados_) é para _levar os dados embora_: formato
+aberto, legível sem o produto, sem senha.
+
+Restaurar uma exportação não devolve o sistema ao ar — ela não carrega o schema
+nem as chaves. E um backup não serve para entregar dados ao contador — ele é
+inútil sem a senha e sem o NEXORA.
+
+A exportação funciona em **qualquer estado de licença**, e isso não é
+concessão: os dados são do cliente (`LICENSING.md` §2). Uma instalação em
+somente-leitura por licença vencida é exatamente aquela em que alguém precisa
+levar os dados embora.
+
+Ela deixa de fora, de propósito, o hash de senha, o nonce de sessão, os tokens
+de refresh e os pedidos de recuperação. São credenciais, não dados de negócio: um
+arquivo que circula entre o cliente, o contador e o próximo fornecedor não pode
+carregar um alvo de quebra offline das senhas de todo mundo.
+
+---
+
+## 9. O que o CI garante
 
 A cada mudança, o job `backup`:
 

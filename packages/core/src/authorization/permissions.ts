@@ -66,6 +66,11 @@ export const KERNEL_PERMISSIONS: readonly PermissionDefinition[] = Object.freeze
   // e obrigar quem responde a ser owner transformaria toda duvida de acesso
   // num chamado para o dono da empresa.
   perm("core.permission.view", "Ver a matriz de permissoes", "manager"),
+  // Exportar TODOS os dados da empresa, em formato aberto. Piso em `admin`
+  // porque e a base inteira num arquivo - inclusive o que cada papel nao
+  // alcanca pela tela. Nao e fixa: um cliente que queira dar esse direito ao
+  // contador dele decide isso, e a decisao e dele.
+  perm("core.data.export", "Exportar todos os dados da empresa", "admin", "admin"),
 
   // Fixas. `core.permission.manage` guarda a propria matriz: se fosse
   // concedivel, um owner poderia revogar a si mesmo a capacidade de corrigir

@@ -199,6 +199,31 @@ conversa comercial.
 **Critério de saída:** um backup tirado, restaurado num banco vazio e verificado
 automaticamente, em CI.
 
+**Concluída** em 2026-08-19. O critério roda no job `backup` do CI: aplica
+migrations, insere dados, tira o backup, **prova** (restaura num banco temporário
+e confere a integridade referencial), restaura num banco vazio de verdade e
+confirma que a linha voltou — e, por último, confirma que a verificação
+**reprova** a senha errada. Sem esse último passo, um defeito que fizesse a
+verificação passar sempre deixaria o critério verde e inútil.
+
+Duas coisas que a construção revelou:
+
+- **A verificação precisa refazer a integridade referencial.** A carga usa
+  `--disable-triggers` — necessário para não depender da ordem das tabelas —, e
+  isso desliga _também_ a checagem de chave estrangeira. Sem refazê-la, o
+  `pg_restore` seria um carregador que aceita qualquer coisa e diz que deu certo.
+- **`nexora_migrations` não pode viajar no dump.** O histórico pertence à
+  instalação de destino; carregá-lo colide com o que a preparação do schema
+  acabou de gravar e, restaurando num sistema mais novo, registraria um
+  histórico incompleto.
+
+A **exportação completa** ficou em NDJSON (uma linha JSON por registro), e não em
+CSV por tabela: é aberto, streamável sem dependência nova e converte para CSV com
+uma linha de `jq`. Um único JSON com tudo dentro exigiria carregar a base inteira
+na memória de quem lê. Ela deixa de fora hash de senha e token de sessão — um
+arquivo que circula não pode carregar um alvo de quebra offline das senhas de
+todo mundo.
+
 ---
 
 ## Fase 5 — Cadastros (`registry`) (4–5 semanas)

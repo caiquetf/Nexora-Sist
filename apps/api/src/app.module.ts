@@ -10,6 +10,7 @@ import { UsersModule } from "./users/users.module";
 import { CompaniesModule } from "./companies/companies.module";
 import { PermissionsModule } from "./permissions/permissions.module";
 import { AuditModule } from "./audit/audit.module";
+import { ExportModule } from "./export/export.module";
 
 /**
  * Composicao da aplicacao.
@@ -29,6 +30,7 @@ import { AuditModule } from "./audit/audit.module";
     CompaniesModule,
     PermissionsModule,
     AuditModule,
+    ExportModule,
     HealthModule,
   ],
 })

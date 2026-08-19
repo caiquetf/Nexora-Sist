@@ -173,6 +173,30 @@ describe("dados da empresa", () => {
   });
 });
 
+describe("exportacao dos dados", () => {
+  it("oferece a exportacao a quem tem o direito", async () => {
+    sessaoAtual.mockResolvedValue(sessao(["core.company.view", "core.data.export"]));
+    tudoRespondendo();
+
+    render(await EmpresaPage());
+    const link = screen.getByRole("link", { name: /Exportar todos os dados/ });
+    expect(link.getAttribute("href")).toBe("/empresa/exportar");
+    // A frase importa: e a garantia de que os dados sao do cliente, e ela vale
+    // com a licenca vencida.
+    expect(screen.getByText(/qualquer estado da licenca/i)).toBeTruthy();
+  });
+
+  it("nao oferece a quem nao tem o direito", async () => {
+    sessaoAtual.mockResolvedValue(sessao(["core.company.view"]));
+    tudoRespondendo();
+
+    render(await EmpresaPage());
+    // E a base inteira num arquivo, inclusive o que este papel nao alcanca
+    // pela tela. O guard da rota e quem recusa; isto so decide o que aparece.
+    expect(screen.queryByRole("link", { name: /Exportar todos os dados/ })).toBeNull();
+  });
+});
+
 describe("filiais", () => {
   it("marca a matriz e mostra a situacao por texto", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.company.view"]));

@@ -56,6 +56,8 @@ Roadmap das 17 fases em [`ROADMAP.md`](ROADMAP.md).
 | [`ROADMAP.md`](ROADMAP.md)                           | As 17 fases, com marcos e prazos aproximados                                            |
 | [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) | Política de licenças de dependência                                                     |
 | [`BRAND_SYSTEM.md`](BRAND_SYSTEM.md)                 | Identidade visual, tokens de design, contraste verificado                               |
+| [`INSTALL.md`](INSTALL.md)                           | Instalação no servidor do cliente, e o que o instalador verifica                        |
+| [`BACKUP.md`](BACKUP.md)                             | Backup cifrado, verificação, restauração e exportação dos dados                         |
 | [`CELERP_ANALYSIS.md`](CELERP_ANALYSIS.md)           | Análise do Celerp como referência arquitetural, e por que nenhum código dele entra aqui |
 
 ## Desenvolvimento

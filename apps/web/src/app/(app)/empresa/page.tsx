@@ -43,6 +43,7 @@ export default async function EmpresaPage() {
   }
 
   const podeGerenciar = pode(sessao, "core.company.manage");
+  const podeExportar = pode(sessao, "core.data.export");
 
   return (
     <div className="flex flex-col gap-8">
@@ -75,6 +76,28 @@ export default async function EmpresaPage() {
 
         <ListaDeFiliais filiais={filiais.ok ? filiais.data : []} podeGerenciar={podeGerenciar} />
       </section>
+
+      {podeExportar ? (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-xl">Seus dados</h2>
+          <div className="rounded-lg border border-border bg-surface p-4">
+            <p className="text-sm text-text-muted">
+              Todos os dados desta empresa, em formato aberto (NDJSON: uma linha JSON por registro).
+              Funciona em qualquer estado da licenca - os dados sao seus.
+            </p>
+            <p className="mt-2 text-sm text-text-muted">
+              Senhas e tokens de sessao ficam de fora de proposito: num arquivo que circula, eles
+              serviriam apenas a quem quisesse entrar no lugar de alguem.
+            </p>
+            <a
+              href="/empresa/exportar"
+              className="mt-4 inline-flex min-h-11 items-center rounded-md border border-border-control px-4 text-sm font-semibold hover:bg-background"
+            >
+              Exportar todos os dados
+            </a>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }
