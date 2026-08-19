@@ -103,6 +103,20 @@ describe("licenciamento", () => {
         .expect(200);
       expect(res.body.installationCode).toMatch(/^NXR-[0-9A-HJ-NP-TV-Z]{4}-/);
     });
+
+    it("os modulos contratados atravessam o JSON como lista", async () => {
+      // `Set` vira `{}` no `JSON.stringify`. Enquanto as capacidades saiam com
+      // o Set interno, os modulos contratados nao chegavam a cliente nenhum - e
+      // a tela de licenca mostraria "nenhum modulo" numa instalacao completa.
+      const { auth } = await entrar();
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/license`)
+        .set("Authorization", auth)
+        .expect(200);
+
+      expect(Array.isArray(res.body.capabilities.licensedModules)).toBe(true);
+      expect(res.body.capabilities.licensedModules).toContain("core");
+    });
   });
 
   describe("aplicar licenca", () => {

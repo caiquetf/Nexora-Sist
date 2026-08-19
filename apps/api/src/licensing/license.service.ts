@@ -311,13 +311,21 @@ export class LicenseService {
     }
   }
 
-  /** Dados da licenca para a tela do administrador e para o heartbeat. */
+  /**
+   * Dados da licenca para a tela do administrador.
+   *
+   * `licensedModules` sai como ARRAY, e nao como o `Set` interno: `Set` vira
+   * `{}` no `JSON.stringify`, entao os modulos contratados nunca chegavam a
+   * cliente nenhum - e a tela de licenca mostraria "nenhum modulo" numa
+   * instalacao com todos contratados. Ordenado, para que a mesma licenca
+   * produza sempre a mesma resposta.
+   */
   snapshot(): {
     installationCode: string;
     license: Omit<License, "key_id"> | null;
-    capabilities: LicenseCapabilities;
+    capabilities: SerializableCapabilities;
   } {
-    const capabilities = this.capabilities();
+    const capabilities = serializavel(this.capabilities());
     if (!this.license)
       return { installationCode: this.installationCode, license: null, capabilities };
     // `key_id` fica de fora: e detalhe da infraestrutura de assinatura do
@@ -330,6 +338,16 @@ export class LicenseService {
       capabilities,
     };
   }
+}
+
+/** As capacidades como elas atravessam JSON. Ver `snapshot`. */
+export type SerializableCapabilities = Omit<LicenseCapabilities, "licensedModules"> & {
+  readonly licensedModules: readonly string[];
+};
+
+function serializavel(capabilities: LicenseCapabilities): SerializableCapabilities {
+  const { licensedModules, ...resto } = capabilities;
+  return { ...resto, licensedModules: [...licensedModules].sort() };
 }
 
 /**
