@@ -1,4 +1,4 @@
-import { apiFetch, type ApiOptions } from "./api";
+import { apiFetch, apiRequest, type ApiOptions } from "./api";
 import { lerAcesso } from "./session";
 import type { EstadoDeFormulario } from "./formulario";
 
@@ -17,6 +17,15 @@ export async function chamarApi<T>(
 ): ReturnType<typeof apiFetch<T>> {
   const token = await lerAcesso();
   return apiFetch<T>(path, { ...options, token });
+}
+
+/** A mesma chamada, sem interpretar o corpo: arquivo gerado pelo servidor. */
+export async function pedirApi(
+  path: string,
+  options: Omit<ApiOptions, "token"> = {},
+): Promise<Response> {
+  const token = await lerAcesso();
+  return apiRequest(path, { ...options, token });
 }
 
 /** Traduz uma falha da API para o que o formulario mostra. */

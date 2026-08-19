@@ -40,6 +40,29 @@ function erroDeTransporte(message: string): ApiError {
   return { code: "NETWORK", message, details: [], traceId: "sem-trace" };
 }
 
+/**
+ * A resposta CRUA da API, sem interpretar o corpo.
+ *
+ * Existe para o que nao e JSON - hoje o CSV da auditoria, amanha qualquer
+ * arquivo gerado pelo servidor. Repassar o corpo sem ler evita carregar na
+ * memoria do Next uma exportacao que pode ter centenas de milhares de linhas.
+ *
+ * Quem chama trata o status: aqui nao ha envelope de erro para validar.
+ */
+export async function apiRequest(path: string, options: ApiOptions = {}): Promise<Response> {
+  const { method = "GET", body, token, headers = {} } = options;
+  return fetch(`${API_URL}/api/v1${path}`, {
+    method,
+    headers: {
+      ...headers,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    cache: "no-store",
+  });
+}
+
 export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promise<ApiResult<T>> {
   const { method = "GET", body, token, headers = {} } = options;
 
