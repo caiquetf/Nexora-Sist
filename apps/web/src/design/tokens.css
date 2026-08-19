@@ -1,0 +1,253 @@
+/**
+ * Tokens de design do NEXORA (BRAND_SYSTEM.md).
+ *
+ * Esta e a UNICA fonte de cor, espaco, raio, sombra e tipografia da interface.
+ * Nenhum componente escreve um valor literal - e o que permite trocar a
+ * identidade sem reescrever a aplicacao.
+ *
+ * Os pares de contraste sao verificados por teste (design/contrast.test.ts):
+ * todo texto sobre seu fundo cumpre WCAG AA. Tres valores do documento de marca
+ * foram ajustados porque reprovavam na medicao, e o motivo esta anotado em cada
+ * um. Contraste nao e questao de gosto: um ERP e usado oito horas por dia, e
+ * texto que reprova cansa quem o le mesmo quando ninguem sabe dizer por que.
+ */
+
+:root {
+  /* ---- Marca ---- */
+  --nx-blue-900: #1e3a8a;
+  --nx-blue-600: #2563eb;
+  --nx-blue-500: #3b82f6;
+  --nx-blue-400: #60a5fa;
+  --nx-violet-600: #7c3aed;
+  --nx-violet-400: #a78bfa;
+
+  /* ---- Neutros ---- */
+  --nx-slate-900: #0f172a;
+  --nx-slate-700: #334155;
+  --nx-slate-500: #64748b;
+  --nx-slate-300: #cbd5e1;
+  --nx-slate-50: #f8fafc;
+  --nx-white: #ffffff;
+
+  /* ---- Semantico: tema claro ---- */
+  --color-background: var(--nx-slate-50);
+  --color-surface: var(--nx-white);
+  --color-surface-raised: var(--nx-white);
+  /**
+   * Duas bordas, e a distincao nao e estetica.
+   *
+   * `border` SEPARA: divisoria entre linhas de tabela, aresta de card. Nao
+   * carrega informacao, entao pode ser discreta como o documento de marca pede -
+   * mede 1.48 sobre branco, e tudo bem.
+   *
+   * `border-control` DELIMITA um controle: a aresta de um campo de texto e o
+   * que diz onde clicar e ate onde digitar. Isso e informacao, e o WCAG 1.4.11
+   * exige 3:1 - o cinza claro da marca mediria 1.48 ali, e o campo
+   * praticamente sumiria para quem enxerga pouco, ou numa tela ao sol.
+   */
+  --color-border: var(--nx-slate-300);
+  --color-border-control: #7c8aa0;
+  --color-border-strong: var(--nx-slate-500);
+
+  --color-text: var(--nx-slate-900);
+  --color-text-muted: var(--nx-slate-500);
+
+  /**
+   * Dois azuis, e um nao substitui o outro.
+   *
+   * `primary` PREENCHE: e o fundo do botao principal, e o que precisa contrastar
+   * ali e o texto BRANCO sobre ele (5.17 - passa).
+   *
+   * `primary-text` vira TEXTO ou icone sobre o fundo da pagina - link, rotulo,
+   * valor destacado. E outro problema: o contraste e contra o FUNDO.
+   *
+   * Sao o mesmo valor no tema claro e valores diferentes no escuro, e foi o
+   * teste de contraste que exigiu a separacao: ao clarear o azul para ele ler
+   * como texto no escuro, o branco sobre ele caiu para 3.68 e o botao reprovou.
+   * Um token servindo aos dois papeis nao tem solucao - so parece ter.
+   */
+  --color-primary: var(--nx-blue-600);
+  --color-primary-hover: #1d4ed8;
+  --color-primary-foreground: var(--nx-white);
+  --color-primary-text: var(--nx-blue-600);
+  /* Azul claro serve a grafico, hover e realce - NUNCA a texto sobre fundo
+     claro: mede 2.43 contra o fundo, muito abaixo do minimo de 4.5. */
+  --color-primary-subtle: var(--nx-blue-400);
+
+  /* Roxo = inteligencia e inovacao; azul = operacao. Nao deve dominar a tela. */
+  --color-accent: var(--nx-violet-600);
+  --color-accent-foreground: var(--nx-white);
+
+  --color-success: #15803d;
+  --color-success-foreground: var(--nx-white);
+  --color-warning: #f59e0b;
+  /* Texto ESCURO sobre ambar. Branco sobre #F59E0B mede 2.15 - reprova. O
+     documento de marca nao especificava a cor do texto, e o padrao intuitivo
+     (branco, como nas outras) seria ilegivel. */
+  --color-warning-foreground: var(--nx-slate-900);
+  --color-danger: #dc2626;
+  --color-danger-foreground: var(--nx-white);
+  --color-info: var(--nx-blue-600);
+  --color-info-foreground: var(--nx-white);
+
+  --color-focus-ring: var(--nx-blue-600);
+
+  /* ---- Tipografia ---- */
+  --font-sans: var(--font-plus-jakarta), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, "SFMono-Regular", monospace;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --font-weight-extrabold: 800;
+
+  /* Escala em rem: respeita o tamanho de fonte que a pessoa escolheu no
+     navegador, que um ERP usado o dia inteiro nao pode ignorar. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+
+  /* ---- Espaco: multiplos de 4px ---- */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* ---- Raio ---- */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+
+  /* ---- Sombra: discreta. A interface se estrutura por contraste, espaco e
+     borda sutil, nao por profundidade. ---- */
+  --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.05);
+  --shadow-md: 0 2px 8px -2px rgb(15 23 42 / 0.08);
+  --shadow-lg: 0 8px 24px -8px rgb(15 23 42 / 0.12);
+
+  /* ---- Movimento ---- */
+  --duration-fast: 150ms;
+  --duration-normal: 250ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Altura minima de alvo tocavel. O NEXORA roda no Android, e 44px e o piso
+     abaixo do qual o dedo erra. */
+  --touch-target: 44px;
+}
+
+/**
+ * Tema escuro.
+ *
+ * Nao e inversao: a marca continua sendo o destaque, mas os valores mudam onde
+ * precisam. Tres nao sobreviveriam ao fundo escuro e foram trocados:
+ *
+ *   primario   #2563EB mede 3.64 sobre o fundo escuro - reprova para texto.
+ *              #3B82F6 mede 5.12.
+ *   acento     #7C3AED mede 3.30. #A78BFA mede 6.92.
+ *   borda      #334155 mede 1.71 sobre a superficie - invisivel. #475569 ainda
+ *              e discreta e se enxerga.
+ *
+ * O azul original permanece como cor de PREENCHIMENTO (botao primario com texto
+ * branco), onde o contraste que importa e o do texto sobre ele, e esse passa.
+ */
+:root[data-theme="dark"] {
+  --color-background: #0b1120;
+  --color-surface: #111827;
+  --color-surface-raised: #1e293b;
+  --color-border: #475569;
+  --color-border-control: #6b7b90;
+  --color-border-strong: #64748b;
+
+  --color-text: var(--nx-slate-50);
+  --color-text-muted: #94a3b8;
+
+  /* O preenchimento continua sendo o azul da marca: o branco sobre ele
+     mede 5.17, e ele proprio se destaca do fundo escuro (3.64). O AZUL DE
+     TEXTO e que precisa clarear - #2563EB como texto no escuro mede 3.64. */
+  --color-primary: var(--nx-blue-600);
+  --color-primary-hover: #1d4ed8;
+  --color-primary-foreground: var(--nx-white);
+  --color-primary-text: var(--nx-blue-400);
+  --color-primary-subtle: var(--nx-blue-400);
+
+  --color-accent: var(--nx-violet-400);
+  --color-accent-foreground: var(--nx-slate-900);
+
+  --color-success: #22c55e;
+  --color-success-foreground: var(--nx-slate-900);
+  --color-warning: #fbbf24;
+  --color-warning-foreground: var(--nx-slate-900);
+  --color-danger: #ef4444;
+  --color-danger-foreground: var(--nx-slate-900);
+  --color-info: var(--nx-blue-600);
+  --color-info-foreground: var(--nx-white);
+
+  --color-focus-ring: var(--nx-blue-400);
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow-md: 0 2px 8px -2px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+}
+
+/**
+ * Quem nao escolheu tema segue o sistema operacional.
+ *
+ * A escolha explicita (`data-theme`) vence, e por isso esta regra e restrita a
+ * quem NAO escolheu claro - senao alguem que pediu claro num sistema escuro
+ * receberia escuro mesmo assim.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-background: #0b1120;
+    --color-surface: #111827;
+    --color-surface-raised: #1e293b;
+    --color-border: #475569;
+    --color-border-control: #6b7b90;
+    --color-border-strong: #64748b;
+
+    --color-text: var(--nx-slate-50);
+    --color-text-muted: #94a3b8;
+
+    /* O preenchimento continua sendo o azul da marca: o branco sobre ele
+       mede 5.17, e ele proprio se destaca do fundo escuro (3.64). O AZUL DE
+       TEXTO e que precisa clarear - #2563EB como texto no escuro mede 3.64. */
+    --color-primary: var(--nx-blue-600);
+    --color-primary-hover: #1d4ed8;
+    --color-primary-foreground: var(--nx-white);
+    --color-primary-text: var(--nx-blue-400);
+    --color-primary-subtle: var(--nx-blue-400);
+
+    --color-accent: var(--nx-violet-400);
+    --color-accent-foreground: var(--nx-slate-900);
+
+    --color-success: #22c55e;
+    --color-success-foreground: var(--nx-slate-900);
+    --color-warning: #fbbf24;
+    --color-warning-foreground: var(--nx-slate-900);
+    --color-danger: #ef4444;
+    --color-danger-foreground: var(--nx-slate-900);
+    --color-info: var(--nx-blue-600);
+    --color-info-foreground: var(--nx-white);
+
+    --color-focus-ring: var(--nx-blue-400);
+
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+    --shadow-md: 0 2px 8px -2px rgb(0 0 0 / 0.5);
+    --shadow-lg: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+  }
+}

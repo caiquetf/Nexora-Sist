@@ -55,6 +55,7 @@ Roadmap das 17 fases em [`ROADMAP.md`](ROADMAP.md).
 | [`SECURITY.md`](SECURITY.md)                         | Modelo de ameaça, controles, o que proteção de código realmente entrega                 |
 | [`ROADMAP.md`](ROADMAP.md)                           | As 17 fases, com marcos e prazos aproximados                                            |
 | [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) | Política de licenças de dependência                                                     |
+| [`BRAND_SYSTEM.md`](BRAND_SYSTEM.md)                 | Identidade visual, tokens de design, contraste verificado                               |
 | [`CELERP_ANALYSIS.md`](CELERP_ANALYSIS.md)           | Análise do Celerp como referência arquitetural, e por que nenhum código dele entra aqui |
 
 ## Desenvolvimento

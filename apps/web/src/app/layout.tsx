@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { jetBrainsMono, plusJakarta } from "./fonts/fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -12,11 +13,17 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // Sem `maximumScale`: limitar o zoom impede quem enxerga pouco de ampliar a
+  // tela, e num ERP usado o dia inteiro isso exclui gente do proprio trabalho.
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f8fafc" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b1120" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" className={`${plusJakarta.variable} ${jetBrainsMono.variable}`}>
       <body>{children}</body>
     </html>
   );

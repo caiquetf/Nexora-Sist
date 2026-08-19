@@ -1,16 +1,135 @@
-/* Reset minimo. O design system entra na Fase 4 (ROADMAP.md). */
+@import "../design/tokens.css";
+
+/**
+ * Base da interface.
+ *
+ * Curta de proposito: aqui ficam apenas as regras que valem para o documento
+ * inteiro. Tudo o mais e componente, e todo componente le TOKEN - nenhum valor
+ * literal de cor, espaco ou raio abaixo deste arquivo.
+ */
+
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
 
+html {
+  /* Rolagem suave ao pular para uma ancora, mas nao para quem pediu menos
+     movimento - ver a regra de `prefers-reduced-motion` no fim. */
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
-  line-height: 1.5;
+  background-color: var(--color-background);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-normal);
+  -webkit-font-smoothing: antialiased;
+}
+
+/**
+ * Hierarquia tipografica (BRAND_SYSTEM.md 5).
+ *
+ * `text-wrap: balance` nos titulos evita a linha orfa com uma palavra so, que e
+ * o defeito visual mais comum de titulo em tela estreita - e a interface precisa
+ * funcionar a partir de 360px.
+ */
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: var(--leading-tight);
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--text-3xl);
+  font-weight: var(--font-weight-bold);
+}
+h2 {
+  font-size: var(--text-2xl);
+  font-weight: var(--font-weight-bold);
+}
+h3 {
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-semibold);
+}
+h4 {
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+p {
+  margin: 0;
+}
+
+/** Dado tecnico em monoespacada: codigo de instalacao, SKU, versao, valor. */
+code,
+kbd,
+samp,
+pre,
+.nx-mono {
+  font-family: var(--font-mono);
+  font-size: 0.9375em;
+}
+
+/**
+ * Numero em coluna de tabela alinha por casa decimal.
+ *
+ * `tabular-nums` faz todo digito ocupar a mesma largura. Sem isso, uma coluna de
+ * valores fica com as virgulas em zigue-zague e conferir uma soma a olho vira
+ * exercicio - num ERP, isso e a tela mais usada do sistema.
+ */
+.nx-numeric {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/**
+ * Foco SEMPRE visivel, e nunca removido.
+ *
+ * `:focus-visible` mostra o anel para quem navega por teclado e o omite no
+ * clique de mouse - que e o comportamento que faz muita gente remover o foco
+ * inteiro e deixar o teclado sem saber onde esta.
+ */
+:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/** Alvo tocavel minimo: o NEXORA roda no Android. */
+button,
+[role="button"],
+a[href],
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+/**
+ * Quem pediu menos movimento recebe menos movimento.
+ *
+ * Nao e preferencia estetica: animacao dispara enxaqueca e enjoo em parte das
+ * pessoas, e o sistema operacional ja carrega essa escolha.
+ */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

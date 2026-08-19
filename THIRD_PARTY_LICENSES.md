@@ -119,6 +119,7 @@ Se a otimização de imagem do Next.js for desligada no futuro, `sharp` sai da
 
 - **Fontes e ícones** costumam ter licença própria (SIL OFL, CC-BY). Verificar
   antes de embarcar no design system, inclusive quanto a uso comercial.
+  **Verificado e decidido na Fase 4** — ver §3.3.
 - **Bibliotecas de PDF e código de barras** variam bastante — algumas são
   GPL ou têm variante comercial paga. Verificar antes de escolher.
 - **Componentes de UI "gratuitos"** às vezes trazem cláusula de não revenda.
@@ -126,6 +127,28 @@ Se a otimização de imagem do Next.js for desligada no futuro, `sharp` sai da
 - **`psycopg2`** (LGPL-3) apareceu nas dependências do Celerp. Não é relevante
   para a stack Node escolhida, mas serve de lembrete de que uma dependência
   aparentemente trivial pode trazer copyleft.
+
+### 3.3 Fontes embarcadas no artefato
+
+| Família           | Licença     | Uso comercial | Redistribuição embutida |
+| ----------------- | ----------- | ------------- | ----------------------- |
+| Plus Jakarta Sans | SIL OFL 1.1 | Permitido     | Permitida               |
+| JetBrains Mono    | SIL OFL 1.1 | Permitido     | Permitida               |
+
+A OFL 1.1 permite os dois usos e **exige** que o texto da licença acompanhe os
+arquivos de fonte. Por isso os `.woff2` e os respectivos `OFL-*.txt` ficam juntos
+em `apps/web/src/app/fonts/`, versionados — citar a licença num documento não
+cumpre a exigência; distribuí-la junto, sim.
+
+A única restrição prática da OFL que nos afeta: **não usar "Plus Jakarta Sans"
+nem "JetBrains Mono" como nome de uma versão modificada**. Como não modificamos
+os arquivos, apenas usamos o subconjunto latino publicado, não há questão.
+
+**As fontes são servidas pelo próprio NEXORA, nunca por CDN.** Cliente com rede
+fechada é cenário contratado (`LICENSING.md` §5), e uma dependência de
+`fonts.googleapis.com` faria a interface degradar em silêncio exatamente na
+instalação mais exigente — além de transformar cada tela aberta numa requisição
+do navegador do cliente para um terceiro, com IP e referenciador.
 
 ---
 
