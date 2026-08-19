@@ -62,6 +62,37 @@ const envSchema = z.object({
    * quem coloca proxy sabe quantos colocou. O compose de producao define 1.
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+
+  // ---- Licenciamento (LICENSING.md) ----
+
+  /**
+   * Arquivo `.nexora-license` entregue ao cliente.
+   *
+   * E um canal de ENTRADA, nao a fonte de verdade em execucao: na partida, se o
+   * banco ainda nao tem licenca, a do arquivo e adotada e registrada. Depois
+   * disso vale a do banco, que acompanha o backup do cliente e sobrevive a um
+   * contentor recriado.
+   */
+  LICENSE_FILE_PATH: z.string().optional(),
+
+  /**
+   * Servidor de licenciamento do fabricante. VAZIO = 100% offline, que e um
+   * cenario suportado e contratado, nao uma degradacao (LICENSING.md 5).
+   */
+  LICENSING_SERVER_URL: z.string().optional(),
+
+  /** Intervalo do heartbeat, em minutos. Ignorado sem `LICENSING_SERVER_URL`. */
+  LICENSE_HEARTBEAT_MINUTES: z.coerce.number().int().positive().default(720),
+
+  /**
+   * Chaves publicas de verificacao, em JSON `{ "key_id": "<PEM>" }`.
+   *
+   * SOMENTE fora de producao. Em producao as chaves sao as embarcadas no
+   * artefato (licensing/keys.ts): permitir que o ambiente injete uma chave
+   * confiavel transformaria uma variavel em autorizacao para assinar a propria
+   * licenca. O boot recusa esta variavel quando NODE_ENV=production.
+   */
+  LICENSE_PUBLIC_KEYS: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

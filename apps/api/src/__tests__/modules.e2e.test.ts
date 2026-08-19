@@ -130,13 +130,19 @@ describe("sistema de modulos", () => {
   });
 
   describe("o gate age no backend", () => {
-    it("nega a rota do modulo enquanto ele nao esta ativo", async () => {
+    it("nega a rota do modulo enquanto a empresa nao o ativou", async () => {
+      // Contratado, porem desligado nesta empresa: `MODULE_NOT_ACTIVE`, e nao
+      // `MODULE_NOT_LICENSED`. Sao conversas diferentes (LICENSING.md 6.3) -
+      // nao contratado e assunto comercial com o fabricante, desligado e uma
+      // chave que o proprio administrador do cliente liga. Dizer "nao
+      // licenciado" aqui mandaria o cliente ligar para vendas por algo que ele
+      // resolve sozinho em dois cliques.
       const { auth } = await autenticar();
       const res = await request(app.getHttpServer())
         .get(`${api}/teste-vendas`)
         .set("Authorization", auth)
         .expect(403);
-      expect(res.body.code).toBe("MODULE_NOT_LICENSED");
+      expect(res.body.code).toBe("MODULE_NOT_ACTIVE");
     });
 
     it("libera a MESMA rota depois da ativacao, sem reiniciar o processo", async () => {

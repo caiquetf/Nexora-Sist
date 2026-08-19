@@ -6,13 +6,17 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { Ctx, type RequestContext } from "../context/request-context";
 import { RequiresPermission } from "../auth/permissions.decorator";
 import { ModulesService } from "./modules.service";
+import { LicenseService } from "../licensing/license.service";
 
 const deactivateSchema = z.object({ reason: z.string().max(500).optional() });
 type DeactivateInput = z.infer<typeof deactivateSchema>;
 
 @Controller("modules")
 export class ModulesController {
-  constructor(private readonly modules: ModulesService) {}
+  constructor(
+    private readonly modules: ModulesService,
+    private readonly license: LicenseService,
+  ) {}
 
   /** Estado de cada modulo instalado, na visao desta empresa. */
   @Get()
@@ -29,7 +33,11 @@ export class ModulesController {
    */
   @Get("navigation")
   navigation(@Ctx() ctx: RequestContext) {
-    return this.modules.navigationFor(ctx.companyId, ctx.role);
+    return this.modules.navigationFor(
+      ctx.companyId,
+      ctx.role,
+      this.license.capabilities().licensedModules,
+    );
   }
 
   @Post(":moduleId/activate")

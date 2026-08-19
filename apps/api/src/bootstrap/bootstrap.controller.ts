@@ -14,6 +14,7 @@ import { RateLimit } from "../auth/rate-limit.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { bootstrapSchema, type BootstrapInput } from "./bootstrap.dto";
 import { BootstrapService } from "./bootstrap.service";
+import { LicenseExempt } from "../licensing/license.decorators";
 
 /**
  * Instalacao inicial.
@@ -24,6 +25,7 @@ import { BootstrapService } from "./bootstrap.service";
  * fecha para sempre no instante em que o primeiro usuario existe.
  */
 @Controller("bootstrap")
+@LicenseExempt("a instalacao inicial acontece antes de existir qualquer licenca")
 export class BootstrapController {
   constructor(private readonly bootstrap: BootstrapService) {}
 

@@ -5,6 +5,7 @@ import { BootstrapModule } from "./bootstrap/bootstrap.module";
 import { ModulesModule } from "./modules/modules.module";
 import { DatabaseModule } from "./persistence/database.module";
 import { HealthModule } from "./health/health.module";
+import { LicensingModule } from "./licensing/licensing.module";
 
 /**
  * Composicao da aplicacao.
@@ -13,7 +14,16 @@ import { HealthModule } from "./health/health.module";
  * partir do manifesto (MODULE_SYSTEM.md 5), e nao listados aqui a mao. O kernel
  * nunca importa um modulo de negocio diretamente.
  */
-@Module({ imports: [DatabaseModule, ModulesModule, AuthModule, BootstrapModule, HealthModule] })
+@Module({
+  imports: [
+    DatabaseModule,
+    LicensingModule,
+    ModulesModule,
+    AuthModule,
+    BootstrapModule,
+    HealthModule,
+  ],
+})
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer.apply(RequestLoggerMiddleware).forRoutes("*path");

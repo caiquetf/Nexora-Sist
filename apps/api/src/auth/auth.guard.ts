@@ -26,6 +26,7 @@ import { AuthService } from "./auth.service";
 import { KeysService } from "./keys.service";
 import { ModulesService } from "../modules/modules.service";
 import { REQUIRED_MODULE } from "../modules/module.decorator";
+import { LicenseService } from "../licensing/license.service";
 
 /**
  * Autenticacao e autorizacao, na ordem do ARCHITECTURE.md 6.3.
@@ -40,6 +41,7 @@ export class AuthGuard implements CanActivate {
     private readonly keys: KeysService,
     private readonly modules: ModulesService,
     private readonly auth: AuthService,
+    private readonly license: LicenseService,
     @Inject(DATABASE) private readonly db: Database,
   ) {}
 
@@ -138,12 +140,30 @@ export class AuthGuard implements CanActivate {
     // Uma leitura com escopo cobre as duas decisoes.
     const gate = await this.modules.gateDataFor(claims.companyId);
 
-    if (requiredModule && !gate.activeModules.has(requiredModule)) {
-      throw new ForbiddenException({
-        code: ApiErrorCode.MODULE_NOT_LICENSED,
-        message: `O modulo "${requiredModule}" nao esta ativo para esta empresa.`,
-        details: [],
-      });
+    if (requiredModule) {
+      // DUAS condicoes, com respostas DIFERENTES, porque sao conversas
+      // diferentes (LICENSING.md 6.3): nao contratado e assunto comercial com o
+      // fabricante; contratado e desligado e uma chave que o proprio
+      // administrador do cliente liga. Dizer "nao licenciado" para o segundo
+      // caso manda o cliente ligar para vendas por algo que ele resolve sozinho.
+      //
+      // A licenca vem primeiro: sem contrato, se a empresa ativou ou nao e
+      // irrelevante.
+      const { licensedModules } = this.license.capabilities();
+      if (!licensedModules.has(requiredModule)) {
+        throw new ForbiddenException({
+          code: ApiErrorCode.MODULE_NOT_LICENSED,
+          message: `O modulo "${requiredModule}" nao esta contratado nesta licenca.`,
+          details: [],
+        });
+      }
+      if (!gate.activeModules.has(requiredModule)) {
+        throw new ForbiddenException({
+          code: ApiErrorCode.MODULE_NOT_ACTIVE,
+          message: `O modulo "${requiredModule}" esta contratado, mas nao esta ativo para esta empresa.`,
+          details: [],
+        });
+      }
     }
 
     if (!required) return true;

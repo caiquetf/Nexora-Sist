@@ -19,7 +19,20 @@ export type ApiError = z.infer<typeof apiErrorSchema>;
 export const ApiErrorCode = {
   UNAUTHENTICATED: "UNAUTHENTICATED",
   MODULE_NOT_LICENSED: "MODULE_NOT_LICENSED",
+  /**
+   * O modulo esta contratado, mas esta empresa nao o ativou. Distinto do
+   * anterior de proposito: um e conversa comercial com o fabricante, o outro e
+   * uma chave que o proprio administrador do cliente liga.
+   */
+  MODULE_NOT_ACTIVE: "MODULE_NOT_ACTIVE",
   PERMISSION_DENIED: "PERMISSION_DENIED",
+  /**
+   * A licenca esta num estado que nao permite esta operacao - vencida ha muito
+   * (somente leitura), ou vencida o bastante para suspender configuracao. NUNCA
+   * aparece em leitura, exportacao ou backup: esses nao dependem de licenca em
+   * estado nenhum (LICENSING.md 2).
+   */
+  LICENSE_STATE: "LICENSE_STATE",
   OUT_OF_SCOPE: "OUT_OF_SCOPE",
   VALIDATION_FAILED: "VALIDATION_FAILED",
   NOT_FOUND: "NOT_FOUND",

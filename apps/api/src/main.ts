@@ -15,6 +15,7 @@ import { configureApp } from "./app.setup";
 import { loadEnv } from "./config/env";
 import { migrationSources } from "./config/paths";
 import { ENGINE_VERSION, INSTALLED_MODULES } from "./modules/installed";
+import { LicenseService } from "./licensing/license.service";
 
 async function bootstrap(): Promise<void> {
   const env = loadEnv();
@@ -62,6 +63,17 @@ async function bootstrap(): Promise<void> {
   } finally {
     await pool.end();
   }
+
+  // Depois das migrations: a identidade vive numa tabela criada por elas.
+  //
+  // NAO derruba a partida por licenca ausente ou vencida. E por uma instalacao
+  // sem licenca que o administrador entra, exporta os dados e aplica a licenca
+  // nova; recusar subir transformaria pendencia comercial em indisponibilidade
+  // total, que e exatamente o que o LICENSING.md 2 proibe.
+  const licenca = app.get(LicenseService);
+  const capacidades = await licenca.initialize();
+  bootLogger.log(`Instalacao ${licenca.code} - licenca: ${capacidades.state}`);
+  if (capacidades.warning) bootLogger.warn(capacidades.warning.message);
 
   // OpenAPI SEMPRE ativo (ARCHITECTURE.md 6.1). A API e produto: integradores
   // de PDV, e-commerce e marketplace precisam da referencia, e uma referencia

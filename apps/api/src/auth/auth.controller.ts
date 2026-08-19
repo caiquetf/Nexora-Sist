@@ -4,6 +4,7 @@ import { Ctx, type RequestContext } from "../context/request-context";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { AuthService, type RequestMeta } from "./auth.service";
 import { Public } from "./public.decorator";
+import { LicenseExempt } from "../licensing/license.decorators";
 import { RateLimit } from "./rate-limit.guard";
 import {
   changePasswordSchema,
@@ -25,7 +26,21 @@ function metaOf(request: Request): RequestMeta {
   };
 }
 
+/**
+ * Autenticacao.
+ *
+ * A classe inteira e isenta do gate de licenca, e a razao esta no LICENSING.md
+ * 6.3 regra 3: o administrador SEMPRE consegue entrar. Uma instalacao em somente
+ * leitura por licenca vencida e exatamente aquela em que alguem precisa entrar
+ * para exportar os dados e aplicar a licenca nova - trancar a porta ali
+ * transformaria uma pendencia comercial em perda de acesso.
+ *
+ * Trocar a propria senha entra na mesma isencao: e requisito de seguranca, nao
+ * funcionalidade comercial, e negar a troca de uma senha comprometida por causa
+ * de uma fatura seria indefensavel.
+ */
 @Controller("auth")
+@LicenseExempt("o administrador sempre consegue entrar, em qualquer estado de licenca")
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 

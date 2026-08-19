@@ -1,5 +1,5 @@
 import { Test } from "@nestjs/testing";
-import { INestApplication, Logger } from "@nestjs/common";
+import { INestApplication, Logger, type Type } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import {
   companies,
@@ -17,6 +17,7 @@ import { uuidv7 } from "uuidv7";
 import { resolve } from "node:path";
 import { AppModule } from "../app.module";
 import { configureApp } from "../app.setup";
+import { LicenseService } from "../licensing/license.service";
 import { loadEnv } from "../config/env";
 
 // Sem `import.meta`: a API compila para CommonJS, e o vitest roda com o
@@ -43,6 +44,8 @@ export const APP_DATABASE_URL =
 
 export interface Harness {
   readonly app: INestApplication;
+  /** O licenciamento desta instancia: o teste aplica licenca e adianta o relogio por aqui. */
+  readonly license: LicenseService;
   /** Conexao de administracao: montagem e verificacao do cenario. */
   readonly db: Database;
   /** Conexao com o papel da aplicacao, sujeita a RLS. */
@@ -65,6 +68,16 @@ export interface HarnessOptions {
    * que verificam a leitura do IP do cliente atras do Nginx passam 1.
    */
   readonly trustProxyHops?: number;
+  /**
+   * Chaves publicas confiaveis, em JSON `{ "key_id": "<PEM>" }`.
+   *
+   * O teste gera um par efemero e passa a metade publica aqui, o que permite
+   * assinar licencas de teste sem a chave real do fabricante - que nao existe
+   * nem deve existir numa maquina de desenvolvimento.
+   */
+  readonly publicKeys?: string;
+  /** Controladores extras, para exercitar gates que o kernel ainda nao expoe. */
+  readonly controllers?: readonly Type<unknown>[];
 }
 
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -76,6 +89,9 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   // proprios testes em rate-limit.test.ts.
   process.env.RATE_LIMIT_ENABLED = "false";
   process.env.TRUST_PROXY_HOPS = String(options.trustProxyHops ?? 0);
+  if (options.publicKeys) process.env.LICENSE_PUBLIC_KEYS = options.publicKeys;
+  else delete process.env.LICENSE_PUBLIC_KEYS;
+  delete process.env.LICENSE_FILE_PATH;
 
   const adminPool = createPool(ADMIN_DATABASE_URL, 5);
   const db = createDatabase(adminPool);
@@ -85,7 +101,10 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   const appPool = createPool(APP_DATABASE_URL, 5);
   const appDb = createDatabase(appPool);
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const moduleRef = await Test.createTestingModule({
+    imports: [AppModule],
+    controllers: [...(options.controllers ?? [])],
+  }).compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
   // A MESMA configuracao da partida de producao (app.setup.ts), e nao uma copia
   // parcial: helmet, `trust proxy`, filtro de erro e prefixo. Antes daqui o
@@ -94,11 +113,19 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   configureApp(app, loadEnv());
   await app.init();
 
+  // Identidade da instalacao e licenca, como na partida de producao. Sem isto o
+  // codigo da instalacao ficaria vazio e toda licenca de teste seria recusada
+  // por "emitida para outra instalacao" - com a suite testando um caminho que
+  // producao nao percorre.
+  const license = app.get(LicenseService);
+  await license.initialize();
+
   // O aviso de chave efemera e esperado nos testes; silencia o ruido.
   Logger.overrideLogger(false);
 
   return {
     app,
+    license,
     db,
     appDb,
     close: async () => {

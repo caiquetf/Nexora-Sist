@@ -6,6 +6,7 @@ import { AuthService } from "./auth.service";
 import { KeysService } from "./keys.service";
 import { RATE_LIMIT_CONFIG, RateLimitGuard, type RateLimitConfig } from "./rate-limit.guard";
 import { loadEnv } from "../config/env";
+import { LicenseStateGuard } from "../licensing/license.guard";
 
 /**
  * Os dois guards sao GLOBAIS e nesta ordem: limite de requisicoes primeiro,
@@ -29,6 +30,10 @@ import { loadEnv } from "../config/env";
     },
     { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
+    // DEPOIS do AuthGuard, e a ordem importa: quem nao esta autenticado recebe
+    // 401 por isso, e nao uma resposta sobre o estado da licenca desta
+    // instalacao - que nao e informacao publica.
+    { provide: APP_GUARD, useClass: LicenseStateGuard },
   ],
   exports: [AuthService, KeysService],
 })

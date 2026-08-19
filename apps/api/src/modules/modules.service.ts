@@ -156,10 +156,17 @@ export class ModulesService {
    * permissao, e item ausente para quem a empresa concedeu. O menu nao protege
    * nada (cada rota tem o proprio guard), mas tem de dizer a verdade.
    */
-  async navigationFor(companyId: string, role: string): Promise<SlotSnapshot> {
+  async navigationFor(
+    companyId: string,
+    role: string,
+    licensedModules: ReadonlySet<string>,
+  ): Promise<SlotSnapshot> {
     const { activeModules, grants } = await this.gateDataFor(companyId);
+    // Ativo E contratado. Um item de menu de modulo nao contratado levaria a uma
+    // rota que responde 403 - o menu nao protege nada, mas nao pode mentir.
+    const visiveis = new Set([...activeModules].filter((id) => licensedModules.has(id)));
     return visibleSlots(this.slots, {
-      activeModules,
+      activeModules: visiveis,
       can: (permission) => this.permissionRegistry.can(role, permission, grants),
     });
   }
