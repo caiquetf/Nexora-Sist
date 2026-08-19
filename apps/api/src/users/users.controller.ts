@@ -48,6 +48,16 @@ export class UsersController {
     return this.users.seats();
   }
 
+  /**
+   * Declarada DEPOIS de `seats`: o Nest casa rotas na ordem de declaracao, e
+   * `:userId` acima capturaria `/users/seats` como um identificador.
+   */
+  @Get(":userId")
+  @RequiresPermission("core.user.view")
+  get(@Param("userId", ParseUUIDPipe) userId: string, @Ctx() ctx: RequestContext) {
+    return this.users.get(ctx.companyId, userId);
+  }
+
   @Post()
   @RequiresPermission("core.user.manage")
   create(

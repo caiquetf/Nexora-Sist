@@ -28,6 +28,61 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
     engine: "*",
     licensable: false,
     permissions: [],
+    /**
+     * O menu do proprio nucleo.
+     *
+     * Passa pelo mesmo mecanismo dos modulos de negocio - inclusive o filtro por
+     * permissao - em vez de ser uma lista fixa na interface. Uma lista fixa
+     * discordaria dos guards assim que a empresa personalizasse a matriz, e a
+     * tela ofereceria o que a API recusa.
+     *
+     * `order` em dezenas: um modulo futuro pode se colocar entre dois itens sem
+     * renumerar o que ja existe.
+     */
+    slots: {
+      nav: [
+        {
+          group: "Administracao",
+          key: "core.users",
+          href: "/usuarios",
+          label: "Usuarios",
+          order: 10,
+          permission: "core.user.view",
+        },
+        {
+          group: "Administracao",
+          key: "core.company",
+          href: "/empresa",
+          label: "Empresa e filiais",
+          order: 20,
+          permission: "core.company.view",
+        },
+        {
+          group: "Administracao",
+          key: "core.permissions",
+          href: "/permissoes",
+          label: "Permissoes",
+          order: 30,
+          permission: "core.permission.view",
+        },
+        {
+          group: "Administracao",
+          key: "core.audit",
+          href: "/auditoria",
+          label: "Auditoria",
+          order: 40,
+          permission: "core.audit.view",
+        },
+        {
+          group: "Administracao",
+          key: "core.license",
+          href: "/licenca",
+          label: "Licenca",
+          order: 50,
+          permission: "core.license.manage",
+        },
+      ],
+    },
   }),
 ]);
 

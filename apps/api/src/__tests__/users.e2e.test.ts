@@ -88,6 +88,33 @@ describe("usuarios", () => {
     });
   });
 
+  describe("leitura de um usuario", () => {
+    it("traz o registro que a tela de edicao precisa, com as filiais", async () => {
+      const a = await entrar();
+      const [filial] = await withTenantTransaction(h.db, a.user.companyId, (tx) =>
+        tx
+          .insert(branches)
+          .values({ companyId: a.user.companyId, code: "F1", name: "Matriz" })
+          .returning(),
+      );
+      const criado = await criar(a.auth, novoUsuario({ branchIds: [filial!.id] })).expect(201);
+
+      const { body } = await request(h.app.getHttpServer())
+        .get(`${api}/users/${criado.body.id}`)
+        .set("Authorization", a.auth)
+        .expect(200);
+
+      expect(body.email).toBe(criado.body.email);
+      expect(body.branchIds).toEqual([filial!.id]);
+      // A rota de assentos e declarada antes de `:userId`; se a ordem inverter,
+      // `/users/seats` passa a ser lido como identificador e quebra com 400.
+      await request(h.app.getHttpServer())
+        .get(`${api}/users/seats`)
+        .set("Authorization", a.auth)
+        .expect(200);
+    });
+  });
+
   describe("teto de usuarios da licenca", () => {
     const licenca = (over: Record<string, unknown> = {}) =>
       signLicense(
@@ -199,6 +226,18 @@ describe("usuarios", () => {
       const ids = lista.body.items.map((u: { id: string }) => u.id);
       expect(ids).toContain(a.user.userId);
       expect(ids).not.toContain(b.userId);
+    });
+
+    it("ler alguem de OUTRA empresa responde 404, e nao 403", async () => {
+      const a = await entrar();
+      const b = await seedUser(h.db);
+
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/users/${b.userId}`)
+        .set("Authorization", a.auth)
+        .expect(404);
+      // Nem o e-mail da outra empresa pode vazar pela mensagem.
+      expect(JSON.stringify(res.body)).not.toContain(b.email);
     });
 
     it("alterar alguem de OUTRA empresa responde 404, e nao 403", async () => {

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { apiFetch } from "./api";
 import { lerAcesso } from "./session";
@@ -5,9 +6,11 @@ import { lerAcesso } from "./session";
 /**
  * Dados da sessao, lidos no SERVIDOR a cada renderizacao.
  *
- * Nao ha cache aqui de proposito. O papel, as filiais alcancaveis e os modulos
- * contratados vem da API, que os le do banco a cada requisicao - guardar isso do
- * lado do Next reintroduziria exatamente o problema que a API evita: uma
+ * O `cache` do React NAO e cache entre requisicoes: ele dura uma renderizacao,
+ * e existe porque o layout e a pagina precisam da mesma sessao - sem ele seriam
+ * duas chamadas a `/auth/me` por tela. Cache com qualquer duracao maior estaria
+ * errado: papel, filiais alcancaveis e modulos contratados vem do banco a cada
+ * requisicao, e guarda-los aqui reintroduziria o problema que a API evita - uma
  * permissao revogada continuando a valer ate algo expirar.
  */
 
@@ -18,6 +21,12 @@ export interface Sessao {
   readonly branchId: string | null;
   readonly role: string;
   readonly branches: readonly { id: string; code: string; name: string }[];
+  /**
+   * O que esta pessoa pode fazer nesta empresa, na MESMA fonte que os guards da
+   * API usam. Serve para a tela nao oferecer o que a API vai recusar; nao
+   * protege nada - esconder botao no navegador nao e protecao (briefing 14).
+   */
+  readonly permissions: readonly string[];
 }
 
 export interface ItemDeMenu {
@@ -36,7 +45,7 @@ export interface ItemDeMenu {
  * trocada, usuario desativado, empresa desativada. Todos giram o nonce ou somem
  * do vinculo, e a API responde 401 na hora.
  */
-export async function exigirSessao(): Promise<Sessao> {
+export const exigirSessao = cache(async function exigirSessao(): Promise<Sessao> {
   const token = await lerAcesso();
   if (!token) redirect("/entrar");
 
@@ -47,6 +56,16 @@ export async function exigirSessao(): Promise<Sessao> {
     redirect("/entrar");
   }
   return resultado.data;
+});
+
+/**
+ * Esta pessoa pode isto?
+ *
+ * Decide apenas o que a tela OFERECE. Quem autoriza e o guard da rota, a cada
+ * requisicao, lendo o banco.
+ */
+export function pode(sessao: Sessao, permissao: string): boolean {
+  return sessao.permissions.includes(permissao);
 }
 
 /**

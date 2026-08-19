@@ -124,6 +124,48 @@ export class UsersService {
   }
 
   /**
+   * Um usuario desta empresa.
+   *
+   * Existe para a tela de edicao carregar o registro sem varrer a listagem
+   * inteira atras dele. Cruza com `user_company_access` pela empresa do
+   * contexto, como todo o resto deste arquivo: quem nao tem vinculo aqui nao
+   * existe aqui, e a resposta e 404 - dizer "existe, mas voce nao pode"
+   * confirmaria a conta de outra empresa a quem apenas chutou o identificador.
+   */
+  async get(companyId: string, userId: string): Promise<UserSummary> {
+    const [linha] = await this.db
+      .select({
+        id: users.id,
+        email: users.email,
+        name: users.name,
+        role: userCompanyAccess.role,
+        userActive: users.isActive,
+        linkActive: userCompanyAccess.isActive,
+        lastLoginAt: users.lastLoginAt,
+      })
+      .from(users)
+      .innerJoin(
+        userCompanyAccess,
+        and(eq(userCompanyAccess.userId, users.id), eq(userCompanyAccess.companyId, companyId)),
+      )
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (!linha) throw new NotFoundException("Usuario nao encontrado nesta empresa.");
+
+    const vinculos = await this.branchLinks(companyId, [linha.id]);
+    return {
+      id: linha.id,
+      email: linha.email,
+      name: linha.name,
+      role: linha.role,
+      isActive: linha.userActive && linha.linkActive,
+      lastLoginAt: linha.lastLoginAt?.toISOString() ?? null,
+      branchIds: vinculos.get(linha.id) ?? [],
+    };
+  }
+
+  /**
    * Filiais que cada usuario alcanca NESTA empresa.
    *
    * O cruzamento com `branches` e por empresa, e nao apenas por usuario: um

@@ -164,11 +164,37 @@ export class ModulesService {
     const { activeModules, grants } = await this.gateDataFor(companyId);
     // Ativo E contratado. Um item de menu de modulo nao contratado levaria a uma
     // rota que responde 403 - o menu nao protege nada, mas nao pode mentir.
-    const visiveis = new Set([...activeModules].filter((id) => licensedModules.has(id)));
+    //
+    // Modulo nao licenciavel e o proprio sistema: nao tem linha em
+    // `company_modules` porque nao se ativa nem se desativa, e nao aparece na
+    // lista de modulos de licenca nenhuma. Sem esta excecao, o menu de
+    // administracao - usuarios, empresa, permissoes, auditoria - some em toda
+    // instalacao real.
+    const visiveis = new Set([
+      ...this.resolved.filter((m) => !m.licensable).map((m) => m.id),
+      ...[...activeModules].filter((id) => licensedModules.has(id)),
+    ]);
     return visibleSlots(this.slots, {
       activeModules: visiveis,
       can: (permission) => this.permissionRegistry.can(role, permission, grants),
     });
+  }
+
+  /**
+   * O que ESTA pessoa pode fazer nesta empresa, em chaves de permissao.
+   *
+   * A interface usa para decidir o que oferecer - botao de criar, link de
+   * editar. Nao protege nada: cada rota tem o proprio guard, e esconder o botao
+   * no navegador nao e protecao nenhuma (briefing 14). Vem da MESMA fonte dos
+   * guards e do menu, porque uma tela que oferece o que a API recusa e pior do
+   * que uma tela que nao oferece nada.
+   */
+  async permissionsFor(companyId: string, role: string): Promise<string[]> {
+    const { grants } = await this.gateDataFor(companyId);
+    return this.permissionRegistry
+      .list()
+      .filter((def) => this.permissionRegistry.can(role, def.key, grants))
+      .map((def) => def.key);
   }
 
   async activate(companyId: string, userId: string, moduleId: string): Promise<void> {

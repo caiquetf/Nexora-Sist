@@ -306,5 +306,82 @@ describe("autenticacao", () => {
         .set("Authorization", `Bearer ${body.accessToken}`)
         .expect(200);
     });
+
+    it("o /auth/me lista o que a pessoa pode, e o guard concorda", async () => {
+      // A interface decide o que OFERECER por esta lista. Ela nao protege nada -
+      // esconder botao no navegador nao e protecao (briefing 14) -, mas se ela
+      // discordar do guard a tela oferece o que a API recusa.
+      const viewer = await seedUser(h.db, { role: "viewer" });
+      const entrada = await login(viewer.email, viewer.password).expect(200);
+      const auth = `Bearer ${entrada.body.accessToken}`;
+
+      const { body: eu } = await request(h.app.getHttpServer())
+        .get(`${api}/auth/me`)
+        .set("Authorization", auth)
+        .expect(200);
+
+      expect(eu.permissions).not.toContain("core.user.manage");
+      await request(h.app.getHttpServer())
+        .get(`${api}/users`)
+        .set("Authorization", auth)
+        .expect(eu.permissions.includes("core.user.view") ? 200 : 403);
+
+      const admin = await seedUser(h.db, { role: "admin" });
+      const entradaAdmin = await login(admin.email, admin.password).expect(200);
+      const { body: euAdmin } = await request(h.app.getHttpServer())
+        .get(`${api}/auth/me`)
+        .set("Authorization", `Bearer ${entradaAdmin.body.accessToken}`)
+        .expect(200);
+      expect(euAdmin.permissions).toContain("core.user.manage");
+    });
+
+    it("o menu do nucleo passa pelo mesmo filtro de permissao dos modulos", async () => {
+      // O menu nao protege nada - cada rota tem o proprio guard -, mas nao pode
+      // discordar deles: item visivel que responde 403 e pior do que item
+      // ausente.
+      const viewer = await seedUser(h.db, { role: "viewer" });
+      const entrada = await login(viewer.email, viewer.password).expect(200);
+      const { body: menuDoViewer } = await request(h.app.getHttpServer())
+        .get(`${api}/modules/navigation`)
+        .set("Authorization", `Bearer ${entrada.body.accessToken}`)
+        .expect(200);
+      const chavesDoViewer = menuDoViewer.nav.map((n: { key: string }) => n.key);
+      expect(chavesDoViewer).not.toContain("core.users");
+      expect(chavesDoViewer).not.toContain("core.audit");
+
+      const admin = await seedUser(h.db, { role: "admin" });
+      const entradaAdmin = await login(admin.email, admin.password).expect(200);
+      const { body: menuDoAdmin } = await request(h.app.getHttpServer())
+        .get(`${api}/modules/navigation`)
+        .set("Authorization", `Bearer ${entradaAdmin.body.accessToken}`)
+        .expect(200);
+      const itens = menuDoAdmin.nav as { key: string; href: string }[];
+      expect(itens.map((n) => n.key)).toContain("core.users");
+      expect(itens.find((n) => n.key === "core.users")?.href).toBe("/usuarios");
+    });
+
+    it("a concessao da empresa muda o que o /auth/me lista", async () => {
+      // A lista sai da MESMA fonte dos guards: uma lista fixa por papel voltaria
+      // a discordar assim que a empresa personalizasse a matriz.
+      const user = await seedUser(h.db, { role: "operator" });
+      const antes = await login(user.email, user.password).expect(200);
+      const { body: semConcessao } = await request(h.app.getHttpServer())
+        .get(`${api}/auth/me`)
+        .set("Authorization", `Bearer ${antes.body.accessToken}`)
+        .expect(200);
+      expect(semConcessao.permissions).not.toContain("core.audit.view");
+
+      await h.db.insert(settings).values({
+        companyId: user.companyId,
+        key: "core.role_grants",
+        value: JSON.stringify({ "core.audit.view": ["operator"] }),
+      });
+
+      const { body: comConcessao } = await request(h.app.getHttpServer())
+        .get(`${api}/auth/me`)
+        .set("Authorization", `Bearer ${antes.body.accessToken}`)
+        .expect(200);
+      expect(comConcessao.permissions).toContain("core.audit.view");
+    });
   });
 });

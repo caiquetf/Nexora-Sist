@@ -11,13 +11,32 @@ import { cn } from "./cn";
  * para quem nao distingue vermelho, que e cerca de um homem em doze.
  */
 
-export interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id"> {
+/**
+ * O que o controle precisa receber para ficar ligado ao rotulo, a dica e ao erro.
+ *
+ * Sai daqui, e nao de quem usa: `useId` gera o identificador, e um `select` que
+ * inventasse o proprio ficaria com rotulo apontando para lugar nenhum.
+ */
+export interface ControleDoCampo {
+  readonly id: string;
+  readonly required?: boolean | undefined;
+  readonly "aria-invalid"?: true | undefined;
+  readonly "aria-describedby"?: string | undefined;
+}
+
+export interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "children"> {
   readonly label: string;
   readonly hint?: string;
   readonly error?: string;
   /** Campo monoespacado: codigo, documento, identificador. */
   readonly mono?: boolean;
   readonly trailing?: ReactNode;
+  /**
+   * Controle proprio - `select`, `textarea`, grupo de opcoes - no lugar do
+   * `input` padrao. Existe para que a ligacao com rotulo, dica e erro nao se
+   * perca justamente nos campos que fogem do comum, que sao os que mais erram.
+   */
+  readonly children?: (controle: ControleDoCampo) => ReactNode;
 }
 
 export function Field({
@@ -28,6 +47,7 @@ export function Field({
   trailing,
   className,
   required,
+  children,
   ...props
 }: FieldProps) {
   const id = useId();
@@ -52,24 +72,33 @@ export function Field({
       </label>
 
       <div className="relative flex items-center">
-        <input
-          id={id}
-          required={required}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={descrito || undefined}
-          className={cn(
-            "min-h-11 w-full rounded-md border bg-surface px-3 text-base text-text",
-            "placeholder:text-text-muted",
-            "disabled:cursor-not-allowed disabled:opacity-60",
-            mono && "font-mono",
-            error ? "border-danger" : "border-border-control",
-            // Ternario, e nao `&&`: `trailing` e ReactNode, e um `0` legitimo
-            // viraria a classe "0" em vez de nada.
-            trailing ? "pr-11" : null,
-            className,
-          )}
-          {...props}
-        />
+        {children ? (
+          children({
+            id,
+            required,
+            "aria-invalid": error ? true : undefined,
+            "aria-describedby": descrito || undefined,
+          })
+        ) : (
+          <input
+            id={id}
+            required={required}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={descrito || undefined}
+            className={cn(
+              "min-h-11 w-full rounded-md border bg-surface px-3 text-base text-text",
+              "placeholder:text-text-muted",
+              "disabled:cursor-not-allowed disabled:opacity-60",
+              mono && "font-mono",
+              error ? "border-danger" : "border-border-control",
+              // Ternario, e nao `&&`: `trailing` e ReactNode, e um `0` legitimo
+              // viraria a classe "0" em vez de nada.
+              trailing ? "pr-11" : null,
+              className,
+            )}
+            {...props}
+          />
+        )}
         {trailing ? <span className="absolute right-2 flex items-center">{trailing}</span> : null}
       </div>
 

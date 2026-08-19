@@ -6,6 +6,7 @@ import { AuthService, type RequestMeta } from "./auth.service";
 import { Public } from "./public.decorator";
 import { LicenseExempt } from "../licensing/license.decorators";
 import { RateLimit } from "./rate-limit.guard";
+import { ModulesService } from "../modules/modules.service";
 import {
   changePasswordSchema,
   confirmResetSchema,
@@ -42,7 +43,10 @@ function metaOf(request: Request): RequestMeta {
 @Controller("auth")
 @LicenseExempt("o administrador sempre consegue entrar, em qualquer estado de licenca")
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly modules: ModulesService,
+  ) {}
 
   /**
    * Login.
@@ -86,6 +90,10 @@ export class AuthController {
       // As filiais que esta pessoa alcanca nesta empresa. A interface usa para
       // montar o seletor; o backend confere o acesso em toda requisicao.
       branches: await this.auth.branchesFor(ctx.userId, ctx.companyId),
+      // O que ela pode fazer, na mesma fonte que os guards usam para decidir.
+      // Serve para a tela nao oferecer o que a API vai recusar; nao substitui
+      // guard nenhum.
+      permissions: await this.modules.permissionsFor(ctx.companyId, ctx.role),
     };
   }
 
