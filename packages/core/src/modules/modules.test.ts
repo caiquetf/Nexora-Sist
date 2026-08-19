@@ -195,6 +195,39 @@ describe("compatibilidade de versao do kernel", () => {
     expect(satisfiesEngine("1.2.3", "1.2.3")).toBe(true);
     expect(satisfiesEngine("1.2.4", "1.2.3")).toBe(false);
   });
+
+  it("respeita o limite SUPERIOR de uma faixa composta", () => {
+    // A forma que o campo `engine` da licenca usa (LICENSING.md 4.1). A versao
+    // anterior lia `>=1.0.0 <2.0.0` como se fosse apenas `>=1.0.0`: o limite
+    // superior era descartado em silencio, e uma licenca restrita a linha 1.x
+    // validava contra um kernel 9.x.
+    expect(satisfiesEngine("1.0.0", ">=1.0.0 <2.0.0")).toBe(true);
+    expect(satisfiesEngine("1.9.9", ">=1.0.0 <2.0.0")).toBe(true);
+    expect(satisfiesEngine("2.0.0", ">=1.0.0 <2.0.0")).toBe(false);
+    expect(satisfiesEngine("9.9.9", ">=1.0.0 <2.0.0")).toBe(false);
+    expect(satisfiesEngine("0.9.9", ">=1.0.0 <2.0.0")).toBe(false);
+  });
+
+  it("entende os demais comparadores", () => {
+    expect(satisfiesEngine("1.0.0", "<=1.0.0")).toBe(true);
+    expect(satisfiesEngine("1.0.1", "<=1.0.0")).toBe(false);
+    expect(satisfiesEngine("1.0.1", ">1.0.0")).toBe(true);
+    expect(satisfiesEngine("1.0.0", ">1.0.0")).toBe(false);
+    expect(satisfiesEngine("1.0.0", "=1.0.0")).toBe(true);
+  });
+
+  it("REPROVA faixa que nao entende, em vez de aceitar tudo", () => {
+    // A escolha conservadora, e a que evita o defeito da versao anterior: uma
+    // faixa em formato inesperado nunca pode valer como "serve para qualquer
+    // versao". Numa licenca, isso seria o proprio limite deixando de existir.
+    expect(satisfiesEngine("1.0.0", "~1.0.0")).toBe(false);
+    expect(satisfiesEngine("1.0.0", ">=1.0")).toBe(false);
+    expect(satisfiesEngine("1.0.0", ">=1.0.0 <=")).toBe(false);
+    expect(satisfiesEngine("1.0.0", "")).toBe(false);
+    expect(satisfiesEngine("1.0.0", "qualquer coisa")).toBe(false);
+    // Faixa impossivel tambem reprova, em vez de casar por acidente.
+    expect(satisfiesEngine("1.0.0", ">=2.0.0 <1.0.0")).toBe(false);
+  });
 });
 
 describe("slots", () => {

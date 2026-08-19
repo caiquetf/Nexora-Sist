@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -44,16 +44,52 @@ describe("fronteiras da arquitetura", () => {
 
   it("o kernel nao importa nenhum modulo de negocio", () => {
     // Precisao importa aqui: `packages/core/src/modules` e o SISTEMA de modulos
-    // (infraestrutura do kernel), nao um modulo de negocio. Um modulo de
-    // negocio vive em `modules/` na raiz e e importado como `@nexora/module-*`
-    // ou por um caminho relativo que sobe ate essa pasta.
-    const ehModuloDeNegocio = (imported: string): boolean =>
-      imported.startsWith("@nexora/module-") || /(^|\/)\.\.\/modules\//.test(imported);
+    // (infraestrutura do kernel), nao um modulo de negocio. Um modulo de negocio
+    // vive em `modules/` NA RAIZ e e importado como `@nexora/module-*` ou por um
+    // caminho relativo que sai do pacote e chega naquela pasta.
+    //
+    // A verificacao RESOLVE o caminho, em vez de casar texto. A versao anterior
+    // usava a expressao `(^|/)\.\./modules/`, que nao distingue as duas coisas: um
+    // arquivo em `src/licensing/` importando `../modules/registry.js` fala do
+    // sistema de modulos do kernel, e era acusado igual. Ninguem em subpasta do
+    // core importava `../modules/` ate existir a fase de licenciamento, entao a
+    // imprecisao ficou latente - e um teste que acusa o inocente e tao ruim
+    // quanto um que absolve o culpado: o proximo a ver isso aprende a contornar
+    // o teste em vez de a respeitar a regra.
+    const MODULOS_DE_NEGOCIO = resolve(ROOT, "modules");
+    const DENTRO_DO_CORE = resolve(ROOT, "packages/core/src");
+
+    const ehModuloDeNegocio = (file: string, imported: string): boolean => {
+      if (imported.startsWith("@nexora/module-")) return true;
+      if (!imported.startsWith(".")) return false;
+      const alvo = resolve(dirname(file), imported);
+      return alvo.startsWith(MODULOS_DE_NEGOCIO + "/") && !alvo.startsWith(DENTRO_DO_CORE + "/");
+    };
 
     const offenders = coreFiles
-      .filter((f) => importsOf(f).some(ehModuloDeNegocio))
+      .filter((f) => importsOf(f).some((i) => ehModuloDeNegocio(f, i)))
       .map((f) => f.replace(ROOT, ""));
     expect(offenders).toEqual([]);
+  });
+
+  it("a propria verificacao distingue o sistema de modulos de um modulo de negocio", () => {
+    // Guarda a correcao acima: sem este caso, alguem poderia relaxar a regra
+    // acidentalmente e nada reprovaria.
+    const MODULOS_DE_NEGOCIO = resolve(ROOT, "modules");
+    const DENTRO_DO_CORE = resolve(ROOT, "packages/core/src");
+    const classifica = (file: string, imported: string): boolean => {
+      if (imported.startsWith("@nexora/module-")) return true;
+      if (!imported.startsWith(".")) return false;
+      const alvo = resolve(dirname(file), imported);
+      return alvo.startsWith(MODULOS_DE_NEGOCIO + "/") && !alvo.startsWith(DENTRO_DO_CORE + "/");
+    };
+
+    const noCore = join(DENTRO_DO_CORE, "licensing/state.ts");
+    // Sistema de modulos do kernel: permitido.
+    expect(classifica(noCore, "../modules/registry.js")).toBe(false);
+    // Modulo de negocio, pelo pacote ou por caminho relativo: proibido.
+    expect(classifica(noCore, "@nexora/module-sales")).toBe(true);
+    expect(classifica(noCore, "../../../../modules/sales/src/index.js")).toBe(true);
   });
 
   it("o kernel nao depende do framework HTTP", () => {

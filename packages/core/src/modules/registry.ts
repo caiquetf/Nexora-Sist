@@ -118,45 +118,85 @@ function topologicalOrder(
   return ordered;
 }
 
+type Semver = [number, number, number];
+
+function parseSemver(value: string): Semver | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(value.trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function compareSemver(a: Semver, b: Semver): number {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
 /**
- * Compatibilidade de versao no subconjunto de SemVer que usamos: `^x.y.z`,
- * `>=x.y.z`, `x.y.z` exato e `*`.
+ * Um comparador isolado: `^x.y.z`, `>=x.y.z`, `>x.y.z`, `<=x.y.z`, `<x.y.z`,
+ * `=x.y.z` ou `x.y.z`.
  *
- * Deliberadamente sem dependencia externa. A faixa que um modulo declara e
- * simples por natureza - ele funciona a partir de uma versao do kernel e ate a
- * proxima maior - e trazer um resolvedor completo de SemVer para isso seria
- * mais superficie do que valor.
+ * Devolve `null` quando nao entende o comparador, e quem chama trata isso como
+ * NAO satisfeito. Faixa que o verificador nao entende precisa reprovar, nunca
+ * passar: uma licenca com faixa em formato inesperado seria aceita por qualquer
+ * versao do kernel.
+ */
+function satisfiesComparator(actual: Semver, comparator: string): boolean | null {
+  const spec = comparator.trim();
+  if (spec === "") return null;
+
+  if (spec.startsWith("^")) {
+    const base = parseSemver(spec.slice(1));
+    if (!base) return null;
+    // ^0.x se comporta como faixa fechada em 0.x: antes do 1.0 cada minor pode
+    // quebrar, e essa e a convencao do SemVer para software ainda instavel.
+    const upperOk =
+      base[0] === 0 ? actual[0] === 0 && actual[1] === base[1] : actual[0] === base[0];
+    return upperOk && compareSemver(actual, base) >= 0;
+  }
+
+  // Ordem importa: `>=` antes de `>`, `<=` antes de `<`.
+  const operadores: readonly [string, (diff: number) => boolean][] = [
+    [">=", (d) => d >= 0],
+    ["<=", (d) => d <= 0],
+    [">", (d) => d > 0],
+    ["<", (d) => d < 0],
+    ["=", (d) => d === 0],
+  ];
+
+  for (const [prefixo, aceita] of operadores) {
+    if (spec.startsWith(prefixo)) {
+      const base = parseSemver(spec.slice(prefixo.length));
+      return base === null ? null : aceita(compareSemver(actual, base));
+    }
+  }
+
+  const exact = parseSemver(spec);
+  return exact === null ? null : compareSemver(actual, exact) === 0;
+}
+
+/**
+ * Compatibilidade de versao no subconjunto de SemVer que usamos: `*`, `^x.y.z`,
+ * comparadores (`>=`, `>`, `<=`, `<`, `=`), versao exata, e a CONJUNCAO de
+ * comparadores separados por espaco - `>=1.0.0 <2.0.0`.
+ *
+ * A conjuncao nao e enfeite: e a forma que o campo `engine` da licenca usa
+ * (LICENSING.md 4.1). A versao anterior desta funcao tratava `>=1.0.0 <2.0.0`
+ * como se fosse apenas `>=1.0.0` - o limite superior era descartado em silencio,
+ * e uma licenca restrita a linha 1.x validava contra um kernel 9.x.
+ *
+ * Deliberadamente sem dependencia externa. A faixa que um modulo ou uma licenca
+ * declara e simples por natureza, e trazer um resolvedor completo de SemVer para
+ * isso seria mais superficie do que valor. Em troca, o que nao e entendido
+ * REPROVA: faixa mal formada nunca vale como "serve para todos".
  */
 export function satisfiesEngine(version: string, range: string): boolean {
   const spec = range.trim();
   if (spec === "*") return true;
 
-  const parse = (v: string): [number, number, number] | null => {
-    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
-    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-  };
-
-  const actual = parse(version);
+  const actual = parseSemver(version);
   if (!actual) return false;
 
-  const compare = (a: [number, number, number], b: [number, number, number]): number =>
-    a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  const comparadores = spec.split(/\s+/).filter((p) => p.length > 0);
+  if (comparadores.length === 0) return false;
 
-  if (spec.startsWith("^")) {
-    const base = parse(spec.slice(1));
-    if (!base) return false;
-    // ^0.x se comporta como faixa fechada em 0.x: antes do 1.0 cada minor pode
-    // quebrar, e essa e a convencao do SemVer para software ainda instavel.
-    const upperOk =
-      base[0] === 0 ? actual[0] === 0 && actual[1] === base[1] : actual[0] === base[0];
-    return upperOk && compare(actual, base) >= 0;
-  }
-
-  if (spec.startsWith(">=")) {
-    const base = parse(spec.slice(2));
-    return base !== null && compare(actual, base) >= 0;
-  }
-
-  const exact = parse(spec);
-  return exact !== null && compare(actual, exact) === 0;
+  // TODOS precisam valer. Um unico comparador ilegivel reprova a faixa inteira.
+  return comparadores.every((c) => satisfiesComparator(actual, c) === true);
 }

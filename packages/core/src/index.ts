@@ -25,3 +25,4 @@ export * from "./audit/service.js";
 export * from "./numbering/schema.js";
 export * from "./numbering/service.js";
 export * from "./modules/index.js";
+export * from "./licensing/index.js";
