@@ -155,3 +155,34 @@ describe("contraste dos tokens", () => {
     expect(ausentes).toEqual([]);
   });
 });
+
+describe("ponte entre os tokens e o Tailwind", () => {
+  const GLOBALS = readFileSync(join(here, "../app/globals.css"), "utf8");
+
+  it("todo token semantico de cor esta exposto ao tema", () => {
+    // Um token que existe no CSS mas nao no bloco `@theme` nao vira utilitario:
+    // `bg-surface-nova` simplesmente nao gera regra, e o elemento fica sem
+    // fundo. Nao ha erro - so um retangulo transparente que alguem descobre
+    // olhando a tela.
+    const bloco = GLOBALS.slice(
+      GLOBALS.indexOf("@theme inline"),
+      GLOBALS.indexOf("\n}", GLOBALS.indexOf("@theme inline")),
+    );
+    const expostos = new Set([...bloco.matchAll(/(--color-[\w-]+):/g)].map((m) => m[1]!));
+
+    const semanticos = [...base.keys()].filter((k) => k.startsWith("--color-"));
+    const ausentes = semanticos.filter((k) => !expostos.has(k));
+    expect(ausentes).toEqual([]);
+  });
+
+  it("o tema aponta para a variavel, e nunca copia o valor", () => {
+    // Copiar significaria dois lugares para mudar e um deles esquecido - e o
+    // esquecido seria o tema escuro, que so alguem que troca o tema perceberia.
+    const bloco = GLOBALS.slice(
+      GLOBALS.indexOf("@theme inline"),
+      GLOBALS.indexOf("\n}", GLOBALS.indexOf("@theme inline")),
+    );
+    const literais = [...bloco.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{3,8}|\d)/gi)];
+    expect(literais.map((m) => m[0])).toEqual([]);
+  });
+});
