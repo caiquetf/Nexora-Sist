@@ -1,0 +1,214 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+O `README.md` diz o que o produto é e como subi-lo. Este arquivo cobre o que só
+se descobre lendo vários arquivos — ou errando primeiro.
+
+---
+
+## Comandos
+
+```bash
+pnpm install
+pnpm lint          # ESLint, inclui as regras de fronteira entre módulos
+pnpm typecheck     # TypeScript strict
+pnpm test          # turbo run test --concurrency=1
+pnpm test:coverage # o que o CI roda; os limites reprovam o PR
+pnpm build
+pnpm format        # Prettier; `format:check` é o que o CI verifica
+```
+
+**Os testes exigem um PostgreSQL real** — não há mock de banco, de propósito, e
+sem as duas URLs abaixo eles falham na conexão:
+
+```bash
+export TEST_ADMIN_DATABASE_URL=postgresql://nexora:nexora@127.0.0.1:5432/nexora_test
+export TEST_APP_DATABASE_URL=postgresql://nexora_app:nexora@127.0.0.1:5432/nexora_test
+```
+
+Dois papéis, e a diferença é o ponto: `nexora` é dono do schema e aplica as
+migrations; `nexora_app` é `NOSUPERUSER NOBYPASSRLS` e é por ele que a aplicação
+sob teste conecta. Superusuário **ignora toda policy de Row Level Security em
+silêncio** — enquanto a suíte rodava como superusuário, três defeitos de
+isolamento passaram verdes. O passo "Criar o papel da aplicação" em
+`.github/workflows/ci.yml` é a receita exata; `database/scripts/bootstrap-roles.sh`
+é o equivalente de produção.
+
+Um arquivo ou caso específico:
+
+```bash
+pnpm --filter @nexora/core exec vitest run src/__tests__/migrate.test.ts
+pnpm --filter @nexora/api exec vitest run src/__tests__/auth.e2e.test.ts -t "bloqueia a conta"
+```
+
+`fileParallelism: false` em cada pacote e `--concurrency=1` no turbo não são
+pessimismo: os testes de integração compartilham um banco e truncam tabelas entre
+casos, então em paralelo um apaga o cenário do outro — e isso aparece como teste
+instável, nunca como erro claro.
+
+Migrations, fora do teste:
+
+```bash
+MIGRATION_DATABASE_URL=... node apps/api/dist/migrate.js   # exige build antes
+```
+
+---
+
+## Arquitetura: o que precisa ser entendido antes de mexer
+
+Monólito modular em workspaces pnpm + Turborepo. `packages/core` é o kernel
+(domínio puro e persistência), `packages/contracts` os schemas Zod compartilhados
+com a interface, `apps/api` o NestJS, `apps/web` o Next.js, `modules/` os módulos
+de negócio (vazio até a Fase 5), `database/migrations` as migrations do kernel.
+
+### Isolamento multiempresa: duas barreiras, e as duas importam
+
+1. **`ScopedDb`** (`packages/core/src/persistence/scope.ts`) — o escopo faz parte
+   do tipo; consulta sem escopo não compila.
+2. **Row Level Security** — as policies leem `app.company_id`, publicado por
+   `withTenantTransaction` com `SET LOCAL`.
+
+As duas existem porque falham de formas diferentes: o `ScopedDb` protege o código
+que passa por ele, a RLS protege também SQL cru, migration distraída e módulo de
+terceiro.
+
+**A armadilha mais frequente deste repositório:** ler uma tabela protegida **fora**
+de uma transação com escopo devolve **zero linhas em produção** e funciona
+perfeitamente em teste com superusuário. Silencioso dos dois lados. Já aconteceu
+com as concessões de permissão, com a lista de filiais e com a leitura de módulos
+ativos. Se um repositório precisa de uma tabela com `company_id`, ele lê dentro de
+`withTenantTransaction`. O caso derivado do catálogo do banco em
+`packages/core/src/__tests__/rls-coverage.test.ts` existe para que a próxima
+ocorrência seja encontrada por máquina, e não em produção.
+
+### Autorização é lida do banco a cada requisição
+
+O token de acesso é afirmação de **identidade**. O que aquela identidade pode
+fazer — vínculo com a empresa, papel, empresa ativa — vem do banco, na mesma
+consulta que confere o nonce de sessão (`apps/api/src/auth/auth.guard.ts`). Nunca
+tire papel nem permissão do token: um usuário rebaixado operaria como admin até
+o token expirar, e um usuário removido da empresa continuaria dentro dela.
+
+O nonce de sessão é o que faz logout, troca de senha e desativação valerem na
+hora, sem lista negra. Girar o nonce derruba todo token já emitido.
+
+Ordem dos gates (`ARCHITECTURE.md` §6.3): autenticado → módulo ativo → permissão.
+Módulo antes de permissão porque negar por módulo não contratado é conversa
+comercial, e negar por permissão é configuração interna do cliente — respostas
+diferentes.
+
+### Permissões
+
+Catálogo **fechado** (`packages/core/src/authorization/permissions.ts`): chave
+fora dele não existe e falha fechada. Papéis são **independentes** — `admin` não
+herda de `manager`. Cada permissão tem **piso**, aplicado na leitura, então
+concessão antiga ou gravada à mão nunca desce abaixo dele. Permissão `grantable:
+false` **jamais** consulta concessões.
+
+A matriz por empresa vive em `settings` sob a chave `core.role_grants`, e
+`settings` é única por (chave, empresa, filial, usuário) — leitura da matriz fixa
+`branch_id IS NULL AND user_id IS NULL`, senão uma preferência pessoal passa a
+valer como matriz da empresa.
+
+O menu (`/modules/navigation`) usa **as mesmas** concessões que os guards. O menu
+não protege nada — cada rota tem o próprio guard — mas não pode discordar do
+backend.
+
+### Migrations
+
+Runner próprio (`packages/core/src/persistence/migrate.ts`), não o do drizzle-kit,
+por duas exigências:
+
+- **Checksum por arquivo.** Migration aplicada é fato histórico daquela
+  instalação. **Nunca edite uma migration já aplicada** — nem para acrescentar um
+  comentário; o guard derruba a partida. Crie outra.
+- **Advisory lock numa conexão reservada.** Advisory lock é de sessão, e sessão é
+  conexão: pedi-lo "pelo pool" faz o destravamento cair numa sessão que não segura
+  a trava, o que devolve `false` com WARNING em vez de erro, e a trava fica
+  pendurada até aquela conexão morrer.
+
+A API **recusa a partida** contra banco desatualizado, e recusa em produção se o
+papel do banco não estiver sujeito a RLS. As duas verificações estão em
+`apps/api/src/main.ts`.
+
+### Sistema de módulos
+
+Manifesto declarativo validado por Zod (`defineModule`), resolvido em ordem
+topológica na partida — conjunto incoerente derruba o processo em vez de falhar na
+primeira requisição que tocar o módulo com problema. Ativação é **por empresa**,
+uma linha em `company_modules`, e vale na requisição seguinte sem restart: as
+rotas são registradas uma vez e o gate decide por empresa.
+
+Regras verificadas por teste de arquitetura (`MODULE_SYSTEM.md` §6):
+
+- Módulo **nunca** importa outro módulo. Use evento de domínio ou porta declarada
+  por quem consome.
+- `src/domain/` é regra de negócio pura: sem NestJS, sem ORM, sem HTTP.
+- Toda tabela de módulo nasce com `company_id`, RLS habilitada **e forçada**, e o
+  gatilho `nexora_touch_updated`.
+- O kernel não sabe nada de módulo de negócio.
+
+`pnpm nexora:module:new <id> [--name "Nome"]` gera a estrutura certa.
+
+### Dinheiro e numeração
+
+Valor monetário em `decimal.js`, persistido como string em `NUMERIC` —
+`money()` é `NUMERIC(18,6)`, `rate()` é `NUMERIC(18,10)`, e a distinção é
+proposital: valor respeita a escala da moeda (ISO 4217), taxa não. Nunca `float`,
+nunca `number` para dinheiro.
+
+Numeração de documento é **sem lacuna**, por `SELECT ... FOR UPDATE` em
+`document_sequences` — não por `SEQUENCE`, que não volta atrás em rollback e
+deixaria buraco na numeração fiscal.
+
+### Erros e log
+
+`HttpExceptionFilter` monta o envelope com `code`, `message`, `details` e
+`traceId`. O `traceId` nasce no `RequestLoggerMiddleware`, chega ao cliente no
+cabeçalho e no corpo do erro, e o que vem do cliente em `x-trace-id` é **entrada
+validada**. Log técnico é JSON, uma linha por requisição, e nunca registra corpo,
+`Authorization` nem query string.
+
+---
+
+## Regras que não se negociam
+
+Vêm do briefing do produto e de `SECURITY.md`. Uma mudança que as contrarie está
+errada mesmo que os testes passem.
+
+1. **Os dados são do cliente.** Nenhum mecanismo pode impedi-lo de ler, exportar
+   ou migrar os próprios dados — em nenhuma circunstância, licença vencida
+   inclusive. Nada de backdoor, apagamento remoto, corrupção deliberada ou
+   bloqueio de dados. Desativar módulo esconde funcionalidade e **preserva
+   dados**; remoção é ação separada, explícita e confirmada.
+2. **A chave privada de licenciamento nunca entra no repositório, no artefato nem
+   no CI.** Só a pública é embutida. Nada de credencial, token, `.env` real,
+   certificado privado ou dado de cliente versionado.
+3. **A regra comercial vive no backend.** Esconder no frontend não é proteção:
+   código de navegador é inspecionável. Módulo não contratado responde 403.
+4. **Feature sem teste não está pronta.** E teste que passa com superusuário não
+   testou RLS.
+5. **Schema só muda por migration.** Nunca `ALTER TABLE` à mão em cliente.
+
+---
+
+## Ao trabalhar aqui
+
+- **Analise antes de mudar.** Não reescreva partes grandes sem necessidade, não
+  remova funcionalidade sem autorização, não adicione dependência sem
+  justificativa (e ela passa por `scripts/check-licenses.mjs`), não faça refatoração
+  estética ampla.
+- **Discorde quando for o caso.** Se uma ideia for ruim, diga que é ruim e por
+  quê, com a alternativa. Concordar automaticamente aqui custa caro depois.
+- **Corrija a função, não o teste.** Quando um teste falha, a hipótese padrão é
+  que o código está errado.
+- **Comentário explica _por quê_.** O código já diz o _o quê_. Os comentários
+  deste repositório registram a decisão e o defeito que a motivou — mantenha esse
+  padrão, em português, sem acento nos comentários de código.
+- **Atualize o documento junto com o código.** `ARCHITECTURE.md`,
+  `MODULE_SYSTEM.md`, `SECURITY.md` e `LICENSING.md` são parte do produto; uma
+  decisão nova que não aparece neles vira folclore.
+- **Antes de abrir PR:** `pnpm format:check && pnpm lint && pnpm typecheck &&
+pnpm test:coverage && pnpm build` e `node scripts/check-licenses.mjs`. É o que o
+  CI exige.
