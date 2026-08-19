@@ -6,6 +6,7 @@ import { ModulesModule } from "./modules/modules.module";
 import { DatabaseModule } from "./persistence/database.module";
 import { HealthModule } from "./health/health.module";
 import { LicensingModule } from "./licensing/licensing.module";
+import { UsersModule } from "./users/users.module";
 
 /**
  * Composicao da aplicacao.
@@ -21,6 +22,7 @@ import { LicensingModule } from "./licensing/licensing.module";
     ModulesModule,
     AuthModule,
     BootstrapModule,
+    UsersModule,
     HealthModule,
   ],
 })

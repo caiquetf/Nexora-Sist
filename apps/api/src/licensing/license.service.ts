@@ -253,6 +253,7 @@ export class LicenseService {
       advancedReports: true,
       canUpdate: true,
       licensedModules: new Set(this.installed.map((m) => m.id)),
+      limits: { users: null, companies: null, branches: null },
       warning: {
         kind: "no_license",
         daysRemaining: null,

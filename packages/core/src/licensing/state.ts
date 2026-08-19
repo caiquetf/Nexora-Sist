@@ -54,6 +54,19 @@ export interface LicenseCapabilities {
   readonly canUpdate: boolean;
   /** Modulos contratados. Vazio sem licenca valida. */
   readonly licensedModules: ReadonlySet<string>;
+  /**
+   * Tetos contratados. `null` num campo significa ILIMITADO (Enterprise).
+   *
+   * Expostos aqui, e nao lidos da licenca por quem precisa deles, porque quem
+   * decide "cabe mais um usuario?" nao deveria precisar saber se ha licenca, se
+   * ela e perpetua ou se o ambiente e de desenvolvimento - as tres coisas mudam
+   * a resposta, e nenhuma delas e assunto de um cadastro de usuario.
+   */
+  readonly limits: {
+    readonly users: number | null;
+    readonly companies: number | null;
+    readonly branches: number | null;
+  };
   /** Quando ha algo a dizer ao administrador. `null` quando nao ha. */
   readonly warning: LicenseWarning | null;
 }
@@ -93,6 +106,10 @@ const SEM_LICENCA: Omit<LicenseCapabilities, "state" | "warning"> = {
   advancedReports: false,
   canUpdate: false,
   licensedModules: new Set<string>(),
+  // Zero, e nao `null`: sem licenca nao ha teto CONTRATADO, e `null` aqui
+  // significaria ilimitado - o oposto do que a ausencia de contrato quer dizer.
+  // Nada e desativado por isso; o que nao acontece e criar mais.
+  limits: { users: 0, companies: 0, branches: 0 },
 };
 
 /**
@@ -213,6 +230,7 @@ function perpetualCapabilities(license: PerpetualLicense, agora: Date): LicenseC
     advancedReports: true,
     canUpdate: comManutencao,
     licensedModules: new Set(license.modules),
+    limits: license.limits,
     warning,
   };
 }
@@ -232,6 +250,7 @@ function subscriptionCapabilities(license: SubscriptionLicense, agora: Date): Li
       advancedReports: true,
       canUpdate: true,
       licensedModules,
+      limits: license.limits,
       warning: WARNING_THRESHOLDS.some((t) => dias <= t)
         ? {
             kind: "expiring",
@@ -255,6 +274,7 @@ function subscriptionCapabilities(license: SubscriptionLicense, agora: Date): Li
       advancedReports: true,
       canUpdate: true,
       licensedModules,
+      limits: license.limits,
       warning: {
         kind: "grace",
         daysRemaining: diasAte(fimCarencia, agora),
@@ -276,6 +296,7 @@ function subscriptionCapabilities(license: SubscriptionLicense, agora: Date): Li
       advancedReports: false,
       canUpdate: false,
       licensedModules,
+      limits: license.limits,
       warning: {
         kind: "restricted",
         daysRemaining: diasAte(inicioLeitura, agora),
@@ -296,6 +317,9 @@ function subscriptionCapabilities(license: SubscriptionLicense, agora: Date): Li
     advancedReports: false,
     canUpdate: false,
     licensedModules,
+    // Os tetos continuam conhecidos: reativar a licenca restaura tudo, e ate la
+    // a tela ainda mostra o que foi contratado.
+    limits: license.limits,
     warning: {
       kind: "read_only",
       daysRemaining: null,
