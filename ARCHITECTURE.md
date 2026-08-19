@@ -412,6 +412,21 @@ Dois modos, mesma autorização:
 Assinatura assimétrica (EdDSA/RS256): permite que um serviço futuro valide token
 sem compartilhar segredo.
 
+**Sessão de navegador passa pelo Next, não pela API diretamente** (implementado
+na Fase 4). O cookie `httpOnly` acima só existe se quem o grava for um servidor
+com que o navegador fale — e nenhum JavaScript pode criá-lo. Então:
+
+```
+ navegador ──► Nginx ──► Next (guarda o token em cookie httpOnly) ──► API
+ integrador ─► Nginx ──────────────────────────────────────────────► API
+```
+
+As duas portas atendem públicos diferentes e ambas continuam existindo. O
+integrador de PDV, e-commerce ou marketplace segue falando com a API por Bearer
+pelo caminho `/api/` (§17 do briefing — a API é produto). O navegador nunca
+recebe token: um XSS na interface não encontra credencial para roubar, porque não
+há nenhuma no JavaScript.
+
 **A licença nunca é embutida no token.** O Celerp coloca os módulos habilitados
 como claim no JWT, o que cria cache de autorização com TTL de até 24 horas.
 No Nexora, licença é resolvida no servidor a cada requisição, com cache
