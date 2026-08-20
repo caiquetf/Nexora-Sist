@@ -12,18 +12,41 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/api/package.json      apps/api/
 COPY packages/core/package.json packages/core/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/api-kit/package.json packages/api-kit/
+# Um modulo de negocio e dependencia da API como qualquer outro pacote.
+#
+# MODULO NOVO ACRESCENTA UMA LINHA AQUI. O modo de falha de esquecer e ruim: o
+# `pnpm install` NAO reclama do projeto ausente - ele deixa um link simbolico
+# quebrado -, e o erro so aparece la na frente, na compilacao, como "cannot
+# find module".
+COPY modules/registry/package.json modules/registry/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
 FROM deps AS build
 COPY tsconfig.base.json ./
 COPY packages/ packages/
+COPY modules/ modules/
 COPY apps/api/ apps/api/
-RUN pnpm --filter @nexora/contracts --filter @nexora/core --filter @nexora/api build
+# `@nexora/api...` e a API MAIS tudo de que ela depende, em ordem topologica.
+# A lista explicita que estava aqui esquecia o pacote novo a cada modulo.
+RUN pnpm --filter "@nexora/api..." build
 RUN pnpm --filter @nexora/api --prod deploy --legacy /out
 # As migrations viajam com a imagem: sem elas o servico `migrate` nao tem o que
 # aplicar, e uma instalacao nova subiria com o banco vazio.
 COPY database/migrations /out/database/migrations
+# As de MODULO viajam no layout que `apps/api/src/config/paths.ts` procura em
+# producao - `<bundle>/../../modules/<id>/migrations`. Sem elas o modulo sobe
+# sem as proprias tabelas, e o erro aparece na primeira consulta como "relation
+# does not exist" - nao no boot, porque a mesma resolucao que nao acha a pasta
+# tambem nao acusa migration pendente.
+RUN mkdir -p /out/modules && for modulo in modules/*/; do \
+      id=$(basename "$modulo"); \
+      if [ -d "$modulo/src/migrations" ]; then \
+        mkdir -p "/out/modules/$id"; \
+        cp -R "$modulo/src/migrations" "/out/modules/$id/migrations"; \
+      fi; \
+    done
 
 FROM base AS runtime
 ENV NODE_ENV=production
@@ -57,5 +80,6 @@ WORKDIR /app
 COPY --from=build --chown=node:node /out/node_modules ./node_modules
 COPY --from=build --chown=node:node /out/dist         ./dist
 COPY --from=build --chown=node:node /out/database     ./database
+COPY --from=build --chown=node:node /out/modules      ./modules
 EXPOSE 3001
 CMD ["node", "dist/main.js"]

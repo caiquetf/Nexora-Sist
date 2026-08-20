@@ -13,14 +13,23 @@ FROM base AS deps
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/web/package.json apps/web/
 COPY packages/contracts/package.json packages/contracts/
+# A tela de um modulo importa os SCHEMAS dele - `@nexora/module-registry/
+# contracts` -, para que tela e API nao discordem sobre o que e valido. Entao o
+# modulo, e o que ele depende, entram tambem. MODULO NOVO ACRESCENTA UMA LINHA.
+COPY packages/core/package.json packages/core/
+COPY packages/api-kit/package.json packages/api-kit/
+COPY modules/registry/package.json modules/registry/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
 FROM deps AS build
 COPY tsconfig.base.json ./
-COPY packages/contracts/ packages/contracts/
+COPY packages/ packages/
+COPY modules/ modules/
 COPY apps/web/ apps/web/
-RUN pnpm --filter @nexora/contracts build && pnpm --filter @nexora/web build
+# `@nexora/web...` e a interface MAIS tudo de que ela depende, em ordem
+# topologica - inclusive os modulos cujos contratos ela importa.
+RUN pnpm --filter "@nexora/web..." build
 
 FROM base AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
