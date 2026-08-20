@@ -72,10 +72,10 @@ intervalo de prefixo sobre a tabela de termos. Mesmos 200 mil produtos:
 
 | Consulta                          | p95 medido |
 | --------------------------------- | ---------- |
-| Busca por texto                   | < 3 ms     |
-| Filtro por subárvore de categoria | < 3 ms     |
-| Código de barras (o balcão)       | < 3 ms     |
-| Contagem para a paginação         | < 90 ms    |
+| Busca por texto                   | < 5 ms     |
+| Filtro por subárvore de categoria | < 5 ms     |
+| Código de barras (o balcão)       | < 5 ms     |
+| Contagem para a paginação         | < 100 ms   |
 
 Os valores oscilam entre execuções — a tabela é ordem de grandeza, não promessa
 de número. Quem cobra o limite é o teste.
@@ -98,6 +98,16 @@ onde se costuma consultar como dono do banco e sem escopo publicado.
   duas separadamente, e lê a lista de tabelas do **catálogo do banco**, para que
   a tabela que um caso futuro acrescentar entre sozinha na verificação.
 - Dinheiro em `NUMERIC`, nunca `float`. Use os helpers de `@nexora/core`.
+- **PATCH: ausente é "não mexa", vazio é "apague".** Schema de atualização vem
+  de `parcialParaPatch` (`@nexora/contracts`), nunca de `.partial()` — o
+  `.partial()` do Zod mantém os `.default()`, e um PATCH só com o nome chegava
+  ao serviço com `addresses: []`, apagando os endereços do parceiro. E texto
+  vazio vira `null`, e não `undefined`: sem isso não há como corrigir um código
+  de barras errado. Ver `ARCHITECTURE.md` §6.1.
+- **Importação nunca falha inteira por causa de uma linha.** Linha ruim vira
+  erro no relatório, com número da linha e coluna. Isso inclui o código
+  repetido dentro do próprio arquivo: um `INSERT` recusado pelo índice único
+  aborta a transação e leva o lote junto.
 
 ## Testes
 

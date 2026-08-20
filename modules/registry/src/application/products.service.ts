@@ -371,7 +371,7 @@ export class ProductsService {
   private async exigirReferencias(
     escopo: ScopedDb,
     unitId: string | undefined,
-    categoryId: string | undefined,
+    categoryId: string | null | undefined,
     alternativas: readonly { unitId: string }[] | undefined,
   ): Promise<void> {
     const unidades = new Set<string>();
@@ -391,7 +391,8 @@ export class ProductsService {
   private async gravarUnidades(
     escopo: ScopedDb,
     productId: string,
-    alternativas: readonly { unitId: string; factor: string; barcode?: string }[] | undefined,
+    alternativas:
+      readonly { unitId: string; factor: string; barcode?: string | null }[] | undefined,
     ator: Ator,
   ): Promise<void> {
     for (const u of alternativas ?? []) {

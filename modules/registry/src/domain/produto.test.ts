@@ -130,6 +130,20 @@ describe("unidade e conversao", () => {
     expect(daUnidadeBase("1", "3", 6)).toBe("0.333333");
   });
 
+  it("nao erra por um fator de dez quando a quantidade tem mais casas que o resultado", () => {
+    // 0.12345678 dividido por 2 e 0.06172839. Com seis casas: 0.061728.
+    // O calculo escalava o numerador e descartava o expoente NEGATIVO - o que
+    // acontece justamente quando a quantidade tem mais casas do que o resultado
+    // pede -, e devolvia dez vezes o valor. Uma quantidade dez vezes maior no
+    // estoque nao e um arredondamento: e uma contagem que ninguem consegue
+    // explicar.
+    expect(daUnidadeBase("0.12345678", "2", 6)).toBe("0.061728");
+    expect(daUnidadeBase("0.123456789", "3", 2)).toBe("0.04");
+    expect(daUnidadeBase("1.5", "3", 1)).toBe("0.5");
+    // E o caminho de ida e volta continua fechando.
+    expect(daUnidadeBase(paraUnidadeBase("2.5", "12"), "12", 3)).toBe("2.5");
+  });
+
   it("recusa fator zero em vez de dividir por zero", () => {
     expect(() => daUnidadeBase("10", "0")).toThrow(/zero/);
   });

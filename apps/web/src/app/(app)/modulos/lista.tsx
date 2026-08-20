@@ -1,7 +1,15 @@
 "use client";
 
 import { useActionState } from "react";
-import { Aviso, Badge, Button, Tabela, type BadgeTone, type Coluna } from "../../../ui";
+import {
+  Aviso,
+  Badge,
+  Button,
+  Tabela,
+  useUltimaResposta,
+  type BadgeTone,
+  type Coluna,
+} from "../../../ui";
 import { ESTADO_INICIAL, type EstadoDeFormulario } from "../../../lib/formulario";
 
 export interface EstadoDeModulo {
@@ -58,7 +66,10 @@ export function ListaDeModulos({
 }) {
   const [estadoAtivar, acaoAtivar, ativando] = useActionState(ativar, ESTADO_INICIAL);
   const [estadoDesativar, acaoDesativar, desativando] = useActionState(desativar, ESTADO_INICIAL);
-  const ultimo = estadoDesativar.mensagem ? estadoDesativar : estadoAtivar;
+  // Pela ordem em que ACONTECERAM: com a preferencia fixa pela desativacao,
+  // ativar um modulo depois de ter desativado outro continuava mostrando
+  // "Módulo desativado." - a tela dizia o contrario do que a pessoa fez.
+  const ultimo = useUltimaResposta(estadoAtivar, estadoDesativar);
 
   const colunas: readonly Coluna<EstadoDeModulo>[] = [
     {

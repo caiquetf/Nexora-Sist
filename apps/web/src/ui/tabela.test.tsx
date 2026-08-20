@@ -166,16 +166,24 @@ describe("estados", () => {
 
   it("leva o rotulo de cada coluna para dentro da celula, para o celular", () => {
     // Em 360px nao ha cabecalho de coluna para explicar o numero solto, entao o
-    // rotulo viaja ao lado do valor. `aria-hidden`: quem usa leitor de tela ja
-    // recebe o cabecalho pela semantica da tabela, e ouvir "Saldo Saldo 1200,50"
-    // seria pior do que nao ter rotulo.
+    // rotulo viaja ao lado do valor.
     render(<Tabela titulo="Usuários" colunas={colunas} linhas={linhas} chave={(l) => l.id} />);
     const celula = screen.getByText("1200.50").closest("td");
     expect(celula).not.toBeNull();
-    expect(within(celula!).getByText("Saldo", { ignore: false })).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
+    expect(within(celula!).getByText("Saldo", { ignore: false })).toBeInTheDocument();
+  });
+
+  it("e esse rotulo NAO fica escondido do leitor de tela", () => {
+    // No celular o `thead` esta com `display:none`, e `display:none` tira o
+    // elemento da arvore de acessibilidade: nao sobra cabecalho de coluna
+    // nenhum. Com o rotulo do cartao tambem escondido - era `aria-hidden` -,
+    // quem usa leitor de tela ouvia "1200,50" sem saber de que campo. Quem
+    // esconde o rotulo no computador e o `md:hidden`, que e CSS e nao ARIA.
+    render(<Tabela titulo="Usuários" colunas={colunas} linhas={linhas} chave={(l) => l.id} />);
+    const celula = screen.getByText("1200.50").closest("td")!;
+    const rotulo = within(celula).getByText("Saldo", { ignore: false });
+    expect(rotulo).not.toHaveAttribute("aria-hidden");
+    expect(rotulo.closest("[aria-hidden='true']")).toBeNull();
   });
 
   it("desenha UMA arvore: cada linha aparece uma vez so", () => {

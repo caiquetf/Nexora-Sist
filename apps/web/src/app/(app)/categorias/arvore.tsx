@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Aviso, Badge, Button, Field } from "../../../ui";
+import { Aviso, Badge, Button, Field, useUltimaResposta } from "../../../ui";
 import { ESTADO_INICIAL, type EstadoDeFormulario } from "../../../lib/formulario";
 import { caminhoDaCategoria, type CategoriaNaArvore, type UnidadeResumo } from "../produtos/tipos";
 
@@ -41,11 +41,15 @@ export function ArvoreDeCategorias({
   const [estadoRemover, acaoRemover, removendo] = useActionState(remover, ESTADO_INICIAL);
   const [estadoUnidade, acaoUnidade, criandoUnidade] = useActionState(criarUnidade, ESTADO_INICIAL);
 
-  const ultimo = [estadoRemover, estadoMover, estadoCriar, estadoUnidade].find((e) => e.mensagem);
+  // Pela ordem em que ACONTECERAM, e nao por uma ordem fixa entre as acoes:
+  // com a ordem fixa, criar uma categoria depois de remover outra deixava na
+  // tela a mensagem da remocao - a tela contava um fato antigo como se fosse a
+  // resposta do que a pessoa acabara de fazer.
+  const ultimo = useUltimaResposta(estadoCriar, estadoMover, estadoRemover, estadoUnidade);
 
   return (
     <div className="flex flex-col gap-6">
-      <Aviso estado={ultimo ?? ESTADO_INICIAL} />
+      <Aviso estado={ultimo} />
 
       <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
         <h2 className="text-lg">Categorias</h2>

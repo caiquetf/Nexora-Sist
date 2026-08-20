@@ -198,6 +198,40 @@ describe("importacao de produtos", () => {
       expect(res.body.erros[0].mensagem).toMatch(/unidade "CX" não existe/);
     });
 
+    it("codigo repetido no arquivo nao derruba a importacao inteira", async () => {
+      // O caso que respondia 500 e parava no meio: a segunda linha com o mesmo
+      // codigo tentava um INSERT que o indice unico recusa, e o erro do banco
+      // aborta a TRANSACAO - levando junto o lote inteiro e todos os lotes
+      // seguintes. Arquivo de ERP legado repete codigo com frequencia.
+      const arquivo = [
+        "codigo;descricao;preco",
+        "P1;Arroz;10.50",
+        "P2;Feijao;8.90",
+        "P1;Arroz de novo;11.00",
+        "P3;Macarrao;5.00",
+      ].join("\n");
+
+      const res = await importar(arquivo, MAPA).expect(200);
+
+      expect(res.body.criados).toBe(3);
+      expect(res.body.recusados).toBe(1);
+      expect(res.body.erros[0]).toMatchObject({ linha: 4, coluna: "sku" });
+      expect(res.body.erros[0].mensagem).toMatch(/repetido.*linha 2/);
+      // E o mais importante: as linhas DEPOIS da repetida entraram.
+      const lista = await request(h.app.getHttpServer())
+        .get(`${api}/registry/products?q=macarrao`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(lista.body.items).toHaveLength(1);
+    });
+
+    it("o ensaio ve a repeticao antes de gravar qualquer coisa", async () => {
+      const arquivo = "codigo;descricao\nP1;Arroz\nP1;Arroz de novo\n";
+      const res = await importar(arquivo, MAPA, true).expect(200);
+      expect(res.body.recusados).toBe(1);
+      expect(res.body.criados).toBe(1);
+    });
+
     it("para na hora quando a coluna de codigo nao existe", async () => {
       // Percorrer 200 mil linhas para dizer isso no fim seria cruel.
       const res = await importar(ARQUIVO, { sku: "inexistente", name: "descricao" }).expect(200);

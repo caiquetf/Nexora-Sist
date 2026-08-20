@@ -175,7 +175,7 @@ export function Tabela<T>({
         <caption className="sr-only">{titulo}</caption>
         {/* No celular o cabecalho some: o rotulo passa a viajar dentro de cada
             celula, ao lado do valor. */}
-        <thead className="max-md:hidden">
+        <thead role="rowgroup" className="max-md:hidden">
           <tr role="row" className="border-b border-border text-left">
             {selecionavel ? (
               <th scope="col" role="columnheader" className="w-10 px-3 py-2">
@@ -276,11 +276,20 @@ export function Tabela<T>({
                       "max-md:px-0 max-md:py-1 max-md:text-left",
                     )}
                   >
+                    {/* Sem `aria-hidden`, e de proposito.
+                        No celular o `thead` inteiro esta com `display:none`, e
+                        `display:none` tira o elemento da arvore de
+                        acessibilidade: nao ha cabecalho de coluna nenhum para o
+                        leitor de tela associar a celula. Escondendo TAMBEM este
+                        rotulo, quem usa leitor de tela no celular ouvia
+                        "1200,50" sem saber de que campo - o pior dos dois
+                        mundos, e justamente na tela onde o valor esta mais
+                        solto. No computador o proprio `md:hidden` retira este
+                        rotulo da arvore, entao nao ha repeticao. */}
                     <span
-                      aria-hidden="true"
                       className={cn(
                         // Visivel so no cartao: no desktop quem nomeia a coluna
-                        // e o cabecalho, e repetir seria ruido.
+                        // e o cabecalho da tabela.
                         "text-xs text-text-muted md:hidden",
                         coluna.rotuloOculto && "hidden",
                       )}

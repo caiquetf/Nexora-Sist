@@ -15,6 +15,7 @@ import type {
 } from "../api/partners.dto.js";
 import { documentoParaGravar } from "../api/partners.dto.js";
 import { partnerAddresses, partnerContacts, partners } from "../schema/partners.js";
+import { violouUnicidade } from "./erros.js";
 
 /**
  * A linha de parceiro como o banco a devolve.
@@ -185,7 +186,7 @@ export class PartnersService {
         return criado!.id;
       },
       ator.userId,
-    );
+    ).catch(conflitoDeDocumento);
 
     return this.get(ator, id);
   }
@@ -209,9 +210,16 @@ export class PartnersService {
 
         // `updatedAt` e `updatedBy` sao do gatilho do banco (0005), e nao daqui:
         // a alternativa depende de lembrar em cada caso de uso, para sempre.
+        //
+        // `updatedBy` entra no SET mesmo assim, e por um motivo pratico: um
+        // PATCH que so troca a lista de enderecos nao tem NENHUM campo escalar,
+        // e um UPDATE sem SET e recusado pelo driver - a rota respondia 500. O
+        // defeito ficava escondido enquanto o schema injetava `isActive` em
+        // todo corpo; some junto com aquele. O gatilho carimba o mesmo valor.
         await escopo.update(
           partners,
           {
+            updatedBy: ator.userId,
             ...(entrada.roles !== undefined ? { roles: entrada.roles } : {}),
             ...(entrada.personType !== undefined ? { personType: entrada.personType } : {}),
             ...(entrada.legalName !== undefined ? { legalName: entrada.legalName } : {}),
@@ -272,7 +280,7 @@ export class PartnersService {
         });
       },
       ator.userId,
-    );
+    ).catch(conflitoDeDocumento);
 
     return this.get(ator, id);
   }
@@ -350,9 +358,11 @@ export class PartnersService {
    * O mesmo documento nao entra duas vezes NA MESMA empresa.
    *
    * O indice unico do banco tambem garante, e e ele que vale sob concorrencia.
-   * Esta conferencia existe para a MENSAGEM: uma violacao de indice chega como
-   * erro de driver, e o operador precisa saber que ja existe um cadastro com
-   * aquele CNPJ - de preferencia antes de digitar o resto da ficha.
+   * Esta conferencia existe para a MENSAGEM: ela sabe o NOME de quem ja tem
+   * aquele documento, e o indice nao. O caminho de corrida - duas pessoas
+   * cadastrando o mesmo fornecedor ao mesmo tempo - cai no indice e e traduzido
+   * por `conflitoDeDocumento`, no fim deste arquivo; sem essa traducao o
+   * duplicado chegava como 500.
    */
   private async exigirDocumentoLivre(
     escopo: ScopedDb,
@@ -422,6 +432,23 @@ export class PartnersService {
       isActive: linha.isActive,
     };
   }
+}
+
+/**
+ * A corrida que a consulta previa nao pega.
+ *
+ * `exigirDocumentoLivre` consulta antes de gravar, e entre a consulta e o
+ * `INSERT` cabe outra requisicao com o mesmo documento. Quem garante de verdade
+ * e o indice unico do banco - mas a violacao dele chega embrulhada pelo Drizzle
+ * e viraria 500, dizendo "erro interno" para o que e um cadastro duplicado.
+ * Duas pessoas cadastrando o mesmo fornecedor ao mesmo tempo e o cenario comum
+ * numa loja com duas pessoas no balcao.
+ */
+function conflitoDeDocumento(erro: unknown): never {
+  if (violouUnicidade(erro)) {
+    throw new ConflictException("Já existe um cadastro com este documento nesta empresa.");
+  }
+  throw erro;
 }
 
 export type { Executor };

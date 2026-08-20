@@ -23,8 +23,11 @@ async function criarUsuario(
   await page.getByLabel("E-mail").fill(dados.email);
   await page.getByLabel("Senha").fill(dados.senha);
   await page.getByLabel("Papel").selectOption(dados.papel);
-  await page.getByRole("button", { name: "Criar usuario" }).click();
-  await expect(page.getByRole("status")).toContainText("criado");
+  await page.getByRole("button", { name: "Criar usuário" }).click();
+  // Criar leva para a FICHA de quem foi criado, e nao deixa o formulario limpo
+  // com uma faixa verde em cima - que le como "nao salvou". Esperar a ficha e
+  // esperar a prova de que gravou.
+  await expect(page.getByRole("heading", { name: dados.nome, level: 1 })).toBeVisible();
 }
 
 test("quem e criado na tela consegue entrar", async ({ page }) => {
@@ -56,11 +59,11 @@ test("o papel decide o que a pessoa enxerga", async ({ page }) => {
   await entrar(page, { email, password: senha });
 
   // O menu vem do backend, das MESMAS concessoes que os guards usam.
-  await expect(page.getByRole("link", { name: "Usuarios" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Usuários" })).toHaveCount(0);
 
   // E o menu nao e a protecao: a rota nega por conta propria.
   await page.goto("/usuarios");
-  await expect(page.getByText(/nao tem permissao/i)).toBeVisible();
+  await expect(page.getByText(/não tem permissão/i)).toBeVisible();
 });
 
 test("a matriz de permissoes muda o menu de quem ja esta dentro", async ({ page, browser }) => {
@@ -80,7 +83,7 @@ test("a matriz de permissoes muda o menu de quem ja esta dentro", async ({ page,
   // O proprietario RESTRINGE a auditoria: tira do papel de gerencia.
   await page.goto("/permissoes");
   const linha = page.getByRole("row").filter({ hasText: "core.audit.view" });
-  await linha.getByRole("checkbox", { name: /^Gerencia/ }).uncheck();
+  await linha.getByRole("checkbox", { name: /^Gerência/ }).uncheck();
   await page.getByRole("button", { name: "Salvar matriz" }).click();
   await expect(page.getByRole("status")).toContainText("Matriz salva");
 
@@ -91,7 +94,7 @@ test("a matriz de permissoes muda o menu de quem ja esta dentro", async ({ page,
   await expect(doGerente.getByRole("link", { name: "Auditoria" })).toHaveCount(0);
   // E o menu nao e a protecao: a rota nega por conta propria.
   await doGerente.goto("/auditoria");
-  await expect(doGerente.getByText(/nao tem permissao/i)).toBeVisible();
+  await expect(doGerente.getByText(/não tem permissão/i)).toBeVisible();
 
   // Devolve o padrao: os testes compartilham uma instalacao, e deixar a matriz
   // alterada faria o proximo caso investigar um cenario que ninguem montou.
@@ -99,7 +102,7 @@ test("a matriz de permissoes muda o menu de quem ja esta dentro", async ({ page,
   await page
     .getByRole("row")
     .filter({ hasText: "core.audit.view" })
-    .getByRole("checkbox", { name: /^Gerencia/ })
+    .getByRole("checkbox", { name: /^Gerência/ })
     .check();
   await page.getByRole("button", { name: "Salvar matriz" }).click();
   await expect(page.getByRole("status")).toContainText("Matriz salva");

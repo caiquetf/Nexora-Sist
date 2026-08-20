@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 /**
  * Telas de produto e categoria.
@@ -31,7 +31,7 @@ vi.mock("next/navigation", () => ({
 const { ListaDeProdutos } = await import("./lista");
 const { FormularioDeProduto } = await import("./formulario");
 const { ArvoreDeCategorias } = await import("../categorias/arvore");
-const { criarProduto, criarCategoria, moverCategoria } = await import("./acoes");
+const { criarProduto, atualizarProduto, criarCategoria, moverCategoria } = await import("./acoes");
 import { caminhoDaCategoria } from "./tipos";
 import type { CategoriaNaArvore, ProdutoResumo, UnidadeResumo } from "./tipos";
 
@@ -161,6 +161,36 @@ describe("o formulário de produto", () => {
     expect(screen.getByLabelText(/Origem/)).toBeInTheDocument();
   });
 
+  it("remover a unidade do meio remove AQUELA, e não desloca o fator digitado", async () => {
+    // Mesmo defeito dos endereços do parceiro, com consequência pior: o fator
+    // é o que converte caixa em unidade. Deslocar um fator troca a conversão de
+    // duas unidades ao mesmo tempo, e o estoque passa a baixar quantidade
+    // errada sem nada na tela indicar por quê.
+    render(
+      <FormularioDeProduto
+        produto={comUnidades([
+          { unitId: "u-un", factor: "6", barcode: null },
+          { unitId: "u-kg", factor: "12", barcode: null },
+          { unitId: "u-un", factor: "24", barcode: null },
+        ])}
+        categorias={[]}
+        unidades={UNIDADES}
+        acao={async () => ({ ok: true })}
+      />,
+    );
+
+    const fatores = () => screen.getAllByLabelText(/Fator/) as HTMLInputElement[];
+    await act(async () => {
+      fireEvent.change(fatores()[1]!, { target: { value: "18" } });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: /Remover/ })[1]!);
+    });
+
+    expect(fatores().map((i) => i.value)).toEqual(["6", "24"]);
+  });
+
   it("começa sem unidade alternativa, e diz isso", () => {
     render(
       <FormularioDeProduto categorias={[]} unidades={UNIDADES} acao={async () => ({ ok: true })} />,
@@ -194,6 +224,30 @@ describe("as ações de produto", () => {
 
     expect(chamarApi).not.toHaveBeenCalled();
     expect(estado.campos?.salePrice).toMatch(/ponto/);
+  });
+
+  it("apagar o código de barras na tela MANDA apagar, e não some do corpo", async () => {
+    // O campo esvaziado virava `undefined`, a chave sumia do JSON e a API lia
+    // "não mexa": a tela dizia "Produto atualizado." e o código errado
+    // continuava lá. Vazio precisa chegar como `null` - o "apague" do contrato.
+    chamarApi.mockResolvedValue({ ok: true, data: {} });
+    const dados = new FormData();
+    dados.set("productId", "01a02222-2222-7222-8222-222222222222");
+    dados.set("sku", "P1");
+    dados.set("name", "Produto");
+    dados.set("unitId", "01a01111-1111-7111-8111-111111111111");
+    dados.set("barcode", "");
+    dados.set("categoryId", "");
+
+    await atualizarProduto({ ok: true }, dados);
+
+    expect(chamarApi).toHaveBeenCalledWith(
+      expect.stringContaining("/registry/products/"),
+      expect.objectContaining({
+        method: "PATCH",
+        body: expect.objectContaining({ barcode: null, categoryId: null }),
+      }),
+    );
   });
 
   it("não envia a linha de unidade em branco que a tela oferece", async () => {
@@ -302,3 +356,24 @@ describe("as ações de categoria", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/produtos");
   });
 });
+
+/** Um produto so com o que este caso precisa: a lista de unidades. */
+function comUnidades(
+  unidades: readonly import("./tipos").UnidadeDoProduto[],
+): import("./tipos").ProdutoDetalhe {
+  return {
+    ...PRODUTO,
+    description: null,
+    unitId: "u-un",
+    costPrice: null,
+    netWeight: null,
+    grossWeight: null,
+    width: null,
+    height: null,
+    depthCm: null,
+    ncm: null,
+    cest: null,
+    taxOrigin: null,
+    units: unidades,
+  };
+}

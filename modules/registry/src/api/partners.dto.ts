@@ -1,4 +1,4 @@
-import { booleanoDeQueryCom } from "@nexora/contracts";
+import { booleanoDeQueryCom, parcialParaPatch } from "@nexora/contracts";
 import { z } from "zod";
 import { normalizarDocumento, validarDocumento } from "../domain/documento.js";
 
@@ -18,12 +18,31 @@ const uf = z
   .regex(/^[A-Z]{2}$/, "use a sigla de duas letras, como SP");
 
 const texto = (max: number) => z.string().trim().min(1).max(max);
+
+/**
+ * Texto opcional que pode ser LIMPO.
+ *
+ * Campo vazio vira `null`, e nao `undefined`. Num PATCH as duas coisas sao
+ * diferentes: `undefined` e "nao mexa", `null` e "apague". Enquanto vazio virava
+ * `undefined`, apagar um CPF gravado por engano era impossivel - a tela mandava
+ * o campo vazio, a API entendia "nao mexa" e respondia 200 sem ter mudado nada.
+ * O valor errado continuava la, e nada dizia isso a quem tentou.
+ */
 const opcional = (max: number) =>
   z
     .string()
     .trim()
     .max(max)
-    .transform((v) => (v.length === 0 ? undefined : v))
+    .transform((v) => (v.length === 0 ? null : v))
+    .nullable()
+    .optional();
+
+/** E-mail opcional. Vazio limpa, em vez de ser recusado como e-mail invalido. */
+const emailOpcional = () =>
+  z
+    .union([z.literal(""), z.email("e-mail inválido").max(320)])
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
     .optional();
 
 export const PERSON_TYPE = z.enum(["individual", "company", "foreign"]);
@@ -47,7 +66,7 @@ export type AddressInput = z.infer<typeof addressSchema>;
 export const contactSchema = z.object({
   name: texto(120),
   role: opcional(80),
-  email: z.email("e-mail inválido").max(320).optional(),
+  email: emailOpcional(),
   phone: opcional(32),
   notes: opcional(500),
 });
@@ -64,7 +83,7 @@ const base = z.object({
   stateRegistration: opcional(32),
   municipalRegistration: opcional(32),
   icmsTaxpayer: z.enum(["contributor", "exempt", "not_contributor"]).default("not_contributor"),
-  email: z.email("e-mail inválido").max(320).optional(),
+  email: emailOpcional(),
   phone: opcional(32),
   notes: opcional(2000),
   isActive: z.boolean().default(true),
@@ -83,7 +102,10 @@ const base = z.object({
  * inventar um numero falso para conseguir cadastrar, que e o que se ve em ERP
  * brasileiro e o que quebra na primeira exportacao.
  */
-function conferirDocumento(dados: { personType: string; document?: string }, ctx: z.RefinementCtx) {
+function conferirDocumento(
+  dados: { personType: string; document?: string | null },
+  ctx: z.RefinementCtx,
+) {
   if (dados.personType === "foreign") return;
   if (!dados.document) return;
   if (!validarDocumento(dados.personType as "individual" | "company", dados.document)) {
@@ -116,11 +138,13 @@ export const createPartnerSchema = base.superRefine((dados, ctx) => {
 });
 export type CreatePartnerInput = z.infer<typeof createPartnerSchema>;
 
-// `partial` sobre a base: PATCH manda so o que muda. As duas conferencias
-// continuam valendo quando os campos envolvidos vierem.
-export const updatePartnerSchema = base.partial().superRefine((dados, ctx) => {
+// PATCH manda so o que muda. `parcialParaPatch` e nao `base.partial()`: o
+// `partial` do Zod deixa os `.default()` de pe, e o corpo `{"legalName":"..."}`
+// chegava ao servico com `addresses: []` - apagando os enderecos de quem nunca
+// pediu isso. Ver packages/contracts/src/patch.ts.
+export const updatePartnerSchema = parcialParaPatch(base).superRefine((dados, ctx) => {
   if (dados.personType && dados.document !== undefined) {
-    conferirDocumento(dados as { personType: string; document?: string }, ctx);
+    conferirDocumento(dados as { personType: string; document?: string | null }, ctx);
   }
   conferirPadrao(dados, ctx);
 });
@@ -139,7 +163,7 @@ export const listPartnersSchema = z.object({
 export type ListPartnersQuery = z.infer<typeof listPartnersSchema>;
 
 /** Documento sempre guardado sem pontuacao: e o que faz o indice unico valer. */
-export function documentoParaGravar(valor: string | undefined): string | null {
+export function documentoParaGravar(valor: string | null | undefined): string | null {
   if (!valor) return null;
   const limpo = normalizarDocumento(valor);
   return limpo.length > 0 ? limpo : null;

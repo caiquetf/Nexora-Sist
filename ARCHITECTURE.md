@@ -395,6 +395,13 @@ arquitetura a impede.
   `message` legível ao usuário final; `code` estável para integradores.
 - Idempotência: header `Idempotency-Key` obrigatório em toda operação
   financeira ou de estoque.
+- **PATCH: campo ausente é "não mexa"; campo vazio é "apague".** As duas coisas
+  são diferentes e nenhuma pode ser confundida com a outra. Um schema de
+  atualização, portanto, **não pode ter valor padrão**: padrão em PATCH grava o
+  padrão de fábrica em cima do que o cliente tem, sem ninguém ter pedido.
+  `packages/contracts/src/patch.ts` (`parcialParaPatch`) é o que garante isso —
+  o `.partial()` do Zod **não** remove os `.default()`, e usá-lo direto já
+  apagou endereços e contatos de parceiro num PATCH que só mandava o nome.
 
 ### 6.2 Autenticação
 

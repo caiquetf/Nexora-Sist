@@ -67,7 +67,7 @@ test("a sessao sobrevive ao recarregar", async ({ page }) => {
   await entrar(page);
   await page.goto("/usuarios");
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Usuarios" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Usuários" })).toBeVisible();
 });
 
 test("a tela de instalacao nao existe mais depois de instalada", async ({ page }) => {

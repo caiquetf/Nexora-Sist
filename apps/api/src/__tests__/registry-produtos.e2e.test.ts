@@ -193,6 +193,96 @@ describe("catalogo de produtos", () => {
     });
   });
 
+  describe("PATCH parcial", () => {
+    it("corrigir o nome nao pode apagar as unidades alternativas", async () => {
+      // `baseProduto.partial()` do Zod nao remove os `.default()`: o corpo
+      // `{"name":"..."}` chegava ao servico com `units: []`, e o servico
+      // substitui a lista inteira - a caixa com 12 unidades sumia do cadastro
+      // sem ninguem ter pedido. A tela escondia o defeito porque o formulario
+      // reenvia tudo; quem integra pela API perdia a conversao.
+      const caixa = await request(h.app.getHttpServer())
+        .post(`${api}/registry/units`)
+        .set("Authorization", auth)
+        .send({ code: "cx", name: "Caixa", decimals: 0 })
+        .expect(201);
+
+      const criado = await criarProduto({
+        sku: "PAT-001",
+        name: "Nome Errado",
+        units: [{ unitId: caixa.body.id, factor: "12" }],
+      }).expect(201);
+
+      await request(h.app.getHttpServer())
+        .patch(`${api}/registry/products/${criado.body.id}`)
+        .set("Authorization", auth)
+        .send({ name: "Sabao em Po" })
+        .expect(200);
+
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/registry/products/${criado.body.id}`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(res.body.name).toBe("Sabao em Po");
+      expect(res.body.units).toHaveLength(1);
+      expect(res.body.units[0].factor).toMatch(/^12/);
+    });
+
+    it("campo vazio APAGA o valor, em vez de nao fazer nada", async () => {
+      // O outro lado do PATCH parcial: enquanto vazio virava `undefined`, a
+      // chave sumia do corpo e a API lia "nao mexa". Nao havia como corrigir um
+      // codigo de barras errado nem tirar o produto da categoria - a tela
+      // respondia "salvo" e o valor continuava la, o que so aparece no balcao
+      // quando o leitor bipa o codigo do produto errado.
+      const bebidas = await criarCategoria({ name: "Bebidas Vazias" }).expect(201);
+      const criado = await criarProduto({
+        sku: "LIM-001",
+        name: "Produto com engano",
+        barcode: "7891234567895",
+        categoryId: bebidas.body.id,
+      }).expect(201);
+
+      await request(h.app.getHttpServer())
+        .patch(`${api}/registry/products/${criado.body.id}`)
+        .set("Authorization", auth)
+        .send({ barcode: "", categoryId: "" })
+        .expect(200);
+
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/registry/products/${criado.body.id}`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(res.body.barcode).toBeNull();
+      expect(res.body.categoryId).toBeNull();
+      // E o que NAO foi mencionado continua de pe.
+      expect(res.body.name).toBe("Produto com engano");
+    });
+
+    it("renomear a unidade nao pode zerar as casas decimais dela", async () => {
+      // Mesma causa, consequencia pior: a unidade de peso volta para zero casas
+      // e toda quantidade fracionada passa a ser arredondada na entrada de
+      // estoque. Ninguem liga o arredondamento a um PATCH de nome.
+      const kg = await request(h.app.getHttpServer())
+        .post(`${api}/registry/units`)
+        .set("Authorization", auth)
+        .send({ code: "kg", name: "Quilo", decimals: 3 })
+        .expect(201);
+
+      await request(h.app.getHttpServer())
+        .patch(`${api}/registry/units/${kg.body.id}`)
+        .set("Authorization", auth)
+        .send({ name: "Quilograma" })
+        .expect(200);
+
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/registry/units`)
+        .set("Authorization", auth)
+        .expect(200);
+      const depois = res.body.find((u: { id: string }) => u.id === kg.body.id);
+      expect(depois.name).toBe("Quilograma");
+      expect(depois.decimals).toBe(3);
+    });
+  });
+
   describe("categoria", () => {
     it("filtra a SUBARVORE, e nao so a categoria exata", async () => {
       // Quem escolhe "Bebidas" quer o refrigerante que esta em

@@ -1,4 +1,4 @@
-import { booleanoDeQueryCom } from "@nexora/contracts";
+import { booleanoDeQueryCom, parcialParaPatch } from "@nexora/contracts";
 import { z } from "zod";
 import { normalizarGtin, validarGtin } from "../domain/gtin.js";
 
@@ -11,20 +11,43 @@ import { normalizarGtin, validarGtin } from "../domain/gtin.js";
  */
 
 const texto = (max: number) => z.string().trim().min(1).max(max);
+
+/**
+ * Texto opcional que pode ser LIMPO.
+ *
+ * Vazio vira `null`, e nao `undefined`: num PATCH, `undefined` e "nao mexa" e
+ * `null` e "apague". Enquanto os dois eram a mesma coisa, corrigir um codigo de
+ * barras errado apagando o campo nao fazia nada - a API respondia 200 e o
+ * codigo continuava la, o que so aparece no balcao.
+ */
 const opcional = (max: number) =>
   z
     .string()
     .trim()
     .max(max)
-    .transform((v) => (v.length === 0 ? undefined : v))
+    .transform((v) => (v.length === 0 ? null : v))
+    .nullable()
     .optional();
 
-/** Decimal como texto: aceita `1234.56`, recusa `1,56` e `1e3`. */
+/** Decimal como texto: aceita `1234.56`, recusa `1,56` e `1e3`. Vazio limpa. */
 const decimal = (rotulo: string) =>
   z
     .string()
     .trim()
-    .regex(/^\d+(\.\d{1,6})?$/, `${rotulo}: use ponto e no máximo 6 casas`)
+    .refine(
+      (v) => v.length === 0 || /^\d+(\.\d{1,6})?$/.test(v),
+      `${rotulo}: use ponto e no máximo 6 casas`,
+    )
+    .transform((v) => (v.length === 0 ? null : v))
+    .nullable()
+    .optional();
+
+/** Um id de categoria, ou vazio para TIRAR o produto da categoria. */
+const categoriaOpcional = () =>
+  z
+    .union([z.literal(""), z.uuid()])
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
     .optional();
 
 export const PRODUCT_KIND = z.enum(["product", "service"]);
@@ -35,7 +58,7 @@ const baseProduto = z.object({
   name: texto(200),
   description: opcional(4000),
   kind: PRODUCT_KIND.default("product"),
-  categoryId: z.uuid().optional(),
+  categoryId: categoriaOpcional(),
   unitId: z.uuid(),
 
   costPrice: decimal("preço de custo"),
@@ -54,20 +77,23 @@ const baseProduto = z.object({
     .trim()
     .transform((v) => v.replace(/[^0-9]/g, ""))
     .refine((v) => v.length === 0 || v.length === 8, "NCM tem 8 dígitos")
-    .transform((v) => (v.length === 0 ? undefined : v))
+    .transform((v) => (v.length === 0 ? null : v))
+    .nullable()
     .optional(),
   cest: z
     .string()
     .trim()
     .transform((v) => v.replace(/[^0-9]/g, ""))
     .refine((v) => v.length === 0 || v.length === 7, "CEST tem 7 dígitos")
-    .transform((v) => (v.length === 0 ? undefined : v))
+    .transform((v) => (v.length === 0 ? null : v))
+    .nullable()
     .optional(),
   taxOrigin: z
     .string()
     .trim()
     .regex(/^[0-8]?$/, "origem vai de 0 a 8")
-    .transform((v) => (v.length === 0 ? undefined : v))
+    .transform((v) => (v.length === 0 ? null : v))
+    .nullable()
     .optional(),
 
   isActive: z.boolean().default(true),
@@ -97,7 +123,7 @@ const baseProduto = z.object({
  * quando o leitor bipa e nao acha nada - com o cliente na frente e a fila atras.
  */
 function conferirGtin(
-  valor: string | undefined,
+  valor: string | null | undefined,
   caminho: (string | number)[],
   ctx: z.RefinementCtx,
 ) {
@@ -146,7 +172,10 @@ export const createProductSchema = baseProduto.superRefine((dados, ctx) => {
 });
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 
-export const updateProductSchema = baseProduto.partial().superRefine((dados, ctx) => {
+// `parcialParaPatch` e nao `partial()`: o `partial` do Zod nao tira os
+// `.default()`, e um PATCH so com o nome chegava ao servico com `units: []` -
+// apagando as unidades alternativas do produto. Ver contracts/src/patch.ts.
+export const updateProductSchema = parcialParaPatch(baseProduto).superRefine((dados, ctx) => {
   conferirGtin(dados.barcode, ["barcode"], ctx);
   (dados.units ?? []).forEach((u, i) => conferirGtin(u.barcode, ["units", i, "barcode"], ctx));
   conferirUnidades(dados, ctx);
@@ -165,16 +194,19 @@ export type ListProductsQuery = z.infer<typeof listProductsSchema>;
 
 export const createCategorySchema = z.object({
   name: texto(120),
-  parentId: z.uuid().optional(),
+  // Vazio e "categoria de primeiro nivel", que e o caso comum: quem cria a
+  // primeira categoria nao tem pai para escolher.
+  parentId: categoriaOpcional(),
   isActive: z.boolean().default(true),
 });
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 
 export const updateCategorySchema = z.object({
   name: texto(120).optional(),
-  // `null` explicito move a categoria para a raiz. `undefined` deixa onde esta -
-  // sao coisas diferentes, e confundi-las moveria a arvore inteira sem pedido.
-  parentId: z.uuid().nullable().optional(),
+  // `null` - ou o vazio que a tela manda - move a categoria para a raiz.
+  // `undefined` deixa onde esta: sao coisas diferentes, e confundi-las moveria
+  // a arvore inteira sem pedido.
+  parentId: categoriaOpcional(),
   isActive: z.boolean().optional(),
 });
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
@@ -193,5 +225,7 @@ export const createUnitSchema = z.object({
 });
 export type CreateUnitInput = z.infer<typeof createUnitSchema>;
 
-export const updateUnitSchema = createUnitSchema.partial();
+// Mesmo motivo do produto: com `partial()`, renomear a unidade zerava as casas
+// decimais dela - e a quantidade em estoque passava a ser arredondada.
+export const updateUnitSchema = parcialParaPatch(createUnitSchema);
 export type UpdateUnitInput = z.infer<typeof updateUnitSchema>;

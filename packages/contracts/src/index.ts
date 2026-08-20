@@ -9,6 +9,7 @@
 export * from "./health.js";
 export * from "./error.js";
 export * from "./query.js";
+export * from "./patch.js";
 export * from "./users.js";
 export * from "./companies.js";
 export * from "./permissions.js";

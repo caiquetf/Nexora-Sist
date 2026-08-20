@@ -75,9 +75,17 @@ function dividirDecimal(a: string, b: string, casas: number): string {
   // Escala antes de dividir para nao perder as casas pedidas, e uma a mais para
   // arredondar em vez de truncar - truncar sempre para baixo faria a conversao
   // perder um milesimo por linha, e mil linhas depois o estoque nao fecha.
+  //
+  // A escala pode dar NEGATIVA: quando a quantidade ja tem mais casas do que o
+  // resultado pede, e o valor precisa ENCOLHER dez vezes por casa sobrando.
+  // `Math.max(0, ...)` sozinho jogava esse expoente fora e devolvia o resultado
+  // multiplicado por dez - `daUnidadeBase("0.12345678", "2", 6)` dava
+  // `0.617284` no lugar de `0.061728`. Por isso o expoente negativo vai para o
+  // DENOMINADOR, em vez de sumir.
   const escalaExtra = casas + 1 + y.escala - x.escala;
   const numerador = x.digitos * 10n ** BigInt(Math.max(0, escalaExtra));
-  const bruto = numerador / y.digitos;
+  const denominador = y.digitos * 10n ** BigInt(Math.max(0, -escalaExtra));
+  const bruto = numerador / denominador;
   const arredondado = (bruto + 5n) / 10n;
   return montar(x.sinal * y.sinal * arredondado, casas);
 }

@@ -156,6 +156,38 @@ describe("ativar e desativar", () => {
     });
   });
 
+  it("a mensagem na tela é a da ÚLTIMA ação, e não a da anterior", async () => {
+    // Cada acao tem o seu `useActionState`, e cada um guarda a ultima resposta
+    // para sempre. Escolhendo por ordem fixa - "mostra a de desativar, senao a
+    // de ativar" -, quem desativou um modulo e depois ativou outro continuava
+    // lendo "Módulo desativado.": a tela dizia o contrario do que a pessoa
+    // acabara de fazer, no momento em que ela conferia se deu certo.
+    const ativar = vi.fn(async () => ({ ok: true as const, mensagem: "Módulo ativado." }));
+    const desativar = vi.fn(async () => ({ ok: true as const, mensagem: "Módulo desativado." }));
+
+    render(
+      <ListaDeModulos
+        modulos={[
+          { ...MODULOS[1]!, moduleId: "sales", name: "Vendas", state: "active" },
+          MODULOS[1]!,
+        ]}
+        podeGerenciar
+        ativar={ativar}
+        desativar={desativar}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Desativar$/ }));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Módulo desativado.");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Ativar$/ }));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Módulo ativado.");
+  });
+
   it("a recusa da API vira mensagem na tela, com a referência", async () => {
     chamarApi.mockResolvedValue({
       ok: false,

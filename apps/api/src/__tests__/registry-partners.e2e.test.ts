@@ -318,6 +318,71 @@ describe("cadastro de parceiros", () => {
       expect(res.body.addresses).toHaveLength(1);
       expect(res.body.addresses[0].street).toBe("Rua Nova");
     });
+
+    it("mas um PATCH que NAO fala de enderecos nao pode apaga-los", async () => {
+      // O defeito que este teste guarda: `base.partial()` do Zod nao remove os
+      // `.default()`, entao `{"legalName":"..."}` chegava ao servico como
+      // `{legalName, addresses: [], contacts: [], isActive: true}` - e o
+      // servico, que grava tudo que nao e `undefined`, apagava endereco e
+      // contato de quem so quis corrigir o nome. Pela tela nao aparecia, porque
+      // o formulario reenvia o corpo inteiro; pela API, apagava em silencio.
+      const { user, auth } = await entrar();
+      await ligarModulo(user.companyId);
+      const criado = await criar(auth, {
+        ...PADARIA,
+        addresses: [{ street: "Rua Antiga", city: "São Paulo", state: "SP" }],
+        contacts: [{ name: "Maria do Financeiro" }],
+      }).expect(201);
+
+      const res = await request(h.app.getHttpServer())
+        .patch(`${api}/registry/partners/${criado.body.id}`)
+        .set("Authorization", auth)
+        .send({ legalName: "Padaria Central Comercio LTDA" })
+        .expect(200);
+
+      expect(res.body.legalName).toBe("Padaria Central Comercio LTDA");
+      expect(res.body.addresses).toHaveLength(1);
+      expect(res.body.addresses[0].street).toBe("Rua Antiga");
+      expect(res.body.contacts).toHaveLength(1);
+    });
+
+    it("documento vazio APAGA o documento gravado por engano", async () => {
+      // Enquanto vazio virava `undefined`, corrigir um CPF digitado no lugar do
+      // CNPJ era impossivel pela tela: a API respondia 200 sem mudar nada.
+      const { user, auth } = await entrar();
+      await ligarModulo(user.companyId);
+      const criado = await criar(auth, PADARIA).expect(201);
+      expect(criado.body.document).toBe("11222333000181");
+
+      const res = await request(h.app.getHttpServer())
+        .patch(`${api}/registry/partners/${criado.body.id}`)
+        .set("Authorization", auth)
+        .send({ document: "" })
+        .expect(200);
+
+      expect(res.body.document).toBeNull();
+      expect(res.body.legalName).toBe("Padaria Central LTDA");
+    });
+
+    it("e uma lista VAZIA continua significando apagar, porque foi pedido", async () => {
+      // O outro lado da mesma moeda: ausente e "nao mexa", `[]` e "esvazie".
+      // Se a correcao acima tivesse virado "ignore lista vazia", nao haveria
+      // como remover o ultimo endereco de um parceiro.
+      const { user, auth } = await entrar();
+      await ligarModulo(user.companyId);
+      const criado = await criar(auth, {
+        ...PADARIA,
+        addresses: [{ street: "Rua Antiga", city: "São Paulo", state: "SP" }],
+      }).expect(201);
+
+      const res = await request(h.app.getHttpServer())
+        .patch(`${api}/registry/partners/${criado.body.id}`)
+        .set("Authorization", auth)
+        .send({ addresses: [] })
+        .expect(200);
+
+      expect(res.body.addresses).toHaveLength(0);
+    });
   });
 
   describe("remocao", () => {

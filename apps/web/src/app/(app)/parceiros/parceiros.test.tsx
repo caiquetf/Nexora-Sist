@@ -33,7 +33,7 @@ vi.mock("next/navigation", () => ({
 const { ListaDeParceiros } = await import("./lista");
 const { FormularioDeParceiro } = await import("./formulario");
 const { criarParceiro, atualizarParceiro, removerParceiro } = await import("./acoes");
-import type { ParceiroResumo } from "./tipos";
+import type { Endereco, ParceiroResumo } from "./tipos";
 
 const PADARIA: ParceiroResumo = {
   id: "01a0-padaria",
@@ -138,6 +138,64 @@ describe("o formulário", () => {
     });
     expect(screen.getByLabelText(/Nome completo/)).toBeInTheDocument();
     expect(screen.getByLabelText(/CPF/)).toBeInTheDocument();
+  });
+
+  it("remover um endereço do meio remove AQUELE, e não desloca o que foi digitado", async () => {
+    // As linhas sao campos nao controlados: o valor mora no DOM. Com
+    // `key={indice}`, remover a do meio faz o React reaproveitar o no da
+    // seguinte, e o que a pessoa digitou fica uma posicao acima. Como o serviço
+    // SUBSTITUI a lista inteira, o endereço apagado no banco não é o que ela
+    // removeu - e nada na tela avisa.
+    render(
+      <FormularioDeParceiro
+        parceiro={comEnderecos([
+          { street: "Rua A", city: "São Paulo", state: "SP" },
+          { street: "Rua B", city: "São Paulo", state: "SP" },
+          { street: "Rua C", city: "São Paulo", state: "SP" },
+        ])}
+        acao={async () => ({ ok: true })}
+      />,
+    );
+
+    // Digitar e o que "suja" o campo: sem isso o DOM ainda seguiria o valor
+    // padrao e o defeito passaria despercebido - como passou.
+    const logradouros = () => screen.getAllByLabelText(/Logradouro/) as HTMLInputElement[];
+    await act(async () => {
+      fireEvent.change(logradouros()[1]!, { target: { value: "Rua B corrigida" } });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: /Remover este endereço/ })[1]!);
+    });
+
+    expect(logradouros().map((i) => i.value)).toEqual(["Rua A", "Rua C"]);
+  });
+
+  it("remover um endereço não move a marca de padrão para outro", async () => {
+    // Com o padrao guardado por indice, apagar o primeiro endereço promovia o
+    // de baixo a padrão sem ninguém ter tocado nele - e a nota sai para o
+    // endereço errado.
+    render(
+      <FormularioDeParceiro
+        parceiro={comEnderecos([
+          { street: "Rua A", city: "São Paulo", state: "SP" },
+          { street: "Rua B", city: "São Paulo", state: "SP", isDefault: true },
+        ])}
+        acao={async () => ({ ok: true })}
+      />,
+    );
+
+    const marcados = () =>
+      (screen.getAllByLabelText(/Padrão/) as HTMLInputElement[]).map((r) => r.checked);
+    expect(marcados()).toEqual([false, true]);
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: /Remover este endereço/ })[0]!);
+    });
+
+    // Sobrou a Rua B, que era e continua sendo o padrão.
+    expect(screen.getAllByLabelText(/Logradouro/)).toHaveLength(1);
+    expect(marcados()).toEqual([true]);
   });
 
   it("o endereço padrão é um RADIO, não uma caixa", () => {
@@ -297,3 +355,24 @@ describe("as ações", () => {
     expect(estado.mensagem).toMatch(/histórico/i);
   });
 });
+
+/** Um parceiro so com o que estes casos precisam: a lista de enderecos. */
+function comEnderecos(enderecos: readonly Partial<Endereco>[]): import("./tipos").ParceiroDetalhe {
+  return {
+    ...PADARIA,
+    stateRegistration: null,
+    municipalRegistration: null,
+    icmsTaxpayer: "not_contributor",
+    notes: null,
+    contacts: [],
+    addresses: enderecos.map((e) => ({
+      kind: "main",
+      street: "",
+      city: "",
+      state: "SP",
+      country: "BR",
+      isDefault: false,
+      ...e,
+    })),
+  };
+}

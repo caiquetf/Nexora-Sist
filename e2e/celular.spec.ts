@@ -23,6 +23,15 @@ const TELAS = [
   { nome: "permissoes", caminho: "/permissoes", precisaDeSessao: true },
   { nome: "auditoria", caminho: "/auditoria", precisaDeSessao: true },
   { nome: "licenca", caminho: "/licenca", precisaDeSessao: true },
+  { nome: "modulos", caminho: "/modulos", precisaDeSessao: true },
+  // As telas que a Fase 5 acrescentou. O balcao e o deposito sao justamente
+  // onde o aparelho e um Android de 360px.
+  { nome: "parceiros", caminho: "/parceiros", precisaDeSessao: true },
+  { nome: "novo parceiro", caminho: "/parceiros/novo", precisaDeSessao: true },
+  { nome: "produtos", caminho: "/produtos", precisaDeSessao: true },
+  { nome: "novo produto", caminho: "/produtos/novo", precisaDeSessao: true },
+  { nome: "categorias", caminho: "/categorias", precisaDeSessao: true },
+  { nome: "importar produtos", caminho: "/produtos/importar", precisaDeSessao: true },
 ] as const;
 
 for (const tela of TELAS) {
@@ -48,24 +57,34 @@ test("a gaveta de navegacao abre e fecha no celular", async ({ page }) => {
   await expect(botao).toBeVisible();
   await botao.click();
 
-  const menu = page.getByRole("navigation").filter({ hasText: "Usuarios" });
-  await expect(menu.getByRole("link", { name: "Usuarios" })).toBeVisible();
+  const menu = page.getByRole("navigation").filter({ hasText: "Usuários" });
+  await expect(menu.getByRole("link", { name: "Usuários" })).toBeVisible();
   // Com a gaveta ABERTA tambem nao pode rolar de lado - e o momento em que
   // mais elementos disputam a largura.
   expect(await rolaDeLado(page), `transbordou em ${await culpadoDoTransbordo(page)}`).toBe(false);
 
-  await menu.getByRole("link", { name: "Usuarios" }).click();
+  await menu.getByRole("link", { name: "Usuários" }).click();
   await expect(page).toHaveURL(/\/usuarios/);
 });
 
-test("a listagem vira lista, e nao tabela rolando de lado", async ({ page }) => {
+test("a listagem vira cartao, e nao tabela rolando de lado", async ({ page }) => {
   await entrar(page);
   await page.goto("/usuarios");
 
-  // A tabela existe no documento mas esta escondida por CSS abaixo de `md`;
-  // o que a pessoa ve e a lista de cartoes, com rotulo e valor.
-  await expect(page.getByRole("table")).toBeHidden();
-  await expect(page.getByRole("list").filter({ hasText: "@" }).first()).toBeVisible();
+  // UMA arvore de DOM, reflowada por CSS - e nao duas, uma escondida na largura
+  // da outra. A tabela continua sendo tabela para o leitor de tela (o papel e
+  // explicito de proposito: trocar o `display` descarta a semantica implicita),
+  // e o que aparece na tela e um cartao por registro.
+  const tabela = page.getByRole("table");
+  await expect(tabela).toBeVisible();
+
+  // O cabecalho de coluna e o que nao cabe em 360px: some, e quem nomeia o
+  // valor passa a ser o rotulo que viaja DENTRO da celula.
+  await expect(tabela.getByRole("columnheader").first()).toBeHidden();
+  const primeiraLinha = tabela.getByRole("row").first();
+  await expect(primeiraLinha.getByText("E-mail", { exact: true })).toBeVisible();
+
+  expect(await rolaDeLado(page), `transbordou em ${await culpadoDoTransbordo(page)}`).toBe(false);
 });
 
 test("o alvo de toque tem tamanho de dedo", async ({ page }) => {
@@ -78,6 +97,6 @@ test("o alvo de toque tem tamanho de dedo", async ({ page }) => {
     const caixa = await page.getByLabel(nome, { exact: false }).first().boundingBox();
     expect(caixa!.height, `campo ${nome}`).toBeGreaterThanOrEqual(44);
   }
-  const botao = await page.getByRole("button", { name: "Criar usuario" }).boundingBox();
+  const botao = await page.getByRole("button", { name: "Criar usuário" }).boundingBox();
   expect(botao!.height).toBeGreaterThanOrEqual(44);
 });

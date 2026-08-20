@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { Aviso, Button, Field } from "../../../ui";
-import { ESTADO_INICIAL, type EstadoDeFormulario } from "../../../lib/formulario";
+import { ESTADO_INICIAL, comChave, type EstadoDeFormulario } from "../../../lib/formulario";
 import {
   ORIGENS,
   caminhoDaCategoria,
@@ -33,9 +33,13 @@ export function FormularioDeProduto({
 }) {
   const [estado, enviar, enviando] = useActionState(acao, ESTADO_INICIAL);
   const edicao = produto !== undefined;
-  const [alternativas, definirAlternativas] = useState<UnidadeDoProduto[]>(
-    produto?.units.length ? [...produto.units] : [],
-  );
+  // `comChave` e nao o indice: a linha e campo NAO controlado, e com
+  // `key={indice}` remover a do meio deixa na tela o que a pessoa digitou na
+  // linha seguinte - e o servico substitui a lista inteira, entao a unidade
+  // apagada nao e a que ela removeu. Ver lib/formulario.ts.
+  const [alternativas, definirAlternativas] = useState<
+    readonly (UnidadeDoProduto & { readonly chave: string })[]
+  >(() => (produto?.units ?? []).map((u) => comChave(u)));
 
   return (
     <form action={enviar} className="flex flex-col gap-6">
@@ -247,7 +251,10 @@ export function FormularioDeProduto({
             variant="secondary"
             size="sm"
             onClick={() =>
-              definirAlternativas([...alternativas, { unitId: "", factor: "", barcode: null }])
+              definirAlternativas([
+                ...alternativas,
+                comChave({ unitId: "", factor: "", barcode: null }),
+              ])
             }
           >
             Adicionar unidade
@@ -265,7 +272,7 @@ export function FormularioDeProduto({
 
         {alternativas.map((u, i) => (
           <fieldset
-            key={i}
+            key={u.chave}
             className="grid gap-3 rounded-md border border-border p-3 sm:grid-cols-4"
           >
             <legend className="px-1 text-sm text-text-muted">Unidade {i + 1}</legend>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { Aviso, Button, Field } from "../../../ui";
-import { ESTADO_INICIAL, type EstadoDeFormulario } from "../../../lib/formulario";
+import { ESTADO_INICIAL, comChave, type EstadoDeFormulario } from "../../../lib/formulario";
 import { ROTULO_DE_ICMS, ROTULO_DE_PESSOA, type Endereco, type ParceiroDetalhe } from "./tipos";
 
 /**
@@ -27,20 +27,37 @@ export function FormularioDeParceiro({
   const edicao = parceiro !== undefined;
 
   const [tipoDePessoa, definirTipo] = useState(parceiro?.personType ?? "company");
-  const [enderecos, definirEnderecos] = useState<Endereco[]>(
-    parceiro?.addresses.length ? [...parceiro.addresses] : [vazioEndereco()],
+  // Cada linha carrega uma chave propria, em vez de ser identificada pelo
+  // indice: os campos sao NAO controlados - o valor mora no DOM -, e com
+  // `key={indice}` remover a linha do meio faz o React reaproveitar o no da
+  // seguinte. O que a pessoa digitou fica deslocado uma posicao, e como o
+  // servico substitui a lista inteira, o endereco apagado nao e o que ela
+  // removeu. Ver lib/formulario.ts.
+  const [enderecos, definirEnderecos] = useState<readonly LinhaDeEndereco[]>(() =>
+    parceiro?.addresses.length
+      ? parceiro.addresses.map((e) => comChave(e))
+      : [comChave(vazioEndereco())],
   );
-  const [contatos, definirContatos] = useState(
-    parceiro?.contacts.length ? [...parceiro.contacts] : [{ name: "" }],
+  const [contatos, definirContatos] = useState<readonly LinhaDeContato[]>(() =>
+    parceiro?.contacts.length
+      ? parceiro.contacts.map((c) => comChave(c))
+      : [comChave({ name: "" })],
   );
+  // O padrao tambem passa a ser guardado pela chave, e nao pelo indice: com o
+  // indice, remover o primeiro endereco movia a marca de "padrao" para o
+  // endereco de baixo sem ninguem ter tocado nela - e a nota sairia para o
+  // lugar errado.
   const [padrao, definirPadrao] = useState(
-    String(
-      Math.max(
-        0,
-        (parceiro?.addresses ?? []).findIndex((e) => e.isDefault),
-      ),
-    ),
+    () => enderecos.find((e) => e.isDefault)?.chave ?? enderecos[0]?.chave ?? "",
   );
+
+  function removerEndereco(chave: string): void {
+    const restantes = enderecos.filter((e) => e.chave !== chave);
+    definirEnderecos(restantes);
+    // Remover o endereco padrao nao pode deixar o cadastro sem nenhum: sem
+    // radio marcado, o formulario voltaria sem padrao nenhum.
+    if (padrao === chave) definirPadrao(restantes[0]?.chave ?? "");
+  }
 
   const estrangeiro = tipoDePessoa === "foreign";
   const fisica = tipoDePessoa === "individual";
@@ -197,14 +214,17 @@ export function FormularioDeParceiro({
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => definirEnderecos([...enderecos, vazioEndereco()])}
+            onClick={() => definirEnderecos([...enderecos, comChave(vazioEndereco())])}
           >
             Adicionar endereço
           </Button>
         </div>
 
         {enderecos.map((endereco, i) => (
-          <fieldset key={i} className="flex flex-col gap-3 rounded-md border border-border p-3">
+          <fieldset
+            key={endereco.chave}
+            className="flex flex-col gap-3 rounded-md border border-border p-3"
+          >
             <legend className="px-1 text-sm text-text-muted">Endereço {i + 1}</legend>
             <div className="grid gap-3 sm:grid-cols-4">
               <Field
@@ -267,8 +287,8 @@ export function FormularioDeParceiro({
                   type="radio"
                   name="addresses.default"
                   value={String(i)}
-                  checked={padrao === String(i)}
-                  onChange={() => definirPadrao(String(i))}
+                  checked={padrao === endereco.chave}
+                  onChange={() => definirPadrao(endereco.chave)}
                   className="size-4 accent-primary"
                 />
                 Padrão
@@ -279,7 +299,7 @@ export function FormularioDeParceiro({
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => definirEnderecos(enderecos.filter((_, j) => j !== i))}
+                onClick={() => removerEndereco(endereco.chave)}
               >
                 Remover este endereço
               </Button>
@@ -295,7 +315,7 @@ export function FormularioDeParceiro({
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => definirContatos([...contatos, { name: "" }])}
+            onClick={() => definirContatos([...contatos, comChave({ name: "" })])}
           >
             Adicionar contato
           </Button>
@@ -303,7 +323,7 @@ export function FormularioDeParceiro({
 
         {contatos.map((contato, i) => (
           <fieldset
-            key={i}
+            key={contato.chave}
             className="grid gap-3 rounded-md border border-border p-3 sm:grid-cols-4"
           >
             <legend className="px-1 text-sm text-text-muted">Contato {i + 1}</legend>
@@ -360,6 +380,9 @@ export function FormularioDeParceiro({
     </form>
   );
 }
+
+type LinhaDeEndereco = Endereco & { readonly chave: string };
+type LinhaDeContato = ParceiroDetalhe["contacts"][number] & { readonly chave: string };
 
 function vazioEndereco(): Endereco {
   return {

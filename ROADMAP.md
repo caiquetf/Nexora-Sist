@@ -277,9 +277,9 @@ real).
 **Critério de saída:** importar 200 mil produtos por CSV e listar com filtro em
 menos de 300 ms (p95). **Atingido**, medido em
 `modules/registry/src/__tests__/desempenho.test.ts` com carga real de 200 mil
-produtos: busca por texto e filtro por subárvore de categoria abaixo de 3 ms,
-código de barras abaixo de 3 ms, e a contagem do total que a paginação pede
-junto abaixo de 90 ms — a mais cara das quatro, e ainda a um terço do limite. Os
+produtos: busca por texto, filtro por subárvore de categoria e código de barras
+na casa de poucos milissegundos, e a contagem do total que a paginação pede
+junto abaixo de 100 ms — a mais cara das quatro, e ainda a um terço do limite. Os
 números exatos variam por execução; o teste é quem cobra o limite, e roda em
 passo próprio na CI. O caminho até lá está em `SECURITY.md` §5.1 — sob RLS o
 índice de busca textual não era usado, e a correção valeu para o produto

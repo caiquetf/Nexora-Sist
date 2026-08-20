@@ -17,14 +17,18 @@ import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
  * desta tela.
  */
 
+/**
+ * Um campo do formulario, como esta.
+ *
+ * Campo vazio e enviado VAZIO, e nao omitido: o vazio e o que apaga o valor
+ * gravado. Enquanto ele virava `undefined`, a chave sumia do corpo e o PATCH
+ * lia "nao mexa" - nao havia como apagar pela tela um codigo de barras errado
+ * nem um documento digitado por engano. O schema do modulo converte o vazio em
+ * `null`, que e o "apague" do lado da API.
+ */
 function texto(dados: FormData, campo: string): string {
   const valor = dados.get(campo);
   return typeof valor === "string" ? valor.trim() : "";
-}
-
-function opcional(dados: FormData, campo: string): string | undefined {
-  const valor = texto(dados, campo);
-  return valor.length > 0 ? valor : undefined;
 }
 
 /**
@@ -67,7 +71,7 @@ function listaDeContatos(dados: FormData) {
     .map((name, i) => ({
       name: name.trim(),
       role: String(dados.getAll("contacts.role")[i] ?? "").trim(),
-      email: String(dados.getAll("contacts.email")[i] ?? "").trim() || undefined,
+      email: String(dados.getAll("contacts.email")[i] ?? "").trim(),
       phone: String(dados.getAll("contacts.phone")[i] ?? "").trim(),
     }))
     .filter((c) => c.name.length > 0);
@@ -78,14 +82,14 @@ function corpo(dados: FormData) {
     roles: dados.getAll("roles").filter((v): v is string => typeof v === "string"),
     personType: texto(dados, "personType"),
     legalName: texto(dados, "legalName"),
-    tradeName: opcional(dados, "tradeName"),
-    document: opcional(dados, "document"),
-    stateRegistration: opcional(dados, "stateRegistration"),
-    municipalRegistration: opcional(dados, "municipalRegistration"),
+    tradeName: texto(dados, "tradeName"),
+    document: texto(dados, "document"),
+    stateRegistration: texto(dados, "stateRegistration"),
+    municipalRegistration: texto(dados, "municipalRegistration"),
     icmsTaxpayer: texto(dados, "icmsTaxpayer") || "not_contributor",
-    email: opcional(dados, "email"),
-    phone: opcional(dados, "phone"),
-    notes: opcional(dados, "notes"),
+    email: texto(dados, "email"),
+    phone: texto(dados, "phone"),
+    notes: texto(dados, "notes"),
     addresses: listaDeEnderecos(dados),
     contacts: listaDeContatos(dados),
   };

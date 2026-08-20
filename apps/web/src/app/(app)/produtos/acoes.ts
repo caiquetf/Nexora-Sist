@@ -20,14 +20,18 @@ import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
  * uma mensagem sobre um campo que ele preencheu como a tela pediu.
  */
 
+/**
+ * Um campo do formulario, como esta.
+ *
+ * Campo vazio e enviado VAZIO, e nao omitido: o vazio e o que apaga o valor
+ * gravado. Enquanto ele virava `undefined`, a chave sumia do corpo e o PATCH
+ * lia "nao mexa" - nao havia como apagar pela tela um codigo de barras errado
+ * nem um documento digitado por engano. O schema do modulo converte o vazio em
+ * `null`, que e o "apague" do lado da API.
+ */
 function texto(dados: FormData, campo: string): string {
   const valor = dados.get(campo);
   return typeof valor === "string" ? valor.trim() : "";
-}
-
-function opcional(dados: FormData, campo: string): string | undefined {
-  const valor = texto(dados, campo);
-  return valor.length > 0 ? valor : undefined;
 }
 
 /**
@@ -52,18 +56,18 @@ function corpoDoProduto(dados: FormData) {
   return {
     sku: texto(dados, "sku"),
     name: texto(dados, "name"),
-    barcode: opcional(dados, "barcode"),
-    description: opcional(dados, "description"),
+    barcode: texto(dados, "barcode"),
+    description: texto(dados, "description"),
     kind: texto(dados, "kind") || "product",
-    categoryId: opcional(dados, "categoryId"),
+    categoryId: texto(dados, "categoryId"),
     unitId: texto(dados, "unitId"),
-    costPrice: opcional(dados, "costPrice"),
-    salePrice: opcional(dados, "salePrice"),
-    netWeight: opcional(dados, "netWeight"),
-    grossWeight: opcional(dados, "grossWeight"),
-    width: opcional(dados, "width"),
-    height: opcional(dados, "height"),
-    depthCm: opcional(dados, "depthCm"),
+    costPrice: texto(dados, "costPrice"),
+    salePrice: texto(dados, "salePrice"),
+    netWeight: texto(dados, "netWeight"),
+    grossWeight: texto(dados, "grossWeight"),
+    width: texto(dados, "width"),
+    height: texto(dados, "height"),
+    depthCm: texto(dados, "depthCm"),
     ncm: texto(dados, "ncm"),
     cest: texto(dados, "cest"),
     taxOrigin: texto(dados, "taxOrigin"),
@@ -133,7 +137,7 @@ export async function criarCategoria(
 ): Promise<EstadoDeFormulario> {
   const entrada = createCategorySchema.safeParse({
     name: texto(dados, "name"),
-    parentId: opcional(dados, "parentId"),
+    parentId: texto(dados, "parentId"),
     isActive: true,
   });
   if (!entrada.success) return doZod(entrada.error);

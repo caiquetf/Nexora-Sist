@@ -172,6 +172,20 @@ export class ImportService {
     // arquivo de 200 mil linhas seriam 400 mil idas ao banco.
     const { unidades, caminhos, unidadePadrao } = await this.dicionarios(ator);
 
+    // Em que linha cada codigo apareceu. Arquivo de ERP legado repete codigo
+    // com frequencia - export com uma linha por deposito, por exemplo -, e a
+    // segunda linha do mesmo codigo tentava um INSERT que o indice unico
+    // recusa. Como o erro do banco aborta a TRANSACAO, o lote inteiro caia e
+    // os lotes seguintes eram abandonados: a importacao respondia 500 e parava
+    // no meio, quebrando a promessa de "parcial, com relatorio" que este
+    // arquivo faz no cabecalho.
+    //
+    // A segunda ocorrencia vira erro de linha, e nao atualizacao silenciosa da
+    // primeira: o arquivo tem um problema que quem importa precisa ver. Com o
+    // relatorio na mao, corrigir e rodar de novo e barato - a importacao e
+    // idempotente pelo codigo.
+    const linhaDoSku = new Map<string, number>();
+
     for (let inicio = 0; inicio < dados.length; inicio += TAMANHO_DO_LOTE) {
       const lote = dados.slice(inicio, inicio + TAMANHO_DO_LOTE);
       const resultado = await withTenantTransaction(
@@ -183,7 +197,9 @@ export class ImportService {
           let atualizadosNoLote = 0;
 
           const preparadas = lote
-            .map((linha) => this.preparar(linha, indices, unidades, caminhos, unidadePadrao, erros))
+            .map((linha) =>
+              this.preparar(linha, indices, unidades, caminhos, unidadePadrao, erros, linhaDoSku),
+            )
             .filter((p): p is NonNullable<typeof p> => p !== null);
 
           if (preparadas.length === 0) return { criados: 0, atualizados: 0 };
@@ -319,6 +335,7 @@ export class ImportService {
     caminhos: Map<string, string>,
     unidadePadrao: string | null,
     erros: ErroDeImportacao[],
+    linhaDoSku: Map<string, number>,
   ): { sku: string; valores: Record<string, unknown> } | null {
     const campo = (nome: CampoImportavel): string => {
       const i = indices[nome];
@@ -332,6 +349,11 @@ export class ImportService {
     const sku = campo("sku");
     if (!sku) return recusar("sku", "código vazio");
     if (sku.length > 60) return recusar("sku", "código com mais de 60 caracteres");
+    const repetido = linhaDoSku.get(sku);
+    if (repetido !== undefined) {
+      return recusar("sku", `código repetido no arquivo: já usado na linha ${repetido}`);
+    }
+    linhaDoSku.set(sku, linha.numero);
 
     const nome = campo("name");
     if (!nome) return recusar("name", "nome vazio");

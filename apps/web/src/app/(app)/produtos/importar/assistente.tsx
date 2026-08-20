@@ -68,13 +68,18 @@ export function AssistenteDeImportacao() {
         </p>
 
         <form action={lerAcao} className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-sm">
+          {/* Largura total no celular, e nao a intrinseca.
+              O campo de arquivo desenha "Escolher arquivo / Nenhum arquivo
+              escolhido" com a largura que o NAVEGADOR quiser, e essa largura
+              nao encolhe: em 360px ele ia a 408px e a tela inteira passava a
+              rolar de lado - o criterio que a fase promete nao fazer. */}
+          <label className="flex w-full min-w-0 flex-col gap-1 text-sm sm:w-auto">
             <span className="text-text-muted">Arquivo CSV</span>
             <input
               type="file"
               accept=".csv,text/csv,text/plain"
               onChange={(e) => void aoEscolher(e)}
-              className="min-h-11 rounded-md border border-border-control bg-surface px-3 py-2"
+              className="min-h-11 w-full min-w-0 rounded-md border border-border-control bg-surface px-3 py-2"
             />
           </label>
           {/* O conteudo viaja num campo oculto: a Server Action recebe texto, e
