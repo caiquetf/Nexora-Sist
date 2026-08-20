@@ -1,4 +1,14 @@
-import { open, mkdtemp, rm, stat } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdtemp,
+  open,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
@@ -358,6 +368,127 @@ describe("a restauracao", () => {
     } finally {
       await alvo.descartar();
     }
+  });
+});
+
+describe("o dump em claro da restauracao", () => {
+  /**
+   * O preco de decifrar antes de restaurar e um dump EM CLARO no disco. Ele
+   * precisa nascer restrito e nao pode ser desviado - o caminho e previsivel e
+   * a pasta de backup e compartilhada entre servicos no compose.
+   */
+
+  it("nasce com permissao 600", LIMITE, async () => {
+    await semear(admin);
+    const arquivo = await tirarBackup();
+    const alvo = await bancoNovo();
+    const temporario = join(pasta, "permissao.dump");
+    // Ja existente e FROUXO: `createWriteStream(..., { mode })` so aplica o modo
+    // quando CRIA. Com o arquivo la, ele abria o que estava la e mantinha a
+    // permissao que estava la - e o dump ficava legivel para a maquina inteira.
+    await writeFile(temporario, "sobra de uma restauracao anterior");
+    await chmod(temporario, 0o644);
+    const pool = createPool(alvo.url, 1);
+    let modo = -1;
+
+    try {
+      const destino = createDatabase(pool);
+      await restaurarBackup({
+        databaseUrl: alvo.url,
+        arquivo,
+        senha: SENHA,
+        temporario,
+        // Roda DEPOIS de decifrar e ANTES do `pg_restore`: e a unica janela em
+        // que o arquivo em claro existe para ser olhado.
+        prepararSchema: async () => {
+          modo = (await stat(temporario)).mode & 0o777;
+          await runMigrations(destino, MIGRATIONS_DIR);
+        },
+      });
+    } finally {
+      await pool.end();
+      await alvo.descartar();
+      await rm(temporario, { force: true });
+    }
+
+    expect(modo).toBe(0o600);
+  });
+
+  it("nao escreve atraves de um link simbolico plantado no caminho", LIMITE, async () => {
+    await semear(admin);
+    const arquivo = await tirarBackup();
+    const alvo = await bancoNovo();
+    const vitima = join(pasta, "vitima.txt");
+    const temporario = join(pasta, "link.dump");
+    await writeFile(vitima, "intacto");
+    await symlink(vitima, temporario);
+    const pool = createPool(alvo.url, 1);
+
+    try {
+      const destino = createDatabase(pool);
+      await restaurarBackup({
+        databaseUrl: alvo.url,
+        arquivo,
+        senha: SENHA,
+        temporario,
+        prepararSchema: async () => {
+          // O caminho tem de ser um arquivo comum agora, e nao mais o link.
+          expect((await lstat(temporario)).isSymbolicLink()).toBe(false);
+          await runMigrations(destino, MIGRATIONS_DIR);
+        },
+      });
+    } finally {
+      await pool.end();
+      await alvo.descartar();
+      await rm(temporario, { force: true });
+    }
+
+    // Quem plantou o link escolheria o alvo: um arquivo que ele consegue ler, e
+    // do outro lado chegaria a base inteira em claro.
+    expect(await readFile(vitima, "utf8")).toBe("intacto");
+  });
+});
+
+describe("a publicacao do arquivo", () => {
+  /**
+   * Um `pg_dump` que morre no meio fechava o `stdout` normalmente, a cifra
+   * encerrava, a tag do GCM era gravada - e sobrava um backup COMPLETO, VALIDO
+   * e pela metade, que passava em `verificar` dizendo "integro". No agendamento
+   * ele virava o arquivo mais recente da pasta e empurrava um backup bom para
+   * fora da retencao.
+   */
+
+  async function pgDumpQueFalha(): Promise<string> {
+    const caminho = join(pasta, "pg_dump-falso.sh");
+    await writeFile(caminho, "#!/bin/sh\nprintf 'PGDMP-truncado'\nexit 1\n", { mode: 0o755 });
+    return caminho;
+  }
+
+  it("nao deixa arquivo nenhum quando o pg_dump falha no meio", async () => {
+    await semear(admin);
+    const destino = join(pasta, "abortado.nxbk");
+
+    await expect(
+      criarBackup({
+        databaseUrl: ADMIN_DATABASE_URL,
+        destino,
+        senha: SENHA,
+        instalacao: "NXR-A2B3-C4D5-E6F7",
+        versaoApp: "0.1.0",
+        migrations: await migracoesAplicadas(admin),
+        custo: CUSTO_DE_TESTE,
+        ferramentas: {
+          pgDump: await pgDumpQueFalha(),
+          pgRestore: "pg_restore",
+          psql: "psql",
+        },
+      }),
+    ).rejects.toThrow();
+
+    // Nem com o nome final, nem com o provisorio: o segundo nao e contado pela
+    // retencao, mas ficaria ocupando disco para sempre.
+    await expect(stat(destino)).rejects.toThrow();
+    await expect(stat(`${destino}.parcial`)).rejects.toThrow();
   });
 });
 

@@ -34,8 +34,8 @@ import {
   verificarRestaurando,
   type MigracaoAplicada,
 } from "@nexora/core";
-import { mkdir, readdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { aposentar, nomeDeArquivo, numeroDeAmbiente, proximaExecucao } from "./backup/agendamento";
 import { migrationSources } from "./config/paths";
 import { ENGINE_VERSION, INSTALLED_MODULES } from "./modules/installed";
@@ -286,13 +286,28 @@ async function main(): Promise<void> {
   const arquivo = exigir("--arquivo", valores.arquivo);
   const sources = origensDeMigration();
   const pool = createPool(databaseUrl, 2);
+
+  // O temporario e o dump EM CLARO da base inteira. O padrao antigo era
+  // `<arquivo>.claro`, ao lado do backup: caminho previsivel, na pasta que o
+  // compose compartilha entre servicos. Agora nasce numa pasta so dele, criada
+  // com nome sorteado e permissao 700.
+  //
+  // Ao LADO do backup, e nao em `/tmp`, de proposito: o dump em claro de uma
+  // base de anos e maior que o backup cifrado, e a camada de escrita do
+  // contentor nao tem esse espaco - a restauracao morreria com o disco cheio
+  // justamente na instalacao que mais depende dela. A pasta de backup tem.
+  const pasta = valores.temporario
+    ? null
+    : await mkdtemp(join(dirname(arquivo), ".nexora-restauracao-"));
+  const temporario = pasta ? join(pasta, "dados.dump") : exigir("--temporario", valores.temporario);
+
   try {
     const destino = createDatabase(pool);
     const resultado = await restaurarBackup({
       databaseUrl,
       arquivo,
       senha: senha(),
-      temporario: valores.temporario ?? `${arquivo}.claro`,
+      temporario,
       prepararSchema: async (migrations) => {
         await runAllMigrations(destino, sources, { ate: migrations.map((m) => m.name) });
       },
@@ -308,6 +323,7 @@ async function main(): Promise<void> {
     );
   } finally {
     await pool.end();
+    if (pasta) await rm(pasta, { recursive: true, force: true });
   }
 }
 

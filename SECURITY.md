@@ -146,8 +146,21 @@ Celerp (`CELERP_ANALYSIS.md` §3.10):
 2. **Nenhum endpoint administrativo sem autenticação.** Reiniciar, aplicar
    configuração, aplicar licença e diagnosticar exigem administrador autenticado.
    Teste de arquitetura falha se qualquer rota subir sem guard explícito.
-3. **TLS por padrão**, com auxílio de geração de certificado no instalador
-   (Let's Encrypt quando houver domínio; autoassinado documentado em LAN).
+3. **TLS por padrão, e verificado.** O instalador gera um certificado
+   autoassinado (`--dominio` põe o nome próprio no SAN), o Nginx termina TLS na
+   443 e a 80 só devolve `301`. O passo de verificação **recusa terminar** se o
+   handshake falhar ou se a 80 não redirecionar.
+
+   A razão de ser um teste, e não uma recomendação: o cookie de sessão só recebe
+   `Secure` quando a requisição chega por HTTPS — a decisão está em
+   `apps/web/src/lib/session.ts` e olha o `X-Forwarded-Proto` que o Nginx
+   publica. Servir em `http` não gera erro nenhum; a instalação abre, o login
+   funciona, e sessão e senha passam a trafegar em claro na rede do cliente. A
+   configuração enviada já teve **apenas** `listen 80` enquanto o compose
+   publicava a 443 e o INSTALL.md mandava abrir `https://` — três lugares
+   discordando, nenhum reclamando. `--sem-tls` continua existindo para quem já
+   tem um proxy terminando TLS na frente, e diz o que se perde.
+
 4. **Banco não exposto.** Senha forte gerada na instalação, nunca padrão.
 5. **Contêiner sem root**, sistema de arquivos somente leitura onde possível,
    `no-new-privileges`.

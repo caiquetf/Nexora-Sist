@@ -118,6 +118,17 @@ servidor.
 Uma falha **não derruba o laço**. Disco cheio hoje não pode significar nenhum
 backup amanhã, quando o disco tiver sido liberado.
 
+E uma falha **não deixa arquivo**. O backup cresce sob `<nome>.parcial` e só
+recebe o nome final quando o `pg_dump` sai com zero — publicação atômica. Sem
+isso, um `pg_dump` que morria no meio produzia um arquivo **completo, válido e
+pela metade**: o `stdout` do processo fecha normalmente, a cifra encerra, a tag
+do GCM é gravada, e `verificar` respondia "íntegro" — porque a integridade
+criptográfica de fato estava correta. No laço, o erro virava uma linha de log e
+o arquivo truncado ficava na pasta como o mais recente, empurrando um backup bom
+para fora da retenção. Exatamente o desfecho que este módulo existe para
+impedir, e agora com teste: um `pg_dump` de mentira que escreve alguns bytes e
+sai com `1`, e a exigência de que nenhum arquivo sobre.
+
 A retenção guarda os `BACKUP_KEEP` mais **recentes**. Sem retenção o disco enche,
 a escrita falha e — se ninguém estiver olhando — a instalação passa meses sem
 backup novo achando que tem. Uma configuração inválida (`0` ou negativo) **não
@@ -143,6 +154,15 @@ disco — a tag do GCM só pode ser conferida depois do último byte, e alimenta
 `pg_restore` direto do fluxo significaria escrever no banco dados que ainda não
 foram autenticados. Esse arquivo é removido no `finally`, inclusive quando a
 restauração falha, e há teste para os dois casos.
+
+Ele nasce numa pasta criada só para ele, com nome sorteado e permissão `700`, e
+o arquivo é aberto com `O_CREAT|O_EXCL` e modo `600`. Antes ele ficava em
+`<arquivo>.claro`, ao lado do backup: caminho previsível, na pasta que o compose
+compartilha entre serviços, e aberto com `createWriteStream`, que **só aplica o
+modo quando cria** — com o caminho já existente, ou sendo um link simbólico, o
+dump da base inteira saía com a permissão que estivesse lá, ou do outro lado do
+link. Dois testes cobrem isso: o modo do arquivo durante a restauração, e um
+link plantado no caminho cujo alvo tem de sair intacto.
 
 ---
 

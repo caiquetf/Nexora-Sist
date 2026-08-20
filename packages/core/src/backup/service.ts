@@ -1,5 +1,5 @@
-import { createReadStream, createWriteStream } from "node:fs";
-import { open, rm, stat } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { open, rename, rm, stat } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { Writable } from "node:stream";
 import { sql } from "drizzle-orm";
@@ -125,33 +125,62 @@ export async function criarBackup(opcoes: OpcoesDeBackup): Promise<ResultadoDeBa
   const chave = await derivarChave(opcoes.senha, { ...custo, sal });
   const cifra = cifrador(chave, iv, cabecalho);
 
-  const arquivo = createWriteStream(opcoes.destino);
+  // Publicacao ATOMICA. O arquivo cresce sob outro nome e so recebe o nome
+  // final quando o `pg_dump` sai com zero.
+  //
+  // Sem isto, um `pg_dump` que morre no meio - conexao perdida, disco da origem
+  // com defeito - deixava um backup COMPLETO e VALIDO com metade dos dados: o
+  // `stdout` do filho fecha normalmente, o `pipe` encerra a cifra, o flush
+  // grava a tag do GCM, e o arquivo passa em `verificar` dizendo "integro",
+  // porque a integridade criptografica de fato esta correta. No laco do
+  // agendamento o erro virava uma linha de log e o arquivo truncado ficava na
+  // pasta contando como o mais recente - empurrando um backup bom para fora da
+  // retencao. E exatamente o desfecho que este modulo existe para impedir.
+  const parcial = `${opcoes.destino}.parcial`;
+  // `rm` antes de abrir e `wx` (`O_CREAT|O_EXCL`) ao abrir: o `rm` apaga o LINK,
+  // e nao o alvo dele, e o `O_EXCL` recusa se alguem recriar no meio - em vez de
+  // seguir um link simbolico plantado na pasta de backup e escrever por cima do
+  // que estiver do outro lado.
+  await rm(parcial, { force: true });
+  const alca = await open(parcial, "wx", 0o600);
+  const arquivo = alca.createWriteStream();
   await new Promise<void>((ok, falhou) => {
     arquivo.write(serializarCabecalho(cabecalho), (e) => (e ? falhou(e) : ok()));
   });
 
-  await Promise.all([
-    rodar(
-      ferramentas.pgDump,
-      [
-        "--format=custom",
-        "--data-only",
-        "--no-owner",
-        "--no-privileges",
-        "--compress=6",
-        // O historico de migrations pertence a instalacao de DESTINO, e nao ao
-        // arquivo. Leva-lo junto colidiria com as linhas que a preparacao do
-        // schema acabou de gravar e, pior, restaurar num sistema mais novo
-        // registraria um historico incompleto - o destino passaria a acreditar
-        // que nunca aplicou as migrations mais recentes. Qual schema estes
-        // dados pertencem ja esta dito no cabecalho.
-        "--exclude-table=nexora_migrations",
-      ],
-      { saida: cifra, ambiente: ambienteDeConexao(opcoes.databaseUrl) },
-    ),
-    pipeline(cifra, anexarTag(cifra), arquivo),
-  ]);
+  try {
+    await Promise.all([
+      rodar(
+        ferramentas.pgDump,
+        [
+          "--format=custom",
+          "--data-only",
+          "--no-owner",
+          "--no-privileges",
+          "--compress=6",
+          // O historico de migrations pertence a instalacao de DESTINO, e nao ao
+          // arquivo. Leva-lo junto colidiria com as linhas que a preparacao do
+          // schema acabou de gravar e, pior, restaurar num sistema mais novo
+          // registraria um historico incompleto - o destino passaria a acreditar
+          // que nunca aplicou as migrations mais recentes. Qual schema estes
+          // dados pertencem ja esta dito no cabecalho.
+          "--exclude-table=nexora_migrations",
+        ],
+        { saida: cifra, ambiente: ambienteDeConexao(opcoes.databaseUrl) },
+      ),
+      pipeline(cifra, anexarTag(cifra), arquivo),
+    ]);
+  } catch (e) {
+    // Destruir antes de apagar: se a falha veio do `pg_dump`, o `pipeline` pode
+    // ainda estar escrevendo, e apagar debaixo dele deixaria bytes indo para um
+    // inode sem nome ate o processo sair.
+    cifra.destroy();
+    arquivo.destroy();
+    await rm(parcial, { force: true });
+    throw e;
+  }
 
+  await rename(parcial, opcoes.destino);
   const { size } = await stat(opcoes.destino);
   return { arquivo: opcoes.destino, bytes: size, cabecalho };
 }
@@ -250,6 +279,12 @@ export async function verificarBackup(
  * depois do ultimo byte, entao alimentar o `pg_restore` direto do fluxo
  * decifrado significaria escrever no banco dados que ainda nao foram
  * autenticados - e descobrir a corrupcao com metade da restauracao feita.
+ *
+ * O preco dessa escolha e este arquivo: o dump EM CLARO de toda a base do
+ * cliente, no disco, enquanto o `pg_restore` o le. Por isso ele nasce com
+ * `O_CREAT|O_EXCL` e modo 600, e nao com `createWriteStream`, que aplica o modo
+ * apenas quando CRIA - com o caminho ja existente, ou sendo um link simbolico,
+ * ele abriria o que estivesse la, mantendo a permissao que estivesse la.
  */
 async function decifrarPara(
   caminho: string,
@@ -264,6 +299,11 @@ async function decifrarPara(
   const decifra = decifrador(chave, ivDoCabecalho(meta.cabecalho), meta.cabecalho);
   const separador = new SeparadorDeTag();
 
+  // Apaga o LINK, se houver, e recusa se alguem recriar entre uma coisa e
+  // outra: o caminho e previsivel, e a pasta de backup costuma ser compartilhada.
+  await rm(destino, { force: true });
+  const alca = await open(destino, "wx", 0o600);
+
   await pipeline(
     createReadStream(caminho, { start: meta.offset }),
     separador,
@@ -272,7 +312,7 @@ async function decifrarPara(
       decifra.setAuthTag(separador.tag);
     },
     decifra,
-    createWriteStream(destino, { mode: 0o600 }),
+    alca.createWriteStream(),
   );
 
   return meta.cabecalho;
