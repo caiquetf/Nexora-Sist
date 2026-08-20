@@ -10,42 +10,42 @@
  * mudar e um deles esquecido.
  */
 @theme inline {
-  --color-background: var(--color-background);
-  --color-surface: var(--color-surface);
-  --color-surface-raised: var(--color-surface-raised);
-  --color-border: var(--color-border);
-  --color-border-control: var(--color-border-control);
-  --color-border-strong: var(--color-border-strong);
-  --color-text: var(--color-text);
-  --color-text-muted: var(--color-text-muted);
-  --color-primary: var(--color-primary);
-  --color-primary-hover: var(--color-primary-hover);
-  --color-primary-foreground: var(--color-primary-foreground);
-  --color-primary-text: var(--color-primary-text);
-  --color-primary-subtle: var(--color-primary-subtle);
-  --color-accent: var(--color-accent);
-  --color-accent-foreground: var(--color-accent-foreground);
-  --color-success: var(--color-success);
-  --color-success-foreground: var(--color-success-foreground);
-  --color-warning: var(--color-warning);
-  --color-warning-foreground: var(--color-warning-foreground);
-  --color-danger: var(--color-danger);
-  --color-danger-foreground: var(--color-danger-foreground);
-  --color-info: var(--color-info);
-  --color-info-foreground: var(--color-info-foreground);
-  --color-focus-ring: var(--color-focus-ring);
+  --color-background: var(--nx-c-background);
+  --color-surface: var(--nx-c-surface);
+  --color-surface-raised: var(--nx-c-surface-raised);
+  --color-border: var(--nx-c-border);
+  --color-border-control: var(--nx-c-border-control);
+  --color-border-strong: var(--nx-c-border-strong);
+  --color-text: var(--nx-c-text);
+  --color-text-muted: var(--nx-c-text-muted);
+  --color-primary: var(--nx-c-primary);
+  --color-primary-hover: var(--nx-c-primary-hover);
+  --color-primary-foreground: var(--nx-c-primary-foreground);
+  --color-primary-text: var(--nx-c-primary-text);
+  --color-primary-subtle: var(--nx-c-primary-subtle);
+  --color-accent: var(--nx-c-accent);
+  --color-accent-foreground: var(--nx-c-accent-foreground);
+  --color-success: var(--nx-c-success);
+  --color-success-foreground: var(--nx-c-success-foreground);
+  --color-warning: var(--nx-c-warning);
+  --color-warning-foreground: var(--nx-c-warning-foreground);
+  --color-danger: var(--nx-c-danger);
+  --color-danger-foreground: var(--nx-c-danger-foreground);
+  --color-info: var(--nx-c-info);
+  --color-info-foreground: var(--nx-c-info-foreground);
+  --color-focus-ring: var(--nx-c-focus-ring);
 
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+  --font-sans: var(--nx-font-sans);
+  --font-mono: var(--nx-font-mono);
 
-  --radius-sm: var(--radius-sm);
-  --radius-md: var(--radius-md);
-  --radius-lg: var(--radius-lg);
-  --radius-xl: var(--radius-xl);
+  --radius-sm: var(--nx-radius-sm);
+  --radius-md: var(--nx-radius-md);
+  --radius-lg: var(--nx-radius-lg);
+  --radius-xl: var(--nx-radius-xl);
 
-  --shadow-sm: var(--shadow-sm);
-  --shadow-md: var(--shadow-md);
-  --shadow-lg: var(--shadow-lg);
+  --shadow-sm: var(--nx-shadow-sm);
+  --shadow-md: var(--nx-shadow-md);
+  --shadow-lg: var(--nx-shadow-lg);
 }
 
 /**
@@ -69,15 +69,22 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-body {
-  margin: 0;
-  background-color: var(--color-background);
-  color: var(--color-text);
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
-  font-weight: var(--font-weight-regular);
-  line-height: var(--leading-normal);
-  -webkit-font-smoothing: antialiased;
+/*
+ * Em `@layer base`, e nao solto: fundo e cor de texto sao o PADRAO da pagina, e
+ * padrao e o que qualquer utilitario deve poder sobrepor. Fora de camada, este
+ * bloco venceria `bg-*` e `text-*` aplicados ao proprio `body`.
+ */
+@layer base {
+  body {
+    margin: 0;
+    background-color: var(--nx-c-background);
+    color: var(--nx-c-text);
+    font-family: var(--nx-font-sans);
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-regular);
+    line-height: var(--leading-normal);
+    -webkit-font-smoothing: antialiased;
+  }
 }
 
 /**
@@ -123,7 +130,7 @@ kbd,
 samp,
 pre,
 .nx-mono {
-  font-family: var(--font-mono);
+  font-family: var(--nx-font-mono);
   font-size: 0.9375em;
 }
 
@@ -147,20 +154,38 @@ pre,
  * inteiro e deixar o teclado sem saber onde esta.
  */
 :focus-visible {
-  outline: 2px solid var(--color-focus-ring);
+  outline: 2px solid var(--nx-c-focus-ring);
   outline-offset: 2px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--nx-radius-sm);
 }
 
-/** Alvo tocavel minimo: o NEXORA roda no Android. */
-button,
-[role="button"],
-a[href],
-input,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
+/*
+ * Nao acrescente aqui uma regra que defina `color` ou `background-color`.
+ *
+ * Tudo neste arquivo esta FORA de `@layer`, e declaracao sem camada vence
+ * TODAS as camadas - inclusive `utilities`, onde vivem `text-*` e `bg-*` do
+ * Tailwind. Especificidade nao entra na conta: `button { color: inherit }`
+ * derruba `.text-primary-foreground` mesmo tendo especificidade menor.
+ *
+ * Havia exatamente essa regra aqui, herdada de um reset que o proprio
+ * preflight do Tailwind ja faz - na camada certa. O efeito era TODO botao
+ * primario com texto escuro sobre fundo azul no tema claro: contraste 2:1,
+ * ilegivel. Passou por 40 testes de contraste (que medem os VALORES dos
+ * tokens), pelo E2E inteiro (que verifica comportamento) e por um teste que
+ * confere a ponte com o `@theme`. Nenhum deles pergunta que cor o pixel tem.
+ * So apareceu quando alguem abriu a tela e olhou.
+ *
+ * Reset de elemento vai para `@layer base`. Utilitario vence base; nada vence
+ * o que esta fora de camada.
+ */
+@layer base {
+  /* O preflight ja normaliza `font` e `color` em controles; o que falta e o
+     alvo tocavel, que e decisao nossa e nao do reset. */
+  button,
+  [role="button"],
+  a[href] {
+    touch-action: manipulation;
+  }
 }
 
 /**

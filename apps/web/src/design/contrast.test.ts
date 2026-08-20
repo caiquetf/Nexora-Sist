@@ -71,22 +71,22 @@ function contraste(a: string, b: string): number {
 
 /** Texto sobre fundo: minimo 4.5 (WCAG AA, texto normal). */
 const PARES_DE_TEXTO: readonly [string, string][] = [
-  ["--color-text", "--color-background"],
-  ["--color-text", "--color-surface"],
-  ["--color-text", "--color-surface-raised"],
-  ["--color-text-muted", "--color-background"],
-  ["--color-text-muted", "--color-surface"],
+  ["--nx-c-text", "--nx-c-background"],
+  ["--nx-c-text", "--nx-c-surface"],
+  ["--nx-c-text", "--nx-c-surface-raised"],
+  ["--nx-c-text-muted", "--nx-c-background"],
+  ["--nx-c-text-muted", "--nx-c-surface"],
   // O azul de TEXTO, contra o fundo. O de preenchimento tem outro criterio,
   // logo abaixo: la o que importa e o branco SOBRE ele.
-  ["--color-primary-text", "--color-background"],
-  ["--color-primary-text", "--color-surface"],
-  ["--color-primary-foreground", "--color-primary"],
-  ["--color-primary-foreground", "--color-primary-hover"],
-  ["--color-accent-foreground", "--color-accent"],
-  ["--color-success-foreground", "--color-success"],
-  ["--color-warning-foreground", "--color-warning"],
-  ["--color-danger-foreground", "--color-danger"],
-  ["--color-info-foreground", "--color-info"],
+  ["--nx-c-primary-text", "--nx-c-background"],
+  ["--nx-c-primary-text", "--nx-c-surface"],
+  ["--nx-c-primary-foreground", "--nx-c-primary"],
+  ["--nx-c-primary-foreground", "--nx-c-primary-hover"],
+  ["--nx-c-accent-foreground", "--nx-c-accent"],
+  ["--nx-c-success-foreground", "--nx-c-success"],
+  ["--nx-c-warning-foreground", "--nx-c-warning"],
+  ["--nx-c-danger-foreground", "--nx-c-danger"],
+  ["--nx-c-info-foreground", "--nx-c-info"],
 ];
 
 /**
@@ -100,11 +100,11 @@ const PARES_DE_INTERFACE: readonly [string, string][] = [
   // `--color-border` NAO entra: ele separa, nao delimita controle. Divisoria de
   // linha de tabela e decoracao, e o WCAG nao exige contraste dela - exigir
   // produziria a interface pesada que o documento de marca quer evitar.
-  ["--color-border-control", "--color-surface"],
-  ["--color-border-control", "--color-background"],
-  ["--color-border-strong", "--color-surface"],
-  ["--color-focus-ring", "--color-background"],
-  ["--color-focus-ring", "--color-surface"],
+  ["--nx-c-border-control", "--nx-c-surface"],
+  ["--nx-c-border-control", "--nx-c-background"],
+  ["--nx-c-border-strong", "--nx-c-surface"],
+  ["--nx-c-focus-ring", "--nx-c-background"],
+  ["--nx-c-focus-ring", "--nx-c-surface"],
 ];
 
 const temas: readonly [string, Map<string, string>][] = [
@@ -136,7 +136,7 @@ describe("contraste dos tokens", () => {
   it("todo token de cor resolve para um hexadecimal", () => {
     // Pega `var(--nao-existe)` e referencia circular antes de virarem uma cor
     // que o navegador simplesmente ignora, deixando o elemento sem estilo.
-    const cores = [...base.keys()].filter((k) => k.startsWith("--color-"));
+    const cores = [...base.keys()].filter((k) => k.startsWith("--nx-c-"));
     expect(cores.length).toBeGreaterThan(15);
     for (const nome of cores) {
       expect(() => cor(nome, new Map())).not.toThrow();
@@ -149,8 +149,9 @@ describe("contraste dos tokens", () => {
     // resultado seria texto escuro sobre fundo escuro, sem ninguem perceber ate
     // alguem trocar o tema.
     const doClaro = [...base.keys()].filter(
-      (k) => k.startsWith("--color-") && !k.startsWith("--color-focus"),
+      (k) => k.startsWith("--nx-c-") && !k.startsWith("--nx-c-focus"),
     );
+    expect(doClaro.length, "o filtro precisa encontrar tokens").toBeGreaterThan(15);
     const ausentes = doClaro.filter((k) => !escuro.has(k));
     expect(ausentes).toEqual([]);
   });
@@ -168,11 +169,89 @@ describe("ponte entre os tokens e o Tailwind", () => {
       GLOBALS.indexOf("@theme inline"),
       GLOBALS.indexOf("\n}", GLOBALS.indexOf("@theme inline")),
     );
-    const expostos = new Set([...bloco.matchAll(/(--color-[\w-]+):/g)].map((m) => m[1]!));
+    // O que o `@theme` EXPOE sao os nomes do Tailwind (`--color-x`); o que ele
+    // aponta sao os nossos tokens (`--nx-c-x`). Os dois prefixos precisam ser
+    // diferentes: com o mesmo nome dos dois lados, a declaracao vira
+    // `--color-x: var(--color-x)` - uma referencia circular que o navegador
+    // trata como valor invalido. O sintoma nao e um erro: e `color` caindo
+    // para o herdado, ou seja, texto escuro sobre botao azul. Foi assim que
+    // TODO botao primario do sistema ficou ilegivel no tema claro.
+    const apontados = new Set(
+      [...bloco.matchAll(/--color-[\w-]+: var\((--nx-c-[\w-]+)\)/g)].map((m) => m[1]!),
+    );
 
-    const semanticos = [...base.keys()].filter((k) => k.startsWith("--color-"));
-    const ausentes = semanticos.filter((k) => !expostos.has(k));
+    const semanticos = [...base.keys()].filter((k) => k.startsWith("--nx-c-"));
+    expect(semanticos.length).toBeGreaterThan(15);
+    const ausentes = semanticos.filter((k) => !apontados.has(k));
     expect(ausentes).toEqual([]);
+  });
+
+  it("nenhuma regra fora de camada pinta cor", () => {
+    // Declaracao FORA de `@layer` vence TODAS as camadas - inclusive
+    // `utilities`, onde vivem `text-*` e `bg-*`. Especificidade nao entra na
+    // conta: `button { color: inherit }` solto derruba
+    // `.text-primary-foreground` mesmo tendo especificidade menor.
+    //
+    // Havia exatamente isso aqui, e o efeito era TODO botao primario com texto
+    // escuro sobre azul no tema claro. Nenhum dos 40 testes de contraste pegou:
+    // eles medem os VALORES dos tokens, e o token estava certo o tempo todo.
+    //
+    // A varredura conta CHAVES, e nao usa expressao regular: `@media` dentro de
+    // `@layer` aninha, e um regex nao-guloso engole o bloco errado - a primeira
+    // versao deste teste passava com a regra defeituosa de volta no arquivo.
+    // Comentarios saem ANTES da contagem: os deste arquivo citam CSS de exemplo
+    // com chaves dentro (`button { color: inherit }`), e elas desequilibrariam
+    // a pilha - foi o que fez a segunda versao deste teste acusar o `body`, que
+    // ja estava na camada certa.
+    const css = GLOBALS.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    const foraDeCamada: string[] = [];
+    const pilha: boolean[] = []; // true = o bloco veio de uma at-rule
+    let prefixo = "";
+
+    for (let i = 0; i < css.length; i += 1) {
+      const c = css[i]!;
+      if (c === "{") {
+        pilha.push(prefixo.trimStart().startsWith("@"));
+        prefixo = "";
+      } else if (c === "}") {
+        pilha.pop();
+        prefixo = "";
+      } else if (c === ";") {
+        const declaracao = prefixo.trim();
+        const dentroDeAtRule = pilha.some(Boolean);
+        if (!dentroDeAtRule && /^(color|background-color)\s*:/.test(declaracao)) {
+          foraDeCamada.push(declaracao);
+        }
+        prefixo = "";
+      } else {
+        prefixo += c;
+      }
+    }
+
+    expect(
+      foraDeCamada,
+      "regra fora de @layer definindo cor: venceria os utilitarios do Tailwind",
+    ).toEqual([]);
+  });
+
+  it("nenhuma entrada do tema referencia a si mesma", () => {
+    // `--color-x: var(--color-x)` e uma referencia CIRCULAR. O navegador nao
+    // reclama: ele trata a variavel como invalida, e a propriedade que a usa
+    // cai para o valor herdado. Em `color`, isso significa que o texto do
+    // botao azul vira a cor do texto da pagina - escuro sobre azul, contraste
+    // 2:1, ilegivel. Passou por 40 testes de contraste e por um E2E inteiro,
+    // porque todos verificam os VALORES dos tokens, e nao se a cor chega ao
+    // elemento. So apareceu quando alguem olhou a tela.
+    const bloco = GLOBALS.slice(
+      GLOBALS.indexOf("@theme inline"),
+      GLOBALS.indexOf("\n}", GLOBALS.indexOf("@theme inline")),
+    );
+    const circulares = [...bloco.matchAll(/(--[\w-]+): var\((--[\w-]+)\)/g)]
+      .filter((m) => m[1] === m[2])
+      .map((m) => m[1]!);
+
+    expect(circulares, `referencias circulares: ${circulares.join(", ")}`).toEqual([]);
   });
 
   it("o tema aponta para a variavel, e nunca copia o valor", () => {

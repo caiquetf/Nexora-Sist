@@ -30,9 +30,9 @@
   --nx-white: #ffffff;
 
   /* ---- Semantico: tema claro ---- */
-  --color-background: var(--nx-slate-50);
-  --color-surface: var(--nx-white);
-  --color-surface-raised: var(--nx-white);
+  --nx-c-background: var(--nx-slate-50);
+  --nx-c-surface: var(--nx-white);
+  --nx-c-surface-raised: var(--nx-white);
   /**
    * Duas bordas, e a distincao nao e estetica.
    *
@@ -45,12 +45,12 @@
    * exige 3:1 - o cinza claro da marca mediria 1.48 ali, e o campo
    * praticamente sumiria para quem enxerga pouco, ou numa tela ao sol.
    */
-  --color-border: var(--nx-slate-300);
-  --color-border-control: #7c8aa0;
-  --color-border-strong: var(--nx-slate-500);
+  --nx-c-border: var(--nx-slate-300);
+  --nx-c-border-control: #7c8aa0;
+  --nx-c-border-strong: var(--nx-slate-500);
 
-  --color-text: var(--nx-slate-900);
-  --color-text-muted: var(--nx-slate-500);
+  --nx-c-text: var(--nx-slate-900);
+  --nx-c-text-muted: var(--nx-slate-500);
 
   /**
    * Dois azuis, e um nao substitui o outro.
@@ -66,35 +66,35 @@
    * como texto no escuro, o branco sobre ele caiu para 3.68 e o botao reprovou.
    * Um token servindo aos dois papeis nao tem solucao - so parece ter.
    */
-  --color-primary: var(--nx-blue-600);
-  --color-primary-hover: #1d4ed8;
-  --color-primary-foreground: var(--nx-white);
-  --color-primary-text: var(--nx-blue-600);
+  --nx-c-primary: var(--nx-blue-600);
+  --nx-c-primary-hover: #1d4ed8;
+  --nx-c-primary-foreground: var(--nx-white);
+  --nx-c-primary-text: var(--nx-blue-600);
   /* Azul claro serve a grafico, hover e realce - NUNCA a texto sobre fundo
      claro: mede 2.43 contra o fundo, muito abaixo do minimo de 4.5. */
-  --color-primary-subtle: var(--nx-blue-400);
+  --nx-c-primary-subtle: var(--nx-blue-400);
 
   /* Roxo = inteligencia e inovacao; azul = operacao. Nao deve dominar a tela. */
-  --color-accent: var(--nx-violet-600);
-  --color-accent-foreground: var(--nx-white);
+  --nx-c-accent: var(--nx-violet-600);
+  --nx-c-accent-foreground: var(--nx-white);
 
-  --color-success: #15803d;
-  --color-success-foreground: var(--nx-white);
-  --color-warning: #f59e0b;
+  --nx-c-success: #15803d;
+  --nx-c-success-foreground: var(--nx-white);
+  --nx-c-warning: #f59e0b;
   /* Texto ESCURO sobre ambar. Branco sobre #F59E0B mede 2.15 - reprova. O
      documento de marca nao especificava a cor do texto, e o padrao intuitivo
      (branco, como nas outras) seria ilegivel. */
-  --color-warning-foreground: var(--nx-slate-900);
-  --color-danger: #dc2626;
-  --color-danger-foreground: var(--nx-white);
-  --color-info: var(--nx-blue-600);
-  --color-info-foreground: var(--nx-white);
+  --nx-c-warning-foreground: var(--nx-slate-900);
+  --nx-c-danger: #dc2626;
+  --nx-c-danger-foreground: var(--nx-white);
+  --nx-c-info: var(--nx-blue-600);
+  --nx-c-info-foreground: var(--nx-white);
 
-  --color-focus-ring: var(--nx-blue-600);
+  --nx-c-focus-ring: var(--nx-blue-600);
 
   /* ---- Tipografia ---- */
-  --font-sans: var(--font-plus-jakarta), system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, "SFMono-Regular", monospace;
+  --nx-font-sans: var(--font-plus-jakarta), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --nx-font-mono: var(--font-jetbrains-mono), ui-monospace, "SFMono-Regular", monospace;
 
   --font-weight-regular: 400;
   --font-weight-medium: 500;
@@ -128,17 +128,17 @@
   --space-16: 4rem;
 
   /* ---- Raio ---- */
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --radius-full: 9999px;
+  --nx-radius-sm: 4px;
+  --nx-radius-md: 8px;
+  --nx-radius-lg: 12px;
+  --nx-radius-xl: 16px;
+  --nx-radius-full: 9999px;
 
   /* ---- Sombra: discreta. A interface se estrutura por contraste, espaco e
      borda sutil, nao por profundidade. ---- */
-  --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.05);
-  --shadow-md: 0 2px 8px -2px rgb(15 23 42 / 0.08);
-  --shadow-lg: 0 8px 24px -8px rgb(15 23 42 / 0.12);
+  --nx-shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.05);
+  --nx-shadow-md: 0 2px 8px -2px rgb(15 23 42 / 0.08);
+  --nx-shadow-lg: 0 8px 24px -8px rgb(15 23 42 / 0.12);
 
   /* ---- Movimento ---- */
   --duration-fast: 150ms;
@@ -166,42 +166,42 @@
  * branco), onde o contraste que importa e o do texto sobre ele, e esse passa.
  */
 :root[data-theme="dark"] {
-  --color-background: #0b1120;
-  --color-surface: #111827;
-  --color-surface-raised: #1e293b;
-  --color-border: #475569;
-  --color-border-control: #6b7b90;
-  --color-border-strong: #64748b;
+  --nx-c-background: #0b1120;
+  --nx-c-surface: #111827;
+  --nx-c-surface-raised: #1e293b;
+  --nx-c-border: #475569;
+  --nx-c-border-control: #6b7b90;
+  --nx-c-border-strong: #64748b;
 
-  --color-text: var(--nx-slate-50);
-  --color-text-muted: #94a3b8;
+  --nx-c-text: var(--nx-slate-50);
+  --nx-c-text-muted: #94a3b8;
 
   /* O preenchimento continua sendo o azul da marca: o branco sobre ele
      mede 5.17, e ele proprio se destaca do fundo escuro (3.64). O AZUL DE
      TEXTO e que precisa clarear - #2563EB como texto no escuro mede 3.64. */
-  --color-primary: var(--nx-blue-600);
-  --color-primary-hover: #1d4ed8;
-  --color-primary-foreground: var(--nx-white);
-  --color-primary-text: var(--nx-blue-400);
-  --color-primary-subtle: var(--nx-blue-400);
+  --nx-c-primary: var(--nx-blue-600);
+  --nx-c-primary-hover: #1d4ed8;
+  --nx-c-primary-foreground: var(--nx-white);
+  --nx-c-primary-text: var(--nx-blue-400);
+  --nx-c-primary-subtle: var(--nx-blue-400);
 
-  --color-accent: var(--nx-violet-400);
-  --color-accent-foreground: var(--nx-slate-900);
+  --nx-c-accent: var(--nx-violet-400);
+  --nx-c-accent-foreground: var(--nx-slate-900);
 
-  --color-success: #22c55e;
-  --color-success-foreground: var(--nx-slate-900);
-  --color-warning: #fbbf24;
-  --color-warning-foreground: var(--nx-slate-900);
-  --color-danger: #ef4444;
-  --color-danger-foreground: var(--nx-slate-900);
-  --color-info: var(--nx-blue-600);
-  --color-info-foreground: var(--nx-white);
+  --nx-c-success: #22c55e;
+  --nx-c-success-foreground: var(--nx-slate-900);
+  --nx-c-warning: #fbbf24;
+  --nx-c-warning-foreground: var(--nx-slate-900);
+  --nx-c-danger: #ef4444;
+  --nx-c-danger-foreground: var(--nx-slate-900);
+  --nx-c-info: var(--nx-blue-600);
+  --nx-c-info-foreground: var(--nx-white);
 
-  --color-focus-ring: var(--nx-blue-400);
+  --nx-c-focus-ring: var(--nx-blue-400);
 
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
-  --shadow-md: 0 2px 8px -2px rgb(0 0 0 / 0.5);
-  --shadow-lg: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+  --nx-shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --nx-shadow-md: 0 2px 8px -2px rgb(0 0 0 / 0.5);
+  --nx-shadow-lg: 0 8px 24px -8px rgb(0 0 0 / 0.6);
 }
 
 /**
@@ -213,41 +213,41 @@
  */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --color-background: #0b1120;
-    --color-surface: #111827;
-    --color-surface-raised: #1e293b;
-    --color-border: #475569;
-    --color-border-control: #6b7b90;
-    --color-border-strong: #64748b;
+    --nx-c-background: #0b1120;
+    --nx-c-surface: #111827;
+    --nx-c-surface-raised: #1e293b;
+    --nx-c-border: #475569;
+    --nx-c-border-control: #6b7b90;
+    --nx-c-border-strong: #64748b;
 
-    --color-text: var(--nx-slate-50);
-    --color-text-muted: #94a3b8;
+    --nx-c-text: var(--nx-slate-50);
+    --nx-c-text-muted: #94a3b8;
 
     /* O preenchimento continua sendo o azul da marca: o branco sobre ele
        mede 5.17, e ele proprio se destaca do fundo escuro (3.64). O AZUL DE
        TEXTO e que precisa clarear - #2563EB como texto no escuro mede 3.64. */
-    --color-primary: var(--nx-blue-600);
-    --color-primary-hover: #1d4ed8;
-    --color-primary-foreground: var(--nx-white);
-    --color-primary-text: var(--nx-blue-400);
-    --color-primary-subtle: var(--nx-blue-400);
+    --nx-c-primary: var(--nx-blue-600);
+    --nx-c-primary-hover: #1d4ed8;
+    --nx-c-primary-foreground: var(--nx-white);
+    --nx-c-primary-text: var(--nx-blue-400);
+    --nx-c-primary-subtle: var(--nx-blue-400);
 
-    --color-accent: var(--nx-violet-400);
-    --color-accent-foreground: var(--nx-slate-900);
+    --nx-c-accent: var(--nx-violet-400);
+    --nx-c-accent-foreground: var(--nx-slate-900);
 
-    --color-success: #22c55e;
-    --color-success-foreground: var(--nx-slate-900);
-    --color-warning: #fbbf24;
-    --color-warning-foreground: var(--nx-slate-900);
-    --color-danger: #ef4444;
-    --color-danger-foreground: var(--nx-slate-900);
-    --color-info: var(--nx-blue-600);
-    --color-info-foreground: var(--nx-white);
+    --nx-c-success: #22c55e;
+    --nx-c-success-foreground: var(--nx-slate-900);
+    --nx-c-warning: #fbbf24;
+    --nx-c-warning-foreground: var(--nx-slate-900);
+    --nx-c-danger: #ef4444;
+    --nx-c-danger-foreground: var(--nx-slate-900);
+    --nx-c-info: var(--nx-blue-600);
+    --nx-c-info-foreground: var(--nx-white);
 
-    --color-focus-ring: var(--nx-blue-400);
+    --nx-c-focus-ring: var(--nx-blue-400);
 
-    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
-    --shadow-md: 0 2px 8px -2px rgb(0 0 0 / 0.5);
-    --shadow-lg: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+    --nx-shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+    --nx-shadow-md: 0 2px 8px -2px rgb(0 0 0 / 0.5);
+    --nx-shadow-lg: 0 8px 24px -8px rgb(0 0 0 / 0.6);
   }
 }
