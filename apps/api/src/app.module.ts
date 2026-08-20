@@ -11,13 +11,26 @@ import { CompaniesModule } from "./companies/companies.module";
 import { PermissionsModule } from "./permissions/permissions.module";
 import { AuditModule } from "./audit/audit.module";
 import { ExportModule } from "./export/export.module";
+import { RegistryModule } from "@nexora/module-registry";
 
 /**
  * Composicao da aplicacao.
  *
- * A partir da Fase 2 os modulos de negocio sao registrados dinamicamente a
- * partir do manifesto (MODULE_SYSTEM.md 5), e nao listados aqui a mao. O kernel
- * nunca importa um modulo de negocio diretamente.
+ * Os modulos de negocio sao listados AQUI, a mao, e isso e a decisao - nao uma
+ * pendencia. O comentario anterior prometia registro dinamico a partir do
+ * manifesto; `MODULE_SYSTEM.md` 5 conta por que essa promessa caiu: com
+ * multiempresa na frente, o modulo pode estar ativo para a empresa A e inativo
+ * para a B ao mesmo tempo, entao as ROTAS precisam existir de qualquer forma.
+ * Registro dinamico nao resolveria o problema real e ainda traria um grafo de
+ * injecao mutavel em tempo de execucao.
+ *
+ * O que muda sem restart e a ATIVACAO por empresa - uma linha em
+ * `company_modules` que o `@RequiresModule` consulta a cada requisicao.
+ *
+ * "O kernel nunca importa um modulo de negocio" continua valendo, e e sobre
+ * `packages/core`: e la que a regra e testada. Este arquivo e a raiz de
+ * COMPOSICAO da aplicacao - o unico lugar cujo trabalho e justamente saber
+ * quais pecas existem nesta instalacao.
  */
 @Module({
   imports: [
@@ -32,6 +45,11 @@ import { ExportModule } from "./export/export.module";
     AuditModule,
     ExportModule,
     HealthModule,
+
+    // Modulos de negocio. Cada um traz os proprios controllers; as rotas sao
+    // registradas na PARTIDA, e a ativacao por empresa muda a resposta do
+    // guard, nao a existencia da rota (MODULE_SYSTEM.md 5).
+    RegistryModule,
   ],
 })
 export class AppModule implements NestModule {

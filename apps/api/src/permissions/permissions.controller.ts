@@ -1,10 +1,13 @@
+import {
+  Ctx,
+  type RequestContext,
+  RequiresLicense,
+  RequiresPermission,
+  ZodValidationPipe,
+} from "@nexora/api-kit";
 import { Body, Controller, Get, Put, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { updatePermissionsSchema, type UpdatePermissionsInput } from "@nexora/contracts";
-import { RequiresPermission } from "../auth/permissions.decorator";
-import { ZodValidationPipe } from "../common/zod-validation.pipe";
-import { Ctx, type RequestContext } from "../context/request-context";
-import { RequiresLicense } from "../licensing/license.decorators";
 import { PermissionsService } from "./permissions.service";
 
 @Controller("permissions")

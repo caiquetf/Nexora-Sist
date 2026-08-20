@@ -1,8 +1,8 @@
+import { LICENSE_CAPABILITY, LICENSE_EXEMPT, type RequiredCapability } from "@nexora/api-kit";
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { ApiErrorCode } from "@nexora/contracts";
 import type { Request } from "express";
-import { LICENSE_CAPABILITY, LICENSE_EXEMPT, type RequiredCapability } from "./license.decorators";
 import { LicenseService } from "./license.service";
 
 /** Metodos que mudam estado. O resto e leitura, e leitura nunca depende de licenca. */

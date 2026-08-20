@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { createBranchSchema, updateBranchSchema, updateCompanySchema } from "@nexora/contracts";
 import { chamarApi, falha } from "../../../lib/acoes";
 import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
@@ -72,7 +73,9 @@ export async function criarFilial(
   if (!resultado.ok) return falha(resultado.error);
 
   revalidatePath("/empresa");
-  return { ok: true, mensagem: "Filial criada." };
+  // Volta para a empresa, onde a filial nova aparece na lista. Ficar no
+  // formulario com os campos limpos le como "nao salvou".
+  redirect("/empresa");
 }
 
 export async function atualizarFilial(

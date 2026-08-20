@@ -47,6 +47,9 @@ importers:
       '@nestjs/swagger':
         specifier: ^11.4.7
         version: 11.4.7(@nestjs/common@11.2.1(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.1)(reflect-metadata@0.2.2)
+      '@nexora/api-kit':
+        specifier: workspace:*
+        version: link:../../packages/api-kit
       '@nexora/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -123,6 +126,9 @@ importers:
       '@nexora/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@nexora/module-registry':
+        specifier: workspace:*
+        version: link:../../modules/registry
       next:
         specifier: ^15.5.4
         version: 15.5.23(@playwright/test@1.62.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -193,6 +199,15 @@ importers:
 
   modules/registry:
     dependencies:
+      '@nestjs/common':
+        specifier: ^11.1.6
+        version: 11.2.1(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nexora/api-kit':
+        specifier: workspace:*
+        version: link:../../packages/api-kit
+      '@nexora/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@nexora/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -206,6 +221,9 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
       '@types/node':
         specifier: ^22.20.1
         version: 22.20.1
@@ -218,6 +236,37 @@ importers:
       pg:
         specifier: ^8.23.0
         version: 8.23.0
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.1)(jiti@2.7.0)(jsdom@30.0.1(@noble/hashes@1.8.0))(lightningcss@1.32.0)(tsx@4.23.12)
+
+  packages/api-kit:
+    dependencies:
+      '@nestjs/common':
+        specifier: ^11.1.6
+        version: 11.2.1(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nexora/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@nexora/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      '@vitest/coverage-v8':
+        specifier: ^3.2.7
+        version: 3.2.7(vitest@3.2.7(@types/node@22.20.1)(jiti@2.7.0)(jsdom@30.0.1(@noble/hashes@1.8.0))(lightningcss@1.32.0)(tsx@4.23.12))
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

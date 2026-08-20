@@ -1,3 +1,4 @@
+import { Ctx, type RequestContext, RequiresPermission, ZodValidationPipe } from "@nexora/api-kit";
 import {
   Body,
   Controller,
@@ -18,9 +19,6 @@ import {
   type ListUsersQuery,
   type UpdateUserInput,
 } from "@nexora/contracts";
-import { RequiresPermission } from "../auth/permissions.decorator";
-import { ZodValidationPipe } from "../common/zod-validation.pipe";
-import { Ctx, type RequestContext } from "../context/request-context";
 import { UsersService } from "./users.service";
 
 @Controller("users")

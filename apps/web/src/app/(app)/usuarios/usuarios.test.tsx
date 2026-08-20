@@ -13,11 +13,22 @@ import { ESTADO_INICIAL, TRACE_LOCAL, type EstadoDeFormulario } from "../../../l
  */
 
 const empurrar = vi.fn();
+const redirecionou = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: empurrar }),
   usePathname: () => "/usuarios",
   useSearchParams: () => new URLSearchParams("search=ana&page=2"),
+  // O `redirect` de verdade lanca uma excecao de controle do Next, que aqui
+  // pararia o caso antes das asserticoes. O dublê registra o destino.
+  redirect: (destino: string) => redirecionou(destino),
 }));
+
+const chamarApi = vi.fn();
+vi.mock("../../../lib/acoes", async (original) => ({
+  ...(await original<typeof import("../../../lib/acoes")>()),
+  chamarApi: (...a: unknown[]) => chamarApi(...a),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...resto }: { href: string; children: React.ReactNode }) => (
@@ -176,5 +187,46 @@ describe("formulario", () => {
     );
     // Sem a frase, "nenhuma marcada" parece "sem acesso a nada".
     expect(screen.getByText(/alcanca todas as filiais/i)).toBeTruthy();
+  });
+});
+
+describe("depois de criar", () => {
+  it("vai para a ficha de quem foi criado, e nao fica no formulario vazio", async () => {
+    // Campos limpos com uma mensagem verde em cima leem como "nao salvou" para
+    // quem nao esta lendo a mensagem com atencao - e o operador cadastra a
+    // mesma pessoa de novo.
+    const { criarUsuario } = await import("./acoes");
+    chamarApi.mockResolvedValue({ ok: true, data: { id: "u-novo" } });
+
+    const dados = new FormData();
+    dados.set("email", "novo@exemplo.com.br");
+    dados.set("name", "Pessoa Nova");
+    dados.set("password", "uma-frase-bem-longa");
+    dados.set("role", "operator");
+
+    await criarUsuario({ ok: true }, dados);
+
+    expect(redirecionou).toHaveBeenCalledWith("/usuarios/u-novo");
+  });
+
+  it("nao redireciona quando a API recusa", async () => {
+    // Sair da tela levaria embora o que a pessoa digitou.
+    const { criarUsuario } = await import("./acoes");
+    redirecionou.mockClear();
+    chamarApi.mockResolvedValue({
+      ok: false,
+      error: { code: "CONFLICT", message: "E-mail já usado", details: [], traceId: "t-1" },
+    });
+
+    const dados = new FormData();
+    dados.set("email", "novo@exemplo.com.br");
+    dados.set("name", "Pessoa Nova");
+    dados.set("password", "uma-frase-bem-longa");
+    dados.set("role", "operator");
+
+    const estado = await criarUsuario({ ok: true }, dados);
+
+    expect(redirecionou).not.toHaveBeenCalled();
+    expect(estado.ok).toBe(false);
   });
 });

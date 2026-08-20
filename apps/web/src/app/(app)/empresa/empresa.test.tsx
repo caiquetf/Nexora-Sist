@@ -28,11 +28,15 @@ vi.mock("../../../lib/sessao-servidor", () => ({
   exigirSessao: () => sessaoAtual(),
   pode: (sessao: Sessao, chave: string) => sessao.permissions.includes(chave),
 }));
+const redirecionou = vi.fn();
 vi.mock("next/navigation", () => ({
   notFound: () => naoEncontrado(),
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/empresa",
   useSearchParams: () => new URLSearchParams(),
+  // O `redirect` de verdade lanca uma excecao de controle do Next, que aqui
+  // pararia o caso antes das asserticoes. O dublê registra o destino.
+  redirect: (destino: string) => redirecionou(destino),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/link", () => ({
@@ -249,5 +253,23 @@ describe("filiais", () => {
 
     render(await EmpresaPage());
     expect(screen.getByText(/teto atingido/i)).toBeTruthy();
+  });
+});
+
+describe("depois de criar a filial", () => {
+  it("volta para a empresa, onde a filial nova aparece", async () => {
+    // Ficar no formulario com os campos limpos le como "nao salvou", e o
+    // operador cadastra a mesma filial de novo - com o codigo ja em uso.
+    const { criarFilial } = await import("./acoes");
+    redirecionou.mockClear();
+    chamarApi.mockResolvedValue({ ok: true, data: { id: "f-nova" } });
+
+    const dados = new FormData();
+    dados.set("code", "002");
+    dados.set("name", "Filial Centro");
+
+    await criarFilial({ ok: true }, dados);
+
+    expect(redirecionou).toHaveBeenCalledWith("/empresa");
   });
 });

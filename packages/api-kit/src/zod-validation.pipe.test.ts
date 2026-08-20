@@ -1,8 +1,7 @@
+import { ZodValidationPipe } from "./zod-validation.pipe.js";
 import { BadRequestException } from "@nestjs/common";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { ZodValidationPipe } from "./zod-validation.pipe";
-
 const schema = z.object({
   sku: z.string().min(1),
   price: z.string().regex(/^\d+(\.\d+)?$/, "deve ser um numero decimal em texto"),

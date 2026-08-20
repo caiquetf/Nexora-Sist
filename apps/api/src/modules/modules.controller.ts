@@ -1,10 +1,8 @@
+import { Ctx, type RequestContext, RequiresPermission, ZodValidationPipe } from "@nexora/api-kit";
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from "@nestjs/common";
 import { ModuleActivationError } from "@nexora/core";
 import { BadRequestException } from "@nestjs/common";
 import { z } from "zod";
-import { ZodValidationPipe } from "../common/zod-validation.pipe";
-import { Ctx, type RequestContext } from "../context/request-context";
-import { RequiresPermission } from "../auth/permissions.decorator";
 import { ModulesService } from "./modules.service";
 import { LicenseService } from "../licensing/license.service";
 

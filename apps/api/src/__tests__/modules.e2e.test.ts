@@ -1,3 +1,4 @@
+import { Ctx, type RequestContext, RequiresModule, RequiresPermission } from "@nexora/api-kit";
 import { companyModules, defineModule, type ModuleManifest } from "@nexora/core";
 import { Test } from "@nestjs/testing";
 import { eq } from "drizzle-orm";
@@ -8,11 +9,8 @@ import { configureApp } from "../app.setup";
 import { LicenseService } from "../licensing/license.service";
 import { loadEnv } from "../config/env";
 import { ENGINE_VERSION_TOKEN, INSTALLED_MODULES_TOKEN } from "../modules/installed";
-import { RequiresModule } from "../modules/module.decorator";
 import { Controller, Get, Logger } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { Ctx, type RequestContext } from "../context/request-context";
-import { RequiresPermission } from "../auth/permissions.decorator";
 import { APP_DATABASE_URL, ADMIN_DATABASE_URL, resetDatabase, seedUser } from "./app.harness";
 import { createDatabase, createPool, runMigrations, type Database } from "@nexora/core";
 import { migrationsDirectory } from "../config/paths";

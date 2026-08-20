@@ -50,7 +50,16 @@ export class ScopedDb {
     return condition ? (and(scoped, condition) as SQL) : scoped;
   }
 
-  /** `SELECT * FROM <table> WHERE company_id = <escopo> AND <condicao>`. */
+  /**
+   * `SELECT * FROM <table> WHERE company_id = <escopo> AND <condicao>`.
+   *
+   * O retorno vem com a linha frouxamente tipada, e nao ha como apertar isso
+   * daqui: o `.from()` do Drizzle passa a tabela por um tipo condicional que
+   * nao resolve para um generico, e `TenantTable` precisa ser generico para
+   * aceitar a tabela de qualquer modulo. Quem chama estreita com
+   * `typeof <tabela>.$inferSelect` - uma vez, no repositorio, e nao por
+   * consulta.
+   */
   selectFrom(table: TenantTable, condition?: SQL) {
     return this.executor.select().from(table).where(this.where(table, condition));
   }

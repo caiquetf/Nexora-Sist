@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { createUserSchema, updateUserSchema } from "@nexora/contracts";
 import { chamarApi, falha } from "../../../lib/acoes";
 import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
@@ -32,11 +33,16 @@ export async function criarUsuario(
   });
   if (!entrada.success) return doZod(entrada.error);
 
-  const resultado = await chamarApi("/users", { method: "POST", body: entrada.data });
+  const resultado = await chamarApi<{ id: string }>("/users", {
+    method: "POST",
+    body: entrada.data,
+  });
   if (!resultado.ok) return falha(resultado.error);
 
   revalidatePath("/usuarios");
-  return { ok: true, mensagem: "Usuário criado." };
+  // Vai para a ficha de quem acabou de ser criado, e nao fica no formulario:
+  // campos limpos com uma mensagem verde em cima leem como "nao salvou".
+  redirect(`/usuarios/${resultado.data.id}`);
 }
 
 export async function atualizarUsuario(

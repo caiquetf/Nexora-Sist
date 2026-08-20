@@ -46,6 +46,45 @@ modules/sales/
 Regra: **tudo que é do módulo mora no módulo.** Nenhuma tabela de vendas em
 `database/migrations/`; nenhuma permissão de vendas no kernel.
 
+### 2.1 O que o módulo importa — e o que o primeiro cobrou
+
+O módulo traz os próprios controllers, e todo controller precisa dos mesmos
+decoradores: permissão, módulo exigido, isenção de licença, contexto da
+requisição, validação de entrada, token do banco. Eles moravam dentro de
+`apps/api/src`, **onde nenhum módulo alcança** — a regra 1 da §6 proíbe.
+
+A saída fácil seria escrever os controllers do módulo dentro da aplicação. E,
+cedendo uma vez, cederiam todos: o monólito modular para de ser modular
+exatamente assim. A saída certa foi extrair **`@nexora/api-kit`**.
+
+| Pacote              | O que é                                                       | Quem depende |
+| ------------------- | ------------------------------------------------------------- | ------------ |
+| `@nexora/core`      | domínio, persistência, licenciamento — **sem framework HTTP** | todos        |
+| `@nexora/contracts` | formato do que cruza a fronteira HTTP do kernel               | API, web     |
+| `@nexora/api-kit`   | os decoradores NestJS que toda rota usa                       | API, módulos |
+
+`@nexora/core` não podia hospedar isso: o kernel de domínio não depende de
+framework HTTP, e há teste de arquitetura que reprova se depender. E o
+`api-kit` guarda apenas **declarações** — `AuthGuard`, `LicenseGuard` e o
+`DatabaseModule` continuam na aplicação, porque quem os configura é a
+instalação.
+
+A fronteira virou teste: `nenhum modulo de negocio importa de dentro da
+aplicacao`, em `architecture.test.ts`.
+
+### 2.2 Telas: ainda na aplicação
+
+As rotas do App Router precisam existir sob `apps/web/src/app`, e as telas do
+módulo usam o `ui/` e o `lib/` da aplicação web. Extrair um pacote de interface
+para um único consumidor seria generalidade especulativa; o momento certo é
+quando o **segundo** módulo precisar dele, e aí o custo se paga.
+
+O que já está separado é o que importa para não repetir regra: os schemas Zod de
+validação vêm do módulo, por um ponto de entrada **sem framework**
+(`@nexora/module-registry/contracts`). O barril principal exporta o `@Module` do
+NestJS — importá-lo do lado do navegador arrastaria megabytes de framework de
+servidor para o bundle de uma tela que só precisa de um schema.
+
 ---
 
 ## 3. Manifesto

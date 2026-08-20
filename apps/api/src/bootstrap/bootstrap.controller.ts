@@ -1,3 +1,4 @@
+import { LicenseExempt, ZodValidationPipe } from "@nexora/api-kit";
 import {
   Body,
   Controller,
@@ -11,11 +12,8 @@ import {
 import type { Request } from "express";
 import { Public } from "../auth/public.decorator";
 import { RateLimit } from "../auth/rate-limit.guard";
-import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { bootstrapSchema, type BootstrapInput } from "./bootstrap.dto";
 import { BootstrapService } from "./bootstrap.service";
-import { LicenseExempt } from "../licensing/license.decorators";
-
 /**
  * Instalacao inicial.
  *

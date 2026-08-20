@@ -1,4 +1,10 @@
 import {
+  REQUIRED_MODULE,
+  REQUIRED_PERMISSION,
+  type RequestWithContext,
+  setRequestContext,
+} from "@nexora/api-kit";
+import {
   CanActivate,
   ExecutionContext,
   ForbiddenException,
@@ -19,13 +25,10 @@ import {
 } from "@nexora/core";
 import { and, eq, isNull } from "drizzle-orm";
 import { DATABASE } from "../persistence/database.module";
-import { setRequestContext, type RequestWithContext } from "../context/request-context";
 import { IS_PUBLIC } from "./public.decorator";
-import { REQUIRED_PERMISSION } from "./permissions.decorator";
 import { AuthService } from "./auth.service";
 import { KeysService } from "./keys.service";
 import { ModulesService } from "../modules/modules.service";
-import { REQUIRED_MODULE } from "../modules/module.decorator";
 import { LicenseService } from "../licensing/license.service";
 
 /**

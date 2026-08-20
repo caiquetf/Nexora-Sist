@@ -6,10 +6,11 @@ import {
   createDatabase,
   createPool,
   hashPassword,
-  runMigrations,
+  runAllMigrations,
   userCompanyAccess,
   users,
   type Database,
+  type MigrationSource,
   type Role,
 } from "@nexora/core";
 import { sql } from "drizzle-orm";
@@ -19,11 +20,18 @@ import { AppModule } from "../app.module";
 import { configureApp } from "../app.setup";
 import { LicenseService } from "../licensing/license.service";
 import { loadEnv } from "../config/env";
+import { existsSync } from "node:fs";
+import { INSTALLED_MODULES } from "../modules/installed";
 
 // Sem `import.meta`: a API compila para CommonJS, e o vitest roda com o
 // diretorio do pacote como cwd.
 const MIGRATIONS_DIR =
   process.env.MIGRATIONS_DIR ?? resolve(process.cwd(), "../../database/migrations");
+// A partir do primeiro modulo de negocio o banco de teste precisa das tabelas
+// DELE tambem: a aplicacao sob teste inclui os controllers do modulo, e uma
+// suite que rodasse so com o schema do kernel provaria o gate de rota e nada do
+// que ha atras dele.
+const MODULES_DIR = process.env.MODULES_DIR ?? resolve(process.cwd(), "../../modules");
 
 /**
  * Duas conexoes, com papeis diferentes - a mesma separacao da producao.
@@ -37,10 +45,75 @@ const MIGRATIONS_DIR =
  * quebrada passava despercebida - foi assim que a leitura das concessoes de
  * permissao ficou invisivel em producao com todos os testes verdes.
  */
-export const ADMIN_DATABASE_URL =
+/**
+ * Banco PROPRIO da suite da API.
+ *
+ * As URLs de ambiente dizem onde e o servidor e com quais papeis conectar; o
+ * nome do banco sai delas. A razao e concreta e ja custou uma quebra: a partir
+ * do primeiro modulo de negocio esta suite aplica tambem as migrations DO
+ * MODULO, e enquanto ela usava o mesmo `nexora_test` do kernel, as tabelas do
+ * modulo passavam a existir la. O teste de backup do kernel entao copiava um
+ * banco com tabelas que o schema do kernel nao conhece, e o `pg_restore`
+ * falhava com "relation does not exist" - num pacote que nao tinha mudado.
+ *
+ * Cada pacote com o banco que o codigo dele espera: sem ordem de execucao
+ * escondida entre suites.
+ */
+const NOME_DO_BANCO = process.env.TEST_API_DATABASE ?? "nexora_api_test";
+
+function comBanco(url: string, banco: string): string {
+  const u = new URL(url);
+  u.pathname = `/${banco}`;
+  return u.toString();
+}
+
+const ADMIN_BASE =
   process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://nexora@127.0.0.1:5432/nexora_test";
-export const APP_DATABASE_URL =
+const APP_BASE =
   process.env.TEST_APP_DATABASE_URL ?? "postgresql://nexora_app@127.0.0.1:5432/nexora_test";
+
+export const ADMIN_DATABASE_URL = comBanco(ADMIN_BASE, NOME_DO_BANCO);
+export const APP_DATABASE_URL = comBanco(APP_BASE, NOME_DO_BANCO);
+
+/**
+ * Cria o banco se ele ainda nao existe.
+ *
+ * Sem `DROP`: cada arquivo de teste monta o proprio harness, e derrubar o banco
+ * a cada um custaria as migrations inteiras por arquivo. A limpeza entre casos
+ * e o `reset()`.
+ */
+async function garantirBanco(): Promise<void> {
+  const manutencao = createPool(comBanco(ADMIN_BASE, "postgres"), 1);
+  try {
+    const db = createDatabase(manutencao);
+    const { rows } = await db.execute<{ existe: string }>(
+      sql`SELECT 1 AS existe FROM pg_database WHERE datname = ${NOME_DO_BANCO}`,
+    );
+    if (rows.length === 0) {
+      await db.execute(sql.raw(`CREATE DATABASE "${NOME_DO_BANCO}"`));
+    }
+  } finally {
+    await manutencao.end();
+  }
+}
+
+/**
+ * Kernel primeiro, modulos depois - a mesma ordem da producao.
+ *
+ * A lista de modulos sai de `INSTALLED_MODULES`, e nao de uma constante escrita
+ * aqui: um modulo novo entra no banco de teste sozinho, e ninguem descobre que
+ * esqueceu de acrescenta-lo por um erro de "relation does not exist" no meio de
+ * outra coisa.
+ */
+function origensDeMigration(): MigrationSource[] {
+  const origens: MigrationSource[] = [{ id: "kernel", directory: MIGRATIONS_DIR }];
+  for (const manifesto of INSTALLED_MODULES) {
+    if (manifesto.id === "core") continue;
+    const diretorio = resolve(MODULES_DIR, manifesto.id, "src/migrations");
+    if (existsSync(diretorio)) origens.push({ id: manifesto.id, directory: diretorio });
+  }
+  return origens;
+}
 
 export interface Harness {
   readonly app: INestApplication;
@@ -107,9 +180,11 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   if (options.licenseFilePath) process.env.LICENSE_FILE_PATH = options.licenseFilePath;
   else delete process.env.LICENSE_FILE_PATH;
 
+  await garantirBanco();
+
   const adminPool = createPool(ADMIN_DATABASE_URL, 5);
   const db = createDatabase(adminPool);
-  await runMigrations(db, MIGRATIONS_DIR);
+  await runAllMigrations(db, origensDeMigration());
   await grantAppPrivileges(db);
 
   const appPool = createPool(APP_DATABASE_URL, 5);

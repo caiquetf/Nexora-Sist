@@ -1,7 +1,6 @@
+import { RequiresModule, RequiresPermission } from "@nexora/api-kit";
 import { generateKeyPairSync } from "node:crypto";
 import { Controller, Get } from "@nestjs/common";
-import { RequiresModule } from "../modules/module.decorator";
-import { RequiresPermission } from "../auth/permissions.decorator";
 import {
   companyModules,
   installation,

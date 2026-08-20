@@ -1,3 +1,4 @@
+import { Ctx, type RequestContext, RequiresPermission, ZodValidationPipe } from "@nexora/api-kit";
 import {
   Body,
   Controller,
@@ -22,9 +23,6 @@ import {
   type UpdateCompanyInput,
 } from "@nexora/contracts";
 import { z } from "zod";
-import { RequiresPermission } from "../auth/permissions.decorator";
-import { ZodValidationPipe } from "../common/zod-validation.pipe";
-import { Ctx, type RequestContext } from "../context/request-context";
 import { CompaniesService } from "./companies.service";
 
 // `booleanoDeQueryCom` e nao `z.coerce.boolean()`: `Boolean("false")` e `true`,

@@ -150,6 +150,37 @@ describe("fronteiras da arquitetura", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("nenhum modulo de negocio importa de dentro da aplicacao", () => {
+    // A regra que o primeiro modulo cobrou. `MODULE_SYSTEM.md` 2 diz que o
+    // modulo traz os proprios controllers; os decoradores que toda rota precisa
+    // moravam em `apps/api/src`, onde nenhum modulo alcanca. A saida FACIL seria
+    // escrever os controllers do modulo dentro da aplicacao - e, cedendo uma
+    // vez, cederiam todos: o monolito modular para de ser modular exatamente
+    // assim. A saida certa foi `@nexora/api-kit`.
+    //
+    // Vale nos dois sentidos: o modulo tambem nao pode alcancar o interior de um
+    // pacote, so o indice publico dele (regra 3 da tabela da secao 6).
+    const modulesDir = join(ROOT, "modules");
+    const modules = safeStat(modulesDir)
+      ? readdirSync(modulesDir).filter((d) => safeStat(join(modulesDir, d)))
+      : [];
+
+    const offenders: string[] = [];
+    for (const mod of modules) {
+      for (const file of sourceFiles(join(modulesDir, mod))) {
+        for (const imported of importsOf(file)) {
+          const proibido =
+            /(^|\/)apps\//.test(imported) ||
+            imported.includes("@nexora/api/") ||
+            imported.includes("@nexora/web") ||
+            /@nexora\/(core|contracts|api-kit)\/(?!$)/.test(imported);
+          if (proibido) offenders.push(`${file.replace(ROOT, "")} -> ${imported}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });
 
 describe("gerador de modulos", () => {
