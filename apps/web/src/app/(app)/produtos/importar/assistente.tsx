@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useState } from "react";
 import { CAMPOS_IMPORTAVEIS } from "@nexora/module-registry/contracts";
 import { Aviso, Badge, Button, Tabela, type Coluna } from "../../../../ui";
 import { ESTADO_INICIAL } from "../../../../lib/formulario";
@@ -45,15 +45,12 @@ export function AssistenteDeImportacao() {
   );
   const [conteudo, definirConteudo] = useState("");
   const [nomeDoArquivo, definirNome] = useState("");
-  const campoOculto = useRef<HTMLInputElement>(null);
 
   async function aoEscolher(evento: React.ChangeEvent<HTMLInputElement>): Promise<void> {
     const arquivo = evento.target.files?.[0];
     if (!arquivo) return;
     definirNome(arquivo.name);
-    const texto = await arquivo.text();
-    definirConteudo(texto);
-    if (campoOculto.current) campoOculto.current.value = texto;
+    definirConteudo(await arquivo.text());
   }
 
   const colunas = previa.previa?.colunas ?? [];
@@ -83,8 +80,15 @@ export function AssistenteDeImportacao() {
             />
           </label>
           {/* O conteudo viaja num campo oculto: a Server Action recebe texto, e
-              nao um `File` - nenhum arquivo temporario existe no servidor. */}
-          <input type="hidden" name="content" ref={campoOculto} defaultValue="" />
+              nao um `File` - nenhum arquivo temporario existe no servidor.
+              O campo e CONTROLADO pelo estado. Escrever nele por `ref`, que era
+              o que estava aqui, nao funciona: o React reescreve o valor do
+              campo nao controlado na re-renderizacao que a propria escolha do
+              arquivo provoca, e o formulario ia para o servidor com o conteudo
+              VAZIO - a tela respondia "Escolha um arquivo CSV." logo depois de
+              a pessoa ter escolhido um. So aparece no navegador de verdade:
+              tanto o teste da acao quanto o da API mandam o texto direto. */}
+          <input type="hidden" name="content" value={conteudo} readOnly />
           <Button type="submit" busy={lendo} disabled={conteudo.length === 0}>
             Ler arquivo
           </Button>

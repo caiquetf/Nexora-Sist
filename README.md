@@ -22,8 +22,17 @@ contrata.
 
 ## Estado atual
 
-**Fases 0 a 3 concluídas.** Nenhum módulo de negócio existe ainda; o que está de
-pé é a fundação sobre a qual eles serão construídos:
+**Fases 0 a 5 concluídas.** O primeiro módulo de negócio está de pé, sobre a
+fundação abaixo:
+
+- **Cadastros (`registry`)** — clientes e fornecedores (PF/PJ/estrangeiro, com
+  validação de CPF e do CNPJ alfanumérico), produtos com código de barras,
+  categorias hierárquicas, unidades e conversão, e importação de catálogo por
+  CSV com mapeamento de colunas, ensaio, idempotência por código e relatório de
+  erro por linha. Listagem filtrada em poucos milissegundos com 200 mil
+  produtos, com a Row Level Security de pé.
+
+A fundação:
 
 - **Kernel** — empresas e filiais, usuários, autenticação (Argon2id, tokens
   EdDSA, refresh rotativo com detecção de reuso, nonce de sessão), RBAC com
