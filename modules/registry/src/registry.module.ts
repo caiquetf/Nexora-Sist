@@ -1,6 +1,10 @@
 import { Module } from "@nestjs/common";
 import { PartnersController } from "./api/partners.controller.js";
+import { ProductsController } from "./api/products.controller.js";
+import { CatalogService } from "./application/catalog.service.js";
+import { ImportService } from "./application/import.service.js";
 import { PartnersService } from "./application/partners.service.js";
+import { ProductsService } from "./application/products.service.js";
 
 /**
  * Ponto de entrada do modulo Cadastros para o NestJS.
@@ -12,8 +16,8 @@ import { PartnersService } from "./application/partners.service.js";
  * resposta do guard (MODULE_SYSTEM.md 5).
  */
 @Module({
-  controllers: [PartnersController],
-  providers: [PartnersService],
-  exports: [PartnersService],
+  controllers: [PartnersController, ProductsController],
+  providers: [PartnersService, ProductsService, CatalogService, ImportService],
+  exports: [PartnersService, ProductsService, CatalogService, ImportService],
 })
 export class RegistryModule {}

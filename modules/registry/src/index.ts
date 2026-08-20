@@ -1,5 +1,8 @@
 export { default as manifest } from "./module.manifest.js";
 export * from "./domain/documento.js";
+export * from "./domain/busca.js";
+export * from "./domain/gtin.js";
+export * from "./domain/unidade.js";
 export * from "./schema/index.js";
 export { RegistryModule } from "./registry.module.js";
 export {
@@ -10,3 +13,22 @@ export {
   type PartnerSummary,
 } from "./application/partners.service.js";
 export * from "./api/partners.dto.js";
+export * from "./api/products.dto.js";
+export * from "./api/import.dto.js";
+export {
+  ImportService,
+  type ErroDeImportacao,
+  type PreviaDoArquivo,
+  type ResultadoDaImportacao,
+} from "./application/import.service.js";
+export {
+  ProductsService,
+  type PaginaDeProdutos,
+  type ProdutoDetalhe,
+  type ProdutoResumo,
+} from "./application/products.service.js";
+export {
+  CatalogService,
+  type CategoriaNaArvore,
+  type UnidadeResumo,
+} from "./application/catalog.service.js";

@@ -1,0 +1,324 @@
+import { companyModules } from "@nexora/core";
+import request from "supertest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createHarness, seedUser, type Harness } from "./app.harness";
+
+const api = "/api/v1";
+
+/**
+ * Importacao de produtos por CSV.
+ *
+ * O risco 10 do briefing: migrar do ERP legado e o obstaculo COMERCIAL da
+ * venda. Quem ja tem quinze mil produtos num sistema antigo nao troca de ERP se
+ * precisar redigitar tudo - e um importador que exige o arquivo num formato
+ * exato, sem dizer o que esta errado, e o mesmo que nao existir.
+ */
+describe("importacao de produtos", () => {
+  let h: Harness;
+  let auth: string;
+  let companyId: string;
+
+  beforeAll(async () => {
+    h = await createHarness();
+  });
+  afterAll(() => h.close());
+
+  beforeEach(async () => {
+    await h.reset();
+    const user = await seedUser(h.db, { role: "owner" });
+    companyId = user.companyId;
+    const { body } = await request(h.app.getHttpServer())
+      .post(`${api}/auth/login`)
+      .send({ email: user.email, password: user.password })
+      .expect(200);
+    auth = `Bearer ${body.accessToken}`;
+
+    await h.db.insert(companyModules).values({
+      companyId,
+      moduleId: "registry",
+      isActive: true,
+      activatedAt: new Date(),
+    });
+
+    await request(h.app.getHttpServer())
+      .post(`${api}/registry/units`)
+      .set("Authorization", auth)
+      .send({ code: "UN", name: "Unidade" })
+      .expect(201);
+  });
+
+  const previa = (content: string) =>
+    request(h.app.getHttpServer())
+      .post(`${api}/registry/imports/products/preview`)
+      .set("Authorization", auth)
+      .send({ content });
+
+  const importar = (content: string, mapping: Record<string, string>, dryRun = false) =>
+    request(h.app.getHttpServer())
+      .post(`${api}/registry/imports/products`)
+      .set("Authorization", auth)
+      .send({ content, mapping, dryRun });
+
+  const listar = (consulta = "") =>
+    request(h.app.getHttpServer())
+      .get(`${api}/registry/products${consulta}`)
+      .set("Authorization", auth);
+
+  const MAPA = { sku: "codigo", name: "descricao", salePrice: "preco" };
+  const ARQUIVO = "codigo;descricao;preco\nP1;Arroz Tipo 1;10.50\nP2;Feijao Carioca;8.90\n";
+
+  describe("a previa", () => {
+    it("descobre o separador e adivinha o mapeamento", async () => {
+      // A alternativa e o cliente mapear onze colunas a mao antes de ver
+      // qualquer resultado - e e nesse passo que a importacao e abandonada.
+      const res = await previa(ARQUIVO).expect(200);
+      expect(res.body.separador).toBe(";");
+      expect(res.body.colunas).toEqual(["codigo", "descricao", "preco"]);
+      expect(res.body.sugestao.sku).toBe("codigo");
+      expect(res.body.sugestao.name).toBe("descricao");
+      expect(res.body.sugestao.salePrice).toBe("preco");
+      expect(res.body.linhas).toBe(2);
+    });
+
+    it("adivinha tambem com os nomes do Excel brasileiro, com acento", async () => {
+      const res = await previa("Código;Descrição;Preço de Venda\nP1;Arroz;1\n").expect(200);
+      expect(res.body.sugestao.sku).toBe("codigo");
+      expect(res.body.sugestao.salePrice).toBe("preco_de_venda");
+    });
+
+    it("nao grava nada", async () => {
+      await previa(ARQUIVO).expect(200);
+      expect((await listar().expect(200)).body.total).toBe(0);
+    });
+  });
+
+  describe("o ensaio", () => {
+    it("conta o que faria e nao grava", async () => {
+      // O caminho seguro de conferir: ler o relatorio ANTES de sujar a base. A
+      // alternativa e descobrir o erro com os dados ja dentro.
+      const res = await importar(ARQUIVO, MAPA, true).expect(200);
+      expect(res.body.ensaio).toBe(true);
+      expect(res.body.criados).toBe(2);
+      expect(res.body.atualizados).toBe(0);
+      expect((await listar().expect(200)).body.total).toBe(0);
+    });
+
+    it("e o PADRAO quando o campo nao vem", async () => {
+      // Quem esquecer o campo faz um ensaio, e nao uma gravacao em massa. O
+      // caminho perigoso tem de ser escolhido.
+      const res = await request(h.app.getHttpServer())
+        .post(`${api}/registry/imports/products`)
+        .set("Authorization", auth)
+        .send({ content: ARQUIVO, mapping: MAPA })
+        .expect(200);
+      expect(res.body.ensaio).toBe(true);
+      expect((await listar().expect(200)).body.total).toBe(0);
+    });
+  });
+
+  describe("a gravacao", () => {
+    it("cria os produtos do arquivo", async () => {
+      const res = await importar(ARQUIVO, MAPA).expect(200);
+      expect(res.body.criados).toBe(2);
+      expect((await listar().expect(200)).body.total).toBe(2);
+    });
+
+    it("rodar o MESMO arquivo de novo atualiza, e nao duplica", async () => {
+      // A idempotencia pelo codigo e o que torna seguro rodar de novo - e rodar
+      // de novo e o que a pessoa vai fazer, porque a primeira tentativa sempre
+      // tem erro.
+      await importar(ARQUIVO, MAPA).expect(200);
+      const segunda = await importar(ARQUIVO, MAPA).expect(200);
+
+      expect(segunda.body.criados).toBe(0);
+      expect(segunda.body.atualizados).toBe(2);
+      expect((await listar().expect(200)).body.total).toBe(2);
+    });
+
+    it("o arquivo corrigido atualiza o que mudou", async () => {
+      await importar(ARQUIVO, MAPA).expect(200);
+      await importar("codigo;descricao;preco\nP1;Arroz Tipo 2;12.00\n", MAPA).expect(200);
+
+      const res = await listar("?q=arroz").expect(200);
+      expect(res.body.items).toHaveLength(1);
+      expect(res.body.items[0].name).toBe("Arroz Tipo 2");
+      expect(res.body.items[0].salePrice).toBe("12.000000");
+    });
+
+    it("o produto importado e encontravel pela busca", async () => {
+      // O texto de busca e montado na importacao. Sem isso, 15 mil produtos
+      // entrariam e nenhum apareceria numa busca - e o cliente concluiria que a
+      // importacao nao funcionou.
+      await importar("codigo;descricao\nP9;Açúcar Cristal\n", MAPA).expect(200);
+      expect((await listar("?q=acucar").expect(200)).body.items).toHaveLength(1);
+    });
+  });
+
+  describe("o relatorio de erro", () => {
+    it("importa as linhas boas e recusa as ruins, com linha e coluna", async () => {
+      // Um arquivo de 15 mil linhas com 12 erradas nao pode falhar inteiro.
+      const arquivo = [
+        "codigo;descricao;preco",
+        "P1;Arroz;10.50",
+        ";Sem codigo;1.00",
+        "P3;;2.00",
+        "P4;Preco ruim;dez reais",
+        "P5;Feijao;8.90",
+      ].join("\n");
+
+      const res = await importar(arquivo, MAPA).expect(200);
+
+      expect(res.body.criados).toBe(2);
+      expect(res.body.recusados).toBe(3);
+      expect(res.body.erros).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ linha: 3, coluna: "sku" }),
+          expect.objectContaining({ linha: 4, coluna: "name" }),
+          expect.objectContaining({ linha: 5, coluna: "salePrice" }),
+        ]),
+      );
+    });
+
+    it("recusa codigo de barras invalido dizendo qual e", async () => {
+      const res = await importar("codigo;descricao;ean\nP1;Arroz;7891234567896\n", {
+        ...MAPA,
+        barcode: "ean",
+      }).expect(200);
+      expect(res.body.erros[0].mensagem).toContain("7891234567896");
+    });
+
+    it("recusa unidade que nao existe, em vez de criar sozinho", async () => {
+      // Criar sozinho faria um erro de digitacao no arquivo virar uma unidade
+      // nova no cadastro, e ninguem repara.
+      const res = await importar("codigo;descricao;un\nP1;Arroz;CX\n", {
+        ...MAPA,
+        unitCode: "un",
+      }).expect(200);
+      expect(res.body.recusados).toBe(1);
+      expect(res.body.erros[0].mensagem).toMatch(/unidade "CX" não existe/);
+    });
+
+    it("para na hora quando a coluna de codigo nao existe", async () => {
+      // Percorrer 200 mil linhas para dizer isso no fim seria cruel.
+      const res = await importar(ARQUIVO, { sku: "inexistente", name: "descricao" }).expect(200);
+      expect(res.body.criados).toBe(0);
+      expect(res.body.erros).toHaveLength(1);
+      expect(res.body.erros[0].mensagem).toMatch(/código/);
+    });
+  });
+
+  describe("os formatos que chegam de verdade", () => {
+    it("entende preco com virgula decimal e milhar com ponto", async () => {
+      // "1.234,56" e o que toda planilha exportada por sistema brasileiro tem.
+      await importar("codigo;descricao;preco\nP1;Arroz;1.234,56\n", MAPA).expect(200);
+      const res = await listar().expect(200);
+      expect(res.body.items[0].salePrice).toBe("1234.560000");
+    });
+
+    it("entende preco com ponto decimal e milhar com virgula", async () => {
+      await importar("codigo;descricao;preco\nP1;Arroz;1,234.56\n", MAPA).expect(200);
+      const res = await listar().expect(200);
+      expect(res.body.items[0].salePrice).toBe("1234.560000");
+    });
+
+    it("aceita cifrao e espaco no preco", async () => {
+      await importar("codigo;descricao;preco\nP1;Arroz;R$ 10,50\n", MAPA).expect(200);
+      const res = await listar().expect(200);
+      expect(res.body.items[0].salePrice).toBe("10.500000");
+    });
+
+    it("liga a categoria pelo caminho do arquivo", async () => {
+      // "Bebidas > Refrigerantes" e como a categoria aparece no sistema antigo.
+      const bebidas = await request(h.app.getHttpServer())
+        .post(`${api}/registry/categories`)
+        .set("Authorization", auth)
+        .send({ name: "Bebidas" })
+        .expect(201);
+      await request(h.app.getHttpServer())
+        .post(`${api}/registry/categories`)
+        .set("Authorization", auth)
+        .send({ name: "Refrigerantes", parentId: bebidas.body.id })
+        .expect(201);
+
+      const res = await importar("codigo;descricao;grupo\nP1;Cola 2L;Bebidas > Refrigerantes\n", {
+        ...MAPA,
+        categoryPath: "grupo",
+      }).expect(200);
+
+      expect(res.body.criados).toBe(1);
+      expect((await listar().expect(200)).body.items[0].categoryName).toBe("Refrigerantes");
+    });
+
+    it("le o arquivo do Excel: BOM, aspas e quebra de linha no campo", async () => {
+      const arquivo = '﻿codigo;descricao\nP1;"Arroz ""Tipo 1"", 5kg"\nP2;"Linha um\nLinha dois"\n';
+      const res = await importar(arquivo, MAPA).expect(200);
+      expect(res.body.criados).toBe(2);
+      const lista = await listar().expect(200);
+      expect(lista.body.items.map((p: { name: string }) => p.name)).toContain(
+        'Arroz "Tipo 1", 5kg',
+      );
+    });
+  });
+
+  describe("permissao e isolamento", () => {
+    it("importar exige permissao propria, acima de gerenciar produto", async () => {
+      // Uma importacao toca milhares de linhas de uma vez, e desfazer nao e
+      // clicar - e um caso de restaurar backup.
+      const gerente = await seedUser(h.db, { role: "manager", companyId });
+      const login = await request(h.app.getHttpServer())
+        .post(`${api}/auth/login`)
+        .send({ email: gerente.email, password: gerente.password })
+        .expect(200);
+
+      await request(h.app.getHttpServer())
+        .post(`${api}/registry/imports/products`)
+        .set("Authorization", `Bearer ${login.body.accessToken}`)
+        .send({ content: ARQUIVO, mapping: MAPA, dryRun: true })
+        .expect(403);
+    });
+
+    it("o produto importado fica na empresa de quem importou", async () => {
+      await importar(ARQUIVO, MAPA).expect(200);
+
+      const outra = await seedUser(h.db, { role: "owner" });
+      await h.db.insert(companyModules).values({
+        companyId: outra.companyId,
+        moduleId: "registry",
+        isActive: true,
+        activatedAt: new Date(),
+      });
+      const login = await request(h.app.getHttpServer())
+        .post(`${api}/auth/login`)
+        .send({ email: outra.email, password: outra.password })
+        .expect(200);
+
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/registry/products`)
+        .set("Authorization", `Bearer ${login.body.accessToken}`)
+        .expect(200);
+      expect(res.body.total).toBe(0);
+    });
+  });
+
+  describe("a trilha", () => {
+    it("registra a importacao com os numeros do lote", async () => {
+      await importar(ARQUIVO, MAPA).expect(200);
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/audit?action=registry.product.import`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(res.body.items).toHaveLength(1);
+    });
+
+    it("o ensaio NAO entra na trilha", async () => {
+      // Ensaio nao muda nada; registra-lo encheria a trilha de eventos sem
+      // consequencia e esconderia os que importam.
+      await importar(ARQUIVO, MAPA, true).expect(200);
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/audit?action=registry.product.import`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(res.body.items).toHaveLength(0);
+    });
+  });
+});

@@ -4,6 +4,7 @@ import { chamarApi } from "../../../lib/acoes";
 import { exigirSessao, pode } from "../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../shell/sem-acesso";
 import { ListaDeParceiros } from "./lista";
+import { mensagemDeRecusa } from "../produtos/recusa";
 import type { PaginaDeParceiros } from "./tipos";
 
 export const metadata: Metadata = { title: "Clientes e fornecedores · NEXORA" };
@@ -40,7 +41,11 @@ export default async function ParceirosPage({
     return (
       <SemAcesso
         titulo="Clientes e fornecedores"
-        mensagem={mensagemDeRecusa(lista.error.code, lista.error.message)}
+        mensagem={mensagemDeRecusa(
+          lista.error.code,
+          lista.error.message,
+          "os clientes e fornecedores",
+        )}
         traceId={lista.error.traceId}
       />
     );
@@ -74,26 +79,6 @@ export default async function ParceirosPage({
       />
     </div>
   );
-}
-
-/**
- * Modulo desligado e permissao negada sao conversas diferentes.
- *
- * Uma pede falar com quem administra a instalacao; a outra pede falar com quem
- * administra as permissoes da empresa. Mostrar a mesma frase para as duas manda
- * a pessoa procurar quem nao pode ajudar.
- */
-function mensagemDeRecusa(code: string, mensagem: string): string {
-  if (code === "MODULE_NOT_ACTIVE") {
-    return "O módulo Cadastros não está ativo nesta empresa. Quem administra a instalação pode ligá-lo na tela de Módulos.";
-  }
-  if (code === "MODULE_NOT_LICENSED") {
-    return "O módulo Cadastros não está contratado nesta licença.";
-  }
-  if (code === "PERMISSION_DENIED") {
-    return "Você não tem permissão para ver os clientes e fornecedores desta empresa.";
-  }
-  return mensagem;
 }
 
 function primeiro(valor: string | string[] | undefined): string | undefined {

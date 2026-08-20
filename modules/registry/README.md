@@ -32,6 +32,63 @@ talão e compra papel —, e duas tabelas obrigariam a cadastrar a mesma pessoa
 duas vezes, com dois endereços que divergem no primeiro mês. `roles` diz o que
 ela é, e nada impede que seja ambas.
 
+**Produtos, categorias e unidades.** Categoria é hierárquica com caminho
+materializado, mantido pelo banco — inclusive ao mover um ramo inteiro. Unidade
+é por empresa, e a conversão é **por produto**: "caixa" não tem quantidade fixa,
+a de refrigerante tem 12 e a de cerveja tem 24. Os campos fiscais (NCM, CEST,
+origem) são coletados aqui e usados na Fase 11: descobrir lá que o dado nunca
+foi coletado significaria revisitar o cadastro inteiro do cliente.
+
+**Importação por CSV.** O risco §10 do briefing: migrar do ERP legado é o
+obstáculo comercial da venda. Idempotente pelo código do produto — rodar o mesmo
+arquivo de novo atualiza, não duplica —, parcial com relatório linha a linha, e
+com **ensaio** que percorre o arquivo inteiro sem gravar nada.
+
+## A busca de produto, e o que ela ensinou sobre RLS
+
+O catálogo tem uma coluna `search_text` — nome, código e código de barras
+normalizados (minúsculas, sem acento) — e uma tabela `registry_product_terms`
+com **uma linha por palavra**, mantida pelo banco por gatilho.
+
+Parece elaborado, e a primeira versão não era: era um índice GIN sobre
+`to_tsvector`. Medindo com 200 mil produtos, ele **nunca era usado** pelo papel
+da aplicação — ~700 ms por busca, com o plano varrendo todas as linhas da
+empresa.
+
+A causa vale para o produto inteiro:
+
+> Uma cláusula de RLS é uma **barreira de segurança**. O planejador só aplica
+> uma condição do usuário antes dela se essa condição for `leakproof` — se não
+> puder revelar o conteúdo de uma linha que a policy esconderia. `@@` (busca
+> textual) e `LIKE` **não são**. Sob RLS, eles só rodam como filtro sobre as
+> linhas que a policy já liberou, e o índice deles vira enfeite.
+
+Testado nos três caminhos — GIN simples, token da empresa dentro do texto, e
+índice composto com `btree_gin`. Nos três o plano dirigiu pela `company_id` e
+filtrou o texto depois.
+
+O que **é** leakproof: `=`, `<` e `>=` em texto. Então a busca virou um
+intervalo de prefixo sobre a tabela de termos. Mesmos 200 mil produtos:
+
+| Consulta                          | p95 medido |
+| --------------------------------- | ---------- |
+| Busca por texto                   | < 3 ms     |
+| Filtro por subárvore de categoria | < 3 ms     |
+| Código de barras (o balcão)       | < 3 ms     |
+| Contagem para a paginação         | < 90 ms    |
+
+Os valores oscilam entre execuções — a tabela é ordem de grandeza, não promessa
+de número. Quem cobra o limite é o teste.
+
+O critério de saída da fase é 300 ms. `src/__tests__/desempenho.test.ts` carrega
+os 200 mil de verdade e mede; roda com `NEXORA_TESTE_DE_CARGA=1`, e o CI o
+executa num passo próprio.
+
+**Consequência para os próximos módulos:** qualquer busca textual sob RLS tem o
+mesmo problema. O caminho é o mesmo — termos normalizados e intervalo de
+prefixo — e não um índice de texto que parece funcionar em desenvolvimento,
+onde se costuma consultar como dono do banco e sem escopo publicado.
+
 ## Regras que valem aqui
 
 - Este módulo **nunca** importa outro módulo. Use evento de domínio ou porta

@@ -169,6 +169,36 @@ Celerp (`CELERP_ANALYSIS.md` §3.10):
 
 ---
 
+### 5.1 Row Level Security tem um custo que não é de segurança
+
+Uma cláusula de RLS é uma **barreira de segurança**: o planejador do PostgreSQL
+só aplica uma condição do usuário antes dela se essa condição for `leakproof` —
+se não puder revelar, nem por mensagem de erro, o conteúdo de uma linha que a
+policy esconderia.
+
+`@@` (busca textual) e `LIKE` **não são leakproof**. Sob RLS, eles só rodam como
+filtro sobre as linhas que a policy já liberou — e o índice deles deixa de ser
+usado. Medido com 200 mil produtos: ~700 ms por busca, com o plano varrendo
+todas as linhas da empresa. Testado com índice GIN simples, com o identificador
+da empresa dentro do texto indexado, e com índice composto via `btree_gin`; nos
+três o plano dirigiu pela `company_id` e filtrou o texto depois.
+
+`=`, `<` e `>=` em texto **são** leakproof. A busca de produto passou a ser um
+intervalo de prefixo sobre uma tabela de termos mantida por gatilho, e caiu para
+poucos milissegundos — com a RLS de pé.
+
+Isto não é um defeito da RLS: é o preço de ela ser uma barreira de verdade. O
+que importa registrar é a consequência prática, porque ela se repete em todo
+módulo que tiver busca textual:
+
+> Um índice de texto que parece funcionar em desenvolvimento pode não ser usado
+> em produção. A diferença é o **papel** e o **escopo**: em desenvolvimento
+> costuma-se consultar como dono do banco e sem escopo publicado, e aí a RLS não
+> entra no plano. Verificar exige `EXPLAIN` com o papel da aplicação, dentro de
+> uma transação com escopo.
+
+---
+
 ## 6. Dados
 
 | Item             | Decisão                                                                                                                                      |

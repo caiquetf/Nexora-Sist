@@ -30,6 +30,21 @@ export function configureApp(app: NestExpressApplication, env: Env): void {
   // resto, que e texto escrito pelo cliente. Ver TRUST_PROXY_HOPS em config/env.
   app.set("trust proxy", env.TRUST_PROXY_HOPS);
 
+  /*
+   * Tamanho maximo do corpo.
+   *
+   * Explicito porque o padrao do Express - 100 kB - e invisivel e pequeno
+   * demais para um ERP: a importacao de cadastros manda o CSV no corpo, e um
+   * arquivo de migracao de sistema legado passa disso na primeira tentativa. O
+   * modo de falha e um 413 sem explicacao, depois de a pessoa esperar a subida.
+   *
+   * O numero e o MESMO do `client_max_body_size` do Nginx de proposito: com o
+   * limite da aplicacao abaixo do limite do proxy, o arquivo sobe inteiro pela
+   * rede para ser recusado no fim - o pior dos dois mundos.
+   */
+  app.useBodyParser("json", { limit: env.MAX_BODY_SIZE });
+  app.useBodyParser("urlencoded", { limit: env.MAX_BODY_SIZE, extended: true });
+
   app.useGlobalFilters(new HttpExceptionFilter());
   // A validacao de entrada e por schema Zod, aplicada por rota com
   // ZodValidationPipe (common/zod-validation.pipe.ts). Nao ha pipe global:

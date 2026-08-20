@@ -74,6 +74,21 @@ jobs:
         run: pnpm test:coverage
       - run: pnpm build
 
+      # O criterio de saida da Fase 5 exige 200 mil produtos e resposta abaixo
+      # de 300 ms. Num passo proprio porque a carga leva minutos: no `pnpm test`
+      # comum ele mataria o ciclo de quem desenvolve, e um teste que se aprende
+      # a pular nao protege nada.
+      #
+      # Nao e so tempo: o caso do PLANO e o que revelou que a Row Level Security
+      # impedia o indice de texto de ser usado. Com cache quente uma varredura
+      # cabe no limite hoje e estoura com o dobro do volume.
+      - name: Criterio de saida - 200 mil produtos
+        env:
+          TEST_ADMIN_DATABASE_URL: postgresql://nexora:nexora@localhost:5432/nexora_test
+          TEST_APP_DATABASE_URL: postgresql://nexora_app:nexora@localhost:5432/nexora_test
+          NEXORA_TESTE_DE_CARGA: "1"
+        run: pnpm --filter @nexora/module-registry exec vitest run src/__tests__/desempenho.test.ts
+
   e2e:
     name: Ponta a ponta
     runs-on: ubuntu-latest

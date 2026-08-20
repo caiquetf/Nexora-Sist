@@ -1,0 +1,167 @@
+import { boolean, index, pgTable, smallint, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import {
+  auditColumns,
+  companies,
+  idRef,
+  money,
+  primaryId,
+  quantity,
+  rate,
+  softDelete,
+} from "@nexora/core";
+
+/**
+ * Unidade de medida, por EMPRESA.
+ *
+ * Nao global: a mesma instalacao atende a loja que vende em "UN" e a
+ * distribuidora que vende em "FD" (fardo). Uma lista fixa do fabricante viraria
+ * pedido de suporte na primeira semana.
+ */
+export const units = pgTable(
+  "registry_units",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    code: varchar("code", { length: 6 }).notNull(),
+    name: text("name").notNull(),
+    /** Casas decimais que a quantidade aceita nesta unidade. */
+    decimals: smallint("decimals").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    ...auditColumns,
+  },
+  (t) => [uniqueIndex("uq_registry_unit_code").on(t.companyId, t.code)],
+);
+
+/**
+ * Categoria, hierarquica, com caminho materializado.
+ *
+ * `path` existe porque a pergunta real da tela nao e "filhos desta categoria",
+ * e sim "todos os produtos ABAIXO dela, em qualquer profundidade". O caminho e
+ * mantido pelo BANCO, por gatilho - inclusive quando a categoria muda de pai,
+ * quando a subarvore inteira e reescrita.
+ */
+export const categories = pgTable(
+  "registry_categories",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    parentId: idRef("parent_id"),
+    name: text("name").notNull(),
+    /** `/id-avo/id-pai/id/`. Escrito pelo gatilho; nunca pela aplicacao. */
+    path: text("path").notNull().default(""),
+    depth: smallint("depth").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    ...auditColumns,
+  },
+  (t) => [index("ix_registry_category_path").on(t.companyId, t.path)],
+);
+
+export const PRODUCT_KINDS = ["product", "service"] as const;
+export type ProductKind = (typeof PRODUCT_KINDS)[number];
+
+export const products = pgTable(
+  "registry_products",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    /** Unico por empresa. E a chave que a importacao de CSV usa. */
+    sku: varchar("sku", { length: 60 }).notNull(),
+    /** Nao unico de proposito: o mesmo GTIN aparece em embalagens diferentes. */
+    barcode: varchar("barcode", { length: 20 }),
+    name: text("name").notNull(),
+    description: text("description"),
+    kind: varchar("kind", { length: 16 }).notNull().default("product").$type<ProductKind>(),
+    categoryId: idRef("category_id").references(() => categories.id),
+    unitId: idRef("unit_id")
+      .notNull()
+      .references(() => units.id),
+
+    costPrice: money("cost_price"),
+    salePrice: money("sale_price"),
+
+    /** Sempre na unidade do SI: quilo e metro. */
+    netWeight: quantity("net_weight"),
+    grossWeight: quantity("gross_weight"),
+    width: quantity("width"),
+    height: quantity("height"),
+    depthCm: quantity("depth_cm"),
+
+    /** Fiscal: coletado na Fase 5, usado na 11. NCM errado e multa. */
+    ncm: varchar("ncm", { length: 8 }),
+    cest: varchar("cest", { length: 7 }),
+    taxOrigin: varchar("tax_origin", { length: 1 }),
+
+    /** Ja normalizado: minusculas, sem acento. Ver `domain/busca.ts`. */
+    searchText: text("search_text").notNull().default(""),
+
+    isActive: boolean("is_active").notNull().default(true),
+    ...auditColumns,
+    ...softDelete,
+  },
+  (t) => [
+    uniqueIndex("uq_registry_product_sku").on(t.companyId, t.sku),
+    index("ix_registry_product_categoria").on(t.companyId, t.categoryId),
+    index("ix_registry_product_barcode").on(t.companyId, t.barcode),
+  ],
+);
+
+/**
+ * Unidade alternativa do produto, com o fator para a base.
+ *
+ * Por produto: "caixa" nao tem quantidade fixa - a de refrigerante tem 12 e a
+ * de cerveja tem 24.
+ */
+export const productUnits = pgTable(
+  "registry_product_units",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    productId: idRef("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    unitId: idRef("unit_id")
+      .notNull()
+      .references(() => units.id),
+    /** Quantas unidades BASE cabem em uma desta. Caixa de 12: fator 12. */
+    factor: rate("factor").notNull(),
+    barcode: varchar("barcode", { length: 20 }),
+    ...auditColumns,
+  },
+  (t) => [
+    uniqueIndex("uq_registry_product_unit").on(t.productId, t.unitId),
+    index("ix_registry_product_unit_product").on(t.companyId, t.productId),
+  ],
+);
+
+/**
+ * Indice invertido da busca de produto.
+ *
+ * Uma linha por palavra, por produto, mantida pelo BANCO por gatilho. Existe
+ * porque, sob Row Level Security, o PostgreSQL nao aplica operador que nao seja
+ * `leakproof` antes da clausula da policy - e `@@` e `LIKE` nao sao. Com um
+ * indice de texto normal, a busca varria todas as linhas da empresa; com este,
+ * ela vira um INTERVALO (`>=` e `<`, que sao leakproof) e usa indice.
+ *
+ * Ver `migrations/0003_busca_de_produto.sql` para a medicao que levou a isto.
+ */
+export const productTerms = pgTable(
+  "registry_product_terms",
+  {
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    productId: idRef("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    term: text("term").notNull(),
+  },
+  (t) => [index("ix_registry_product_terms").on(t.companyId, t.term, t.productId)],
+);

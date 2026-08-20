@@ -63,6 +63,19 @@ const envSchema = z.object({
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
 
+  /**
+   * Corpo maximo de uma requisicao.
+   *
+   * O padrao do Express e 100 kB, pequeno demais para a importacao de cadastros
+   * - que manda o CSV no corpo. O valor precisa acompanhar o
+   * `client_max_body_size` do Nginx: com o limite da aplicacao abaixo do limite
+   * do proxy, o arquivo sobe inteiro pela rede para ser recusado no fim.
+   */
+  MAX_BODY_SIZE: z
+    .string()
+    .regex(/^\d+(kb|mb)$/i, "use um tamanho como 25mb")
+    .default("25mb"),
+
   // ---- Licenciamento (LICENSING.md) ----
 
   /**

@@ -11,4 +11,10 @@
  * so, nao duas que discordam.
  */
 export * from "./domain/documento.js";
+export * from "./domain/busca.js";
+export * from "./domain/gtin.js";
+export * from "./domain/unidade.js";
 export * from "./api/partners.dto.js";
+export * from "./api/products.dto.js";
+export * from "./domain/csv.js";
+export * from "./api/import.dto.js";

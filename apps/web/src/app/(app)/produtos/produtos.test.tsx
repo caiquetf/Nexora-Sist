@@ -1,0 +1,304 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+
+/**
+ * Telas de produto e categoria.
+ *
+ * O que estes casos protegem: o dinheiro nao passar por ponto flutuante, o
+ * filtro de categoria nao esconder o que esta abaixo dela, e a arvore nao
+ * oferecer um movimento que a API vai recusar.
+ */
+
+const chamarApi = vi.fn();
+const revalidatePath = vi.fn();
+const redirecionou = vi.fn();
+
+vi.mock("../../../lib/acoes", async (original) => ({
+  ...(await original<typeof import("../../../lib/acoes")>()),
+  chamarApi: (...a: unknown[]) => chamarApi(...a),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePath(...a) }));
+vi.mock("next/link", () => ({
+  default: ({ children, ...props }: { children: React.ReactNode }) => <a {...props}>{children}</a>,
+}));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/produtos",
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  redirect: (destino: string) => redirecionou(destino),
+}));
+
+const { ListaDeProdutos } = await import("./lista");
+const { FormularioDeProduto } = await import("./formulario");
+const { ArvoreDeCategorias } = await import("../categorias/arvore");
+const { criarProduto, criarCategoria, moverCategoria } = await import("./acoes");
+import { caminhoDaCategoria } from "./tipos";
+import type { CategoriaNaArvore, ProdutoResumo, UnidadeResumo } from "./tipos";
+
+const UNIDADES: UnidadeResumo[] = [
+  { id: "u-un", code: "UN", name: "Unidade", decimals: 0, isActive: true },
+  { id: "u-kg", code: "KG", name: "Quilo", decimals: 3, isActive: true },
+];
+
+const BEBIDAS: CategoriaNaArvore = {
+  id: "c-bebidas",
+  name: "Bebidas",
+  parentId: null,
+  path: "/c-bebidas/",
+  depth: 0,
+  isActive: true,
+  productCount: 3,
+};
+const REFRI: CategoriaNaArvore = {
+  id: "c-refri",
+  name: "Refrigerantes",
+  parentId: "c-bebidas",
+  path: "/c-bebidas/c-refri/",
+  depth: 1,
+  isActive: true,
+  productCount: 2,
+};
+
+const PRODUTO: ProdutoResumo = {
+  id: "p-1",
+  sku: "REF-003",
+  barcode: "7891234567895",
+  name: "Refrigerante Cola 2L",
+  kind: "product",
+  categoryId: "c-refri",
+  categoryName: "Refrigerantes",
+  unitCode: "UN",
+  salePrice: "9.900000",
+  isActive: true,
+};
+
+const nada = vi.fn(async () => ({ ok: true as const, mensagem: "" }));
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("a listagem de produtos", () => {
+  const desenhar = (over: Partial<Parameters<typeof ListaDeProdutos>[0]> = {}) =>
+    render(
+      <ListaDeProdutos
+        produtos={[PRODUTO]}
+        categorias={[BEBIDAS, REFRI]}
+        total={1}
+        page={1}
+        pageSize={25}
+        busca=""
+        categoria=""
+        incluirInativos={false}
+        podeGerenciar
+        moeda="BRL"
+        {...over}
+      />,
+    );
+
+  it("formata o preço na moeda da empresa, sem fazer conta no navegador", () => {
+    // A API devolve o decimal exato como string. Aqui ele so vira texto; nenhuma
+    // aritmetica acontece do lado do cliente.
+    desenhar();
+    expect(screen.getByText(/R\$\s*9,90/)).toBeInTheDocument();
+  });
+
+  it("usa a moeda da empresa, e não BRL fixo", () => {
+    // O produto foi desenhado para atender mais de um cliente, e o mesmo codigo
+    // pode rodar numa empresa que fatura noutra moeda.
+    desenhar({ moeda: "USD" });
+    expect(screen.getByText(/US\$\s*9,90/)).toBeInTheDocument();
+  });
+
+  it("o seletor de categoria mostra o caminho, não só o nome", () => {
+    // "Refrigerantes" sozinho e ambiguo quando existe em Bebidas e em Limpeza.
+    desenhar();
+    expect(screen.getByRole("option", { name: "Bebidas › Refrigerantes" })).toBeInTheDocument();
+  });
+
+  it("distingue lista vazia por filtro de lista vazia por cadastro", () => {
+    const { unmount } = desenhar({ produtos: [], total: 0 });
+    expect(screen.getByText(/Nenhum produto cadastrado ainda/)).toBeInTheDocument();
+    unmount();
+    desenhar({ produtos: [], total: 0, busca: "cola" });
+    expect(screen.getByText(/Nenhum produto corresponde a este filtro/)).toBeInTheDocument();
+  });
+});
+
+describe("o caminho da categoria", () => {
+  it("monta a trilha do pai ate a folha", () => {
+    expect(caminhoDaCategoria(REFRI, [BEBIDAS, REFRI])).toBe("Bebidas › Refrigerantes");
+    expect(caminhoDaCategoria(BEBIDAS, [BEBIDAS, REFRI])).toBe("Bebidas");
+  });
+
+  it("nao entra em laco se o dado chegar inconsistente", () => {
+    // O banco trava a profundidade em 10 niveis; um laco sem teto aqui viraria
+    // travamento da tela se um ciclo escapasse.
+    const a: CategoriaNaArvore = { ...BEBIDAS, id: "a", parentId: "b" };
+    const b: CategoriaNaArvore = { ...BEBIDAS, id: "b", parentId: "a" };
+    expect(() => caminhoDaCategoria(a, [a, b])).not.toThrow();
+  });
+});
+
+describe("o formulário de produto", () => {
+  it("pede ponto no preço, antes de a pessoa digitar", () => {
+    // Converter formato aqui abriria espaco para "1.234,56" virar 1,234.
+    render(
+      <FormularioDeProduto categorias={[]} unidades={UNIDADES} acao={async () => ({ ok: true })} />,
+    );
+    expect(screen.getAllByText("Use ponto: 19.90").length).toBe(2);
+  });
+
+  it("traz os campos fiscais desde já", () => {
+    // Descobrir na Fase 11 que o NCM nunca foi coletado significaria revisitar
+    // o cadastro inteiro do cliente.
+    render(
+      <FormularioDeProduto categorias={[]} unidades={UNIDADES} acao={async () => ({ ok: true })} />,
+    );
+    expect(screen.getByLabelText(/NCM/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/CEST/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Origem/)).toBeInTheDocument();
+  });
+
+  it("começa sem unidade alternativa, e diz isso", () => {
+    render(
+      <FormularioDeProduto categorias={[]} unidades={UNIDADES} acao={async () => ({ ok: true })} />,
+    );
+    expect(screen.getByText(/vendido só na unidade base/i)).toBeInTheDocument();
+  });
+});
+
+describe("as ações de produto", () => {
+  it("recusa código de barras inválido sem ir à rede", async () => {
+    const dados = new FormData();
+    dados.set("sku", "P1");
+    dados.set("name", "Produto");
+    dados.set("unitId", "01a01111-1111-7111-8111-111111111111");
+    dados.set("barcode", "7891234567896");
+
+    const estado = await criarProduto({ ok: true }, dados);
+
+    expect(chamarApi).not.toHaveBeenCalled();
+    expect(estado.campos?.barcode).toMatch(/verificador/);
+  });
+
+  it("recusa preço com vírgula sem ir à rede", async () => {
+    const dados = new FormData();
+    dados.set("sku", "P1");
+    dados.set("name", "Produto");
+    dados.set("unitId", "01a01111-1111-7111-8111-111111111111");
+    dados.set("salePrice", "19,90");
+
+    const estado = await criarProduto({ ok: true }, dados);
+
+    expect(chamarApi).not.toHaveBeenCalled();
+    expect(estado.campos?.salePrice).toMatch(/ponto/);
+  });
+
+  it("não envia a linha de unidade em branco que a tela oferece", async () => {
+    chamarApi.mockResolvedValue({ ok: true, data: { id: "p-novo" } });
+    const dados = new FormData();
+    dados.set("sku", "P1");
+    dados.set("name", "Produto");
+    dados.set("unitId", "01a01111-1111-7111-8111-111111111111");
+    dados.append("units.unitId", "");
+    dados.append("units.factor", "");
+
+    await criarProduto({ ok: true }, dados);
+
+    expect(chamarApi).toHaveBeenCalledWith(
+      "/registry/products",
+      expect.objectContaining({ body: expect.objectContaining({ units: [] }) }),
+    );
+  });
+
+  it("depois de cadastrar, vai para a ficha do que foi criado", async () => {
+    chamarApi.mockResolvedValue({ ok: true, data: { id: "p-novo" } });
+    const dados = new FormData();
+    dados.set("sku", "P1");
+    dados.set("name", "Produto");
+    dados.set("unitId", "01a01111-1111-7111-8111-111111111111");
+
+    await criarProduto({ ok: true }, dados);
+
+    expect(redirecionou).toHaveBeenCalledWith("/produtos/p-novo");
+  });
+});
+
+describe("a árvore de categorias", () => {
+  const desenhar = (over: Partial<Parameters<typeof ArvoreDeCategorias>[0]> = {}) =>
+    render(
+      <ArvoreDeCategorias
+        categorias={[BEBIDAS, REFRI]}
+        unidades={UNIDADES}
+        podeGerenciar
+        criar={nada}
+        mover={nada}
+        remover={nada}
+        criarUnidade={nada}
+        {...over}
+      />,
+    );
+
+  it("não oferece mover a categoria para dentro dela mesma", async () => {
+    // A API recusaria depois do clique. Oferecer o que vai falhar e pior do que
+    // nao oferecer: a pessoa tenta, recebe erro, e nao entende o que fez.
+    desenhar();
+    const seletor = screen.getByLabelText("Mover Bebidas para");
+    const opcoes = [...seletor.querySelectorAll("option")].map((o) => o.textContent);
+    expect(opcoes).not.toContain("Bebidas");
+    expect(opcoes).not.toContain("Bebidas › Refrigerantes");
+    expect(opcoes).toContain("— raiz —");
+  });
+
+  it("mostra quantos produtos há na subárvore", () => {
+    // E a pergunta seguinte de quem olha a arvore: "posso apagar esta?".
+    desenhar();
+    expect(screen.getByText("3 produtos")).toBeInTheDocument();
+    expect(screen.getByText("2 produtos")).toBeInTheDocument();
+  });
+
+  it("quem não gerencia vê a árvore sem os controles", () => {
+    desenhar({ podeGerenciar: false });
+    expect(screen.getByText("Bebidas")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mover" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Criar categoria" })).not.toBeInTheDocument();
+  });
+
+  it("avisa quando não há unidade nenhuma", () => {
+    // Sem ao menos uma nao e possivel cadastrar produto, e a tela de produto
+    // teria um `<select>` vazio.
+    desenhar({ unidades: [] });
+    expect(screen.getByText(/não é possível cadastrar produto/i)).toBeInTheDocument();
+  });
+});
+
+describe("as ações de categoria", () => {
+  it("mover para vazio significa RAIZ, e não 'não mexa'", async () => {
+    // Confundir os dois deixaria a categoria presa onde esta para sempre.
+    chamarApi.mockResolvedValue({ ok: true, data: {} });
+    const dados = new FormData();
+    dados.set("categoryId", "c-refri");
+    dados.set("parentId", "");
+
+    await moverCategoria({ ok: true }, dados);
+
+    expect(chamarApi).toHaveBeenCalledWith(
+      "/registry/categories/c-refri",
+      expect.objectContaining({ body: expect.objectContaining({ parentId: null }) }),
+    );
+  });
+
+  it("criar categoria revalida também a tela de produtos", async () => {
+    // O seletor de categoria da tela de produto ficaria desatualizado, e a
+    // categoria nova nao apareceria ate alguem recarregar.
+    chamarApi.mockResolvedValue({ ok: true, data: {} });
+    const dados = new FormData();
+    dados.set("name", "Mercearia");
+
+    await criarCategoria({ ok: true }, dados);
+
+    expect(revalidatePath).toHaveBeenCalledWith("/produtos");
+  });
+});
