@@ -120,8 +120,8 @@ export async function verificarRestaurando(
           ok: false,
           motivo: "banco_vazio",
           detalhe:
-            "a restauracao terminou sem erro e nao trouxe nenhuma linha. " +
-            "Um backup que restaura vazio passa por backup ate alguem precisar dele.",
+            "a restauração terminou sem erro e não trouxe nenhuma linha. " +
+            "Um backup que restaura vazio passa por backup até alguém precisar dele.",
         };
       }
 

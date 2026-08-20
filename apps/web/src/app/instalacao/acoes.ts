@@ -16,7 +16,7 @@ import { TRACE_LOCAL, type EstadoDeFormulario } from "../../lib/formulario";
 
 const entradaSchema = z.object({
   company: z.object({
-    legalName: z.string().trim().min(1, "informe a razao social").max(300),
+    legalName: z.string().trim().min(1, "informe a razão social").max(300),
     tradeName: z.string().trim().max(300).optional(),
     document: z
       .string()
@@ -27,7 +27,7 @@ const entradaSchema = z.object({
       .transform((v) => v.replace(/\D/g, ""))
       .refine(
         (v) => v.length === 11 || v.length === 14,
-        "informe um CPF (11) ou CNPJ (14 digitos)",
+        "informe um CPF (11) ou CNPJ (14 dígitos)",
       ),
     baseCurrency: z
       .string()
@@ -37,7 +37,7 @@ const entradaSchema = z.object({
   }),
   owner: z.object({
     name: z.string().trim().min(1, "informe o nome").max(200),
-    email: z.string().trim().toLowerCase().email("e-mail invalido").max(320),
+    email: z.string().trim().toLowerCase().email("e-mail inválido").max(320),
     password: z.string().min(12, "a senha precisa de pelo menos 12 caracteres").max(1024),
   }),
   branchName: z.string().trim().min(1, "informe o nome da primeira filial").max(200),

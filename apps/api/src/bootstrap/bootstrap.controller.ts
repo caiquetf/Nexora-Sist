@@ -25,7 +25,7 @@ import { LicenseExempt } from "../licensing/license.decorators";
  * fecha para sempre no instante em que o primeiro usuario existe.
  */
 @Controller("bootstrap")
-@LicenseExempt("a instalacao inicial acontece antes de existir qualquer licenca")
+@LicenseExempt("a instalação inicial acontece antes de existir qualquer licença")
 export class BootstrapController {
   constructor(private readonly bootstrap: BootstrapService) {}
 
@@ -50,7 +50,7 @@ export class BootstrapController {
     // Verificacao dupla: aqui, para responder 403 sem tocar no banco de escrita,
     // e de novo dentro da transacao, sob trava, que e onde a decisao vale.
     if (!(await this.bootstrap.isPending())) {
-      throw new ForbiddenException("Esta instalacao ja foi configurada.");
+      throw new ForbiddenException("Esta instalação já foi configurada.");
     }
     return this.bootstrap.run(body, { ipAddress: request.ip });
   }

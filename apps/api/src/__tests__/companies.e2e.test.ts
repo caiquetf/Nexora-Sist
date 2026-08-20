@@ -188,7 +188,7 @@ describe("empresas e filiais", () => {
       await criarEmpresa(auth).expect(201); // 2 de 2
       const res = await criarEmpresa(auth).expect(400);
       expect(res.body.message).toContain("2 empresa(s) ativa(s)");
-      expect(res.body.message).toContain("Nenhuma empresa existente sera desativada");
+      expect(res.body.message).toContain("Nenhuma empresa existente será desativada");
     });
   });
 

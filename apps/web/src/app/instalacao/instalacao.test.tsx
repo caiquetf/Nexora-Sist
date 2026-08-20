@@ -54,22 +54,22 @@ const preenchido = (over: Record<string, string> = {}) => {
   return dados;
 };
 
-describe("a janela da instalacao", () => {
-  it("some assim que a instalacao ja aconteceu", async () => {
+describe("a janela da instalação", () => {
+  it("some assim que a instalação já aconteceu", async () => {
     buscarApi.mockResolvedValue({ ok: true, data: { pending: false } });
     // Deixa-la acessivel so convidaria alguem a tentar criar um segundo
     // proprietario - e a API responderia 403, sem explicar nada util.
     await expect(InstalacaoPage()).rejects.toThrow("redirect:/entrar");
   });
 
-  it("continua de pe quando ainda nao houve instalacao", async () => {
+  it("continua de pe quando ainda não houve instalação", async () => {
     buscarApi.mockResolvedValue({ ok: true, data: { pending: true } });
     render(await InstalacaoPage());
-    expect(screen.getByRole("button", { name: /Concluir instalacao/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Concluir instalação/ })).toBeTruthy();
     expect(desviar).not.toHaveBeenCalled();
   });
 
-  it("mostra o formulario mesmo se nao conseguir confirmar o estado", async () => {
+  it("mostra o formulario mesmo se não conseguir confirmar o estado", async () => {
     buscarApi.mockResolvedValue({
       ok: false,
       status: 0,
@@ -78,10 +78,10 @@ describe("a janela da instalacao", () => {
     render(await InstalacaoPage());
     // A verificacao que vale acontece no servidor, sob trava, dentro da
     // transacao. Barrar aqui por causa de uma falha de rede impediria instalar.
-    expect(screen.getByRole("button", { name: /Concluir instalacao/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Concluir instalação/ })).toBeTruthy();
   });
 
-  it("a tela de entrada manda instalar quando nao ha conta nenhuma", async () => {
+  it("a tela de entrada manda instalar quando não ha conta nenhuma", async () => {
     buscarApi.mockResolvedValue({ ok: true, data: { pending: true } });
     await expect(EntrarPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
       "redirect:/instalacao",
@@ -100,15 +100,15 @@ describe("a janela da instalacao", () => {
     expect(screen.getByRole("heading", { name: "NEXORA" })).toBeTruthy();
   });
 
-  it("confirma a instalacao na tela de entrada", async () => {
+  it("confirma a instalação na tela de entrada", async () => {
     buscarApi.mockResolvedValue({ ok: true, data: { pending: false } });
     render(await EntrarPage({ searchParams: Promise.resolve({ instalado: "1" }) }));
-    expect(screen.getByRole("status").textContent).toContain("Instalacao concluida");
+    expect(screen.getByRole("status").textContent).toContain("Instalação concluída");
   });
 });
 
-describe("o que a instalacao envia", () => {
-  it("manda o documento so com digitos, e o e-mail normalizado", async () => {
+describe("o que a instalação envia", () => {
+  it("manda o documento só com digitos, e o e-mail normalizado", async () => {
     chamarApi.mockResolvedValue({ ok: true, data: {} });
     await expect(instalar(ESTADO_INICIAL, preenchido())).rejects.toThrow("redirect:");
 
@@ -121,7 +121,7 @@ describe("o que a instalacao envia", () => {
     expect(corpo.body.owner.email).toBe("ana@exemplo.com.br");
   });
 
-  it("recusa senha curta nomeando o campo, sem ir ate a API", async () => {
+  it("recusa senha curta nomeando o campo, sem ir até a API", async () => {
     const estado = await instalar(ESTADO_INICIAL, preenchido({ password: "curta" }));
     expect(estado.campos?.password).toContain("12 caracteres");
     expect(chamarApi).not.toHaveBeenCalled();
@@ -150,19 +150,19 @@ describe("o que a instalacao envia", () => {
       status: 403,
       error: {
         code: "PERMISSION_DENIED",
-        message: "Esta instalacao ja foi configurada.",
+        message: "Esta instalação já foi configurada.",
         details: [],
         traceId: "t-1",
       },
     });
     const estado = await instalar(ESTADO_INICIAL, preenchido());
     expect(estado.ok).toBe(false);
-    expect(estado.mensagem).toContain("ja foi configurada");
+    expect(estado.mensagem).toContain("já foi configurada");
   });
 });
 
 describe("o formulario", () => {
-  it("explica o minimo da senha ANTES de alguem digitar", () => {
+  it("explica o mínimo da senha ANTES de alguem digitar", () => {
     render(<FormularioDeInstalacao acao={vi.fn(async () => ESTADO_INICIAL)} />);
     const senha = screen.getByLabelText(/Senha/);
     const descrito = senha.getAttribute("aria-describedby") ?? "";

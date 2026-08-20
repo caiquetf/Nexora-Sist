@@ -18,7 +18,7 @@ export async function GET(): Promise<Response> {
     // Sem corpo nao ha arquivo. Devolver o status evita salvar uma pagina de
     // erro com nome de exportacao - e descobrir isso ao abrir o arquivo.
     return NextResponse.json(
-      { error: "Nao foi possivel gerar a exportacao." },
+      { error: "Não foi possível gerar a exportação." },
       { status: resposta.status },
     );
   }

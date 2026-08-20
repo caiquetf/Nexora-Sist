@@ -30,7 +30,7 @@ export function FormularioDeInstalacao({
       <fieldset className="flex flex-col gap-4">
         <legend className="text-lg font-semibold">A empresa</legend>
 
-        <Field label="Razao social" error={estado.campos?.legalName} required>
+        <Field label="Razão social" error={estado.campos?.legalName} required>
           {(props) => (
             <input
               {...props}
@@ -54,7 +54,7 @@ export function FormularioDeInstalacao({
         <Field
           label="CNPJ ou CPF"
           error={estado.campos?.document}
-          hint="Pode digitar com pontuacao. Nao muda depois: e ele que identifica a empresa perante o fisco."
+          hint="Pode digitar com pontuação. Não muda depois: é ele que identifica a empresa perante o fisco."
           required
         >
           {(props) => (
@@ -70,7 +70,7 @@ export function FormularioDeInstalacao({
         <Field
           label="Moeda base"
           error={estado.campos?.baseCurrency}
-          hint="Codigo ISO 4217. Define a escala de arredondamento dos valores."
+          hint="Código ISO 4217. Define a escala de arredondamento dos valores."
         >
           {(props) => (
             <input
@@ -86,7 +86,7 @@ export function FormularioDeInstalacao({
         <Field
           label="Primeira filial"
           error={estado.campos?.branchName}
-          hint="A operacao acontece sempre numa filial, nunca na empresa."
+          hint="A operação acontece sempre numa filial, nunca na empresa."
         >
           {(props) => (
             <input
@@ -100,9 +100,9 @@ export function FormularioDeInstalacao({
       </fieldset>
 
       <fieldset className="flex flex-col gap-4">
-        <legend className="text-lg font-semibold">O proprietario</legend>
+        <legend className="text-lg font-semibold">O proprietário</legend>
         <p className="text-sm text-text-muted">
-          A primeira conta da instalacao. E a unica que pode alterar a matriz de permissoes.
+          A primeira conta da instalação. E a única que pode alterar a matriz de permissões.
         </p>
 
         <Field label="Nome" error={estado.campos?.name} required>
@@ -131,7 +131,7 @@ export function FormularioDeInstalacao({
         <Field
           label="Senha"
           error={estado.campos?.password}
-          hint="Pelo menos 12 caracteres. Uma frase longa protege mais do que uma senha curta com simbolos - e e mais facil de lembrar."
+          hint="Pelo menos 12 caracteres. Uma frase longa protege mais do que uma senha curta com símbolos - e é mais fácil de lembrar."
           required
         >
           {(props) => (
@@ -149,7 +149,7 @@ export function FormularioDeInstalacao({
 
       <div>
         <Button type="submit" busy={enviando}>
-          Concluir instalacao
+          Concluir instalação
         </Button>
       </div>
     </form>

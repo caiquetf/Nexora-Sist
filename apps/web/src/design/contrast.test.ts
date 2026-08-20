@@ -19,10 +19,10 @@ const CSS = readFileSync(join(here, "tokens.css"), "utf8");
  * este teste nao existisse, teriam entrado.
  */
 
-/** Le um bloco `:root...{ }` e devolve as variaveis dele, ja resolvidas. */
+/** Le um bloco `:root...{ }` e devolve as variaveis dele, já resolvidas. */
 function tokensDoBloco(seletor: string): Map<string, string> {
   const inicio = CSS.indexOf(seletor);
-  if (inicio === -1) throw new Error(`bloco nao encontrado: ${seletor}`);
+  if (inicio === -1) throw new Error(`bloco não encontrado: ${seletor}`);
   const abre = CSS.indexOf("{", inicio);
   const fecha = CSS.indexOf("\n}", abre);
   const corpo = CSS.slice(abre + 1, fecha);
@@ -37,20 +37,20 @@ function tokensDoBloco(seletor: string): Map<string, string> {
 const base = tokensDoBloco(":root {");
 const escuro = tokensDoBloco(':root[data-theme="dark"] {');
 
-/** Resolve `var(--x)` ate chegar a um hexadecimal. */
+/** Resolve `var(--x)` até chegar a um hexadecimal. */
 function cor(nome: string, tema: Map<string, string>): string {
   const visitados = new Set<string>();
   let atual = tema.get(nome) ?? base.get(nome);
   while (atual?.startsWith("var(")) {
     const referencia = /var\((--[\w-]+)\)/.exec(atual)?.[1];
     if (!referencia || visitados.has(referencia)) {
-      throw new Error(`referencia circular ou invalida em ${nome}`);
+      throw new Error(`referência circular ou invalida em ${nome}`);
     }
     visitados.add(referencia);
     atual = tema.get(referencia) ?? base.get(referencia);
   }
   if (!atual || !/^#[0-9a-f]{6}$/i.test(atual)) {
-    throw new Error(`token ${nome} nao resolve para hexadecimal: ${atual ?? "ausente"}`);
+    throw new Error(`token ${nome} não resolve para hexadecimal: ${atual ?? "ausente"}`);
   }
   return atual;
 }
@@ -69,7 +69,7 @@ function contraste(a: string, b: string): number {
   return (claro + 0.05) / (escuroL + 0.05);
 }
 
-/** Texto sobre fundo: minimo 4.5 (WCAG AA, texto normal). */
+/** Texto sobre fundo: mínimo 4.5 (WCAG AA, texto normal). */
 const PARES_DE_TEXTO: readonly [string, string][] = [
   ["--nx-c-text", "--nx-c-background"],
   ["--nx-c-text", "--nx-c-surface"],
@@ -186,7 +186,7 @@ describe("ponte entre os tokens e o Tailwind", () => {
     expect(ausentes).toEqual([]);
   });
 
-  it("nenhuma regra fora de camada pinta cor", () => {
+  it("nenhuma regra fora de camada define aparencia de elemento", () => {
     // Declaracao FORA de `@layer` vence TODAS as camadas - inclusive
     // `utilities`, onde vivem `text-*` e `bg-*`. Especificidade nao entra na
     // conta: `button { color: inherit }` solto derruba
@@ -220,7 +220,14 @@ describe("ponte entre os tokens e o Tailwind", () => {
       } else if (c === ";") {
         const declaracao = prefixo.trim();
         const dentroDeAtRule = pilha.some(Boolean);
-        if (!dentroDeAtRule && /^(color|background-color)\s*:/.test(declaracao)) {
+        // Cor, tamanho, peso e familia: as quatro que os utilitarios do
+        // Tailwind mais definem, e portanto as que mais doem quando uma regra
+        // solta as vence. `font-size` fora de camada fez o rotulo de grupo do
+        // menu, um `h2` com `text-xs`, aparecer em tamanho de titulo.
+        if (
+          !dentroDeAtRule &&
+          /^(color|background-color|font-size|font-weight|font-family)\s*:/.test(declaracao)
+        ) {
           foraDeCamada.push(declaracao);
         }
         prefixo = "";
@@ -231,11 +238,11 @@ describe("ponte entre os tokens e o Tailwind", () => {
 
     expect(
       foraDeCamada,
-      "regra fora de @layer definindo cor: venceria os utilitarios do Tailwind",
+      "regra fora de @layer definindo aparencia: venceria os utilitarios do Tailwind",
     ).toEqual([]);
   });
 
-  it("nenhuma entrada do tema referencia a si mesma", () => {
+  it("nenhuma entrada do tema referência a si mesma", () => {
     // `--color-x: var(--color-x)` e uma referencia CIRCULAR. O navegador nao
     // reclama: ele trata a variavel como invalida, e a propriedade que a usa
     // cai para o valor herdado. Em `color`, isso significa que o texto do

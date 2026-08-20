@@ -40,7 +40,7 @@ export function licenseKeyRing(env: LicenseEnv): PublicKeyRing {
     // acreditou que ela valeria, e uma instalacao que confia numa chave que o
     // fabricante nao controla e pior do que uma que nao sobe.
     throw new LicenseKeyError(
-      "LICENSE_PUBLIC_KEYS nao e aceita em producao: em producao valem apenas as " +
+      "LICENSE_PUBLIC_KEYS não é aceita em produção: em produção valem apenas as " +
         "chaves embarcadas no artefato (licensing/keys.ts). Remova a variavel.",
     );
   }
@@ -55,7 +55,7 @@ export function licenseKeyRing(env: LicenseEnv): PublicKeyRing {
       extras = parsed as Record<string, string>;
     } catch (error) {
       throw new LicenseKeyError(
-        `LICENSE_PUBLIC_KEYS invalida: ${error instanceof Error ? error.message : "erro"}. ` +
+        `LICENSE_PUBLIC_KEYS inválida: ${error instanceof Error ? error.message : "erro"}. ` +
           'Esperado JSON no formato { "key_id": "<PEM>" }.',
       );
     }
@@ -66,7 +66,7 @@ export function licenseKeyRing(env: LicenseEnv): PublicKeyRing {
   if (producao && Object.keys(todas).length === 0) {
     throw new LicenseKeyError(
       "Nenhuma chave publica de licenciamento embarcada neste artefato. Sem ela " +
-        "nenhuma licenca pode ser verificada, e toda instalacao ficaria sem licenca. " +
+        "nenhuma licença pode ser verificada, e toda instalação ficaria sem licença. " +
         "Preencha EMBEDDED_LICENSE_KEYS em licensing/keys.ts antes de publicar.",
     );
   }

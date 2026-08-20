@@ -36,7 +36,7 @@ export async function criarUsuario(
   if (!resultado.ok) return falha(resultado.error);
 
   revalidatePath("/usuarios");
-  return { ok: true, mensagem: "Usuario criado." };
+  return { ok: true, mensagem: "Usuário criado." };
 }
 
 export async function atualizarUsuario(
@@ -44,7 +44,7 @@ export async function atualizarUsuario(
   dados: FormData,
 ): Promise<EstadoDeFormulario> {
   const id = texto(dados, "userId");
-  if (!id) return { ok: false, mensagem: "Usuario nao informado." };
+  if (!id) return { ok: false, mensagem: "Usuário não informado." };
 
   const entrada = updateUserSchema.safeParse({
     name: texto(dados, "name"),
@@ -58,7 +58,7 @@ export async function atualizarUsuario(
   if (!resultado.ok) return falha(resultado.error);
 
   revalidatePath("/usuarios");
-  return { ok: true, mensagem: "Usuario atualizado." };
+  return { ok: true, mensagem: "Usuário atualizado." };
 }
 
 /** Mesma forma de erro do envelope da API, para a tela nao ter dois tratamentos. */

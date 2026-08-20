@@ -56,16 +56,16 @@ function perm(
 export const KERNEL_PERMISSIONS: readonly PermissionDefinition[] = Object.freeze([
   perm("core.company.view", "Ver dados da empresa", "viewer"),
   perm("core.company.manage", "Gerenciar empresa e filiais", "admin", "admin"),
-  perm("core.user.view", "Ver usuarios", "manager"),
-  perm("core.user.manage", "Criar e editar usuarios", "admin"),
-  perm("core.settings.view", "Ver configuracoes", "manager"),
-  perm("core.settings.manage", "Alterar configuracoes", "admin"),
+  perm("core.user.view", "Ver usuários", "manager"),
+  perm("core.user.manage", "Criar e editar usuários", "admin"),
+  perm("core.settings.view", "Ver configurações", "manager"),
+  perm("core.settings.manage", "Alterar configurações", "admin"),
   perm("core.audit.view", "Consultar auditoria", "manager"),
   // Par de `core.permission.manage`, que ja existia sozinha. Ver a matriz e
   // diagnostico - "por que fulano nao consegue faturar?" se responde lendo,
   // e obrigar quem responde a ser owner transformaria toda duvida de acesso
   // num chamado para o dono da empresa.
-  perm("core.permission.view", "Ver a matriz de permissoes", "manager"),
+  perm("core.permission.view", "Ver a matriz de permissões", "manager"),
   // Exportar TODOS os dados da empresa, em formato aberto. Piso em `admin`
   // porque e a base inteira num arquivo - inclusive o que cada papel nao
   // alcanca pela tela. Nao e fixa: um cliente que queira dar esse direito ao
@@ -75,9 +75,9 @@ export const KERNEL_PERMISSIONS: readonly PermissionDefinition[] = Object.freeze
   // Fixas. `core.permission.manage` guarda a propria matriz: se fosse
   // concedivel, um owner poderia revogar a si mesmo a capacidade de corrigir
   // qualquer concessao - inclusive essa.
-  perm("core.permission.manage", "Editar permissoes dos papeis", "owner", "owner", false),
+  perm("core.permission.manage", "Editar permissões dos papéis", "owner", "owner", false),
   perm("core.company.lifecycle", "Desativar e reconfigurar a empresa", "owner", "owner", false),
-  perm("core.license.manage", "Gerenciar a licenca", "owner", "owner", false),
+  perm("core.license.manage", "Gerenciar a licença", "owner", "owner", false),
 ]);
 
 /** Concessoes por empresa: `{ [chave]: Role[] }`. Guarda apenas o que difere do padrao. */
@@ -89,7 +89,7 @@ export class PermissionRegistry {
   constructor(definitions: readonly PermissionDefinition[] = KERNEL_PERMISSIONS) {
     const map = new Map<string, PermissionDefinition>();
     for (const def of definitions) {
-      if (map.has(def.key)) throw new Error(`Permissao duplicada: ${def.key}`);
+      if (map.has(def.key)) throw new Error(`Permissão duplicada: ${def.key}`);
       map.set(def.key, def);
     }
     this.byKey = map;

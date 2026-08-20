@@ -28,7 +28,7 @@ export function DadosDaEmpresa({
   if (somenteLeitura) {
     return (
       <dl className="grid gap-3 sm:grid-cols-2">
-        <Linha rotulo="Razao social" valor={empresa.legalName} />
+        <Linha rotulo="Razão social" valor={empresa.legalName} />
         <Linha rotulo="Nome fantasia" valor={empresa.tradeName ?? "—"} />
         <Linha rotulo="CNPJ / CPF" valor={documento(empresa.document)} mono />
         <Linha rotulo="Moeda base" valor={empresa.baseCurrency} mono />
@@ -40,7 +40,7 @@ export function DadosDaEmpresa({
     <form action={enviar} className="flex max-w-2xl flex-col gap-4">
       <Aviso estado={estado} />
 
-      <Field label="Razao social" error={estado.campos?.legalName} required>
+      <Field label="Razão social" error={estado.campos?.legalName} required>
         {(props) => (
           <input
             {...props}
@@ -64,7 +64,7 @@ export function DadosDaEmpresa({
 
       <Field
         label="CNPJ / CPF"
-        hint="O documento identifica a empresa perante o fisco e nao muda aqui."
+        hint="O documento identifica a empresa perante o fisco e não muda aqui."
       >
         {(props) => (
           <input
@@ -79,7 +79,7 @@ export function DadosDaEmpresa({
       <Field
         label="Moeda base"
         error={estado.campos?.baseCurrency}
-        hint="Codigo ISO 4217, como BRL. Define a escala de arredondamento dos valores."
+        hint="Código ISO 4217, como BRL. Define a escala de arredondamento dos valores."
         required
       >
         {(props) => (

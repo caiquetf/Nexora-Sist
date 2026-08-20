@@ -151,7 +151,7 @@ export class UsersService {
       .where(and(eq(users.id, userId), isNull(users.deletedAt)))
       .limit(1);
 
-    if (!linha) throw new NotFoundException("Usuario nao encontrado nesta empresa.");
+    if (!linha) throw new NotFoundException("Usuário não encontrado nesta empresa.");
 
     const vinculos = await this.branchLinks(companyId, [linha.id]);
     return {
@@ -238,9 +238,9 @@ export class UsersService {
         const assentos = await this.seats();
         if (assentos.limit !== null && assentos.used >= assentos.limit) {
           throw new BadRequestException(
-            `A licenca permite ${assentos.limit} usuario(s) ativo(s), e a instalacao ja tem ` +
-              `${assentos.used}. Desative um usuario que nao usa mais o sistema, ou amplie a ` +
-              "licenca. Nenhum usuario existente sera desativado automaticamente.",
+            `A licença permite ${assentos.limit} usuário(s) ativo(s), e a instalação já tem ` +
+              `${assentos.used}. Desative um usuário que não usa mais o sistema, ou amplie a ` +
+              "licença. Nenhum usuário existente será desativado automaticamente.",
           );
         }
       }
@@ -249,7 +249,7 @@ export class UsersService {
       if (existente) {
         if (existente.deletedAt) {
           throw new ConflictException(
-            "Ja existe um usuario removido com este e-mail. Restaure-o em vez de criar outro.",
+            "Já existe um usuário removido com este e-mail. Restaure-o em vez de criar outro.",
           );
         }
         const [vinculo] = await tx
@@ -262,7 +262,7 @@ export class UsersService {
             ),
           )
           .limit(1);
-        if (vinculo) throw new ConflictException("Este usuario ja tem acesso a esta empresa.");
+        if (vinculo) throw new ConflictException("Este usuário já tem acesso a esta empresa.");
         userId = existente.id;
       } else {
         const [criado] = await tx
@@ -340,7 +340,7 @@ export class UsersService {
       // Sem vinculo com ESTA empresa a pessoa nao existe aqui: 404, e nao 403.
       // Dizer "existe, mas voce nao pode" confirmaria a existencia de uma conta
       // de outra empresa a quem apenas chutou o identificador.
-      if (!antes) throw new NotFoundException("Usuario nao encontrado nesta empresa.");
+      if (!antes) throw new NotFoundException("Usuário não encontrado nesta empresa.");
 
       // Reativar consome assento, entao paga o mesmo teto de uma criacao.
       const reativando = input.isActive === true && !antes.isActive;
@@ -348,8 +348,8 @@ export class UsersService {
         const assentos = await this.seats();
         if (assentos.limit !== null && assentos.used >= assentos.limit) {
           throw new BadRequestException(
-            `A licenca permite ${assentos.limit} usuario(s) ativo(s), e a instalacao ja tem ` +
-              `${assentos.used}. Reativar este usuario excederia o limite.`,
+            `A licença permite ${assentos.limit} usuário(s) ativo(s), e a instalação já tem ` +
+              `${assentos.used}. Reativar este usuário excederia o limite.`,
           );
         }
       }
@@ -453,7 +453,7 @@ export class UsersService {
     const invalidas = branchIds.filter((id) => !validas.has(id));
     if (invalidas.length > 0) {
       throw new BadRequestException(
-        `Filial(is) que nao pertencem a esta empresa: ${invalidas.join(", ")}`,
+        `Filial(is) que não pertencem a esta empresa: ${invalidas.join(", ")}`,
       );
     }
   }

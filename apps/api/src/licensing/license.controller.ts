@@ -39,7 +39,7 @@ export class LicenseController {
    */
   @Post("apply")
   @RequiresPermission("core.license.manage")
-  @LicenseExempt("aplicar licenca e o caminho de saida de qualquer estado de licenca")
+  @LicenseExempt("aplicar licença é o caminho de saída de qualquer estado de licença")
   @HttpCode(HttpStatus.OK)
   async apply(
     @Body(new ZodValidationPipe(applySchema)) body: ApplyInput,
@@ -48,7 +48,7 @@ export class LicenseController {
     const resultado = await this.license.apply(body.license, ctx.userId);
     if (!resultado.ok) {
       throw new BadRequestException(
-        `Licenca recusada (${resultado.reason})` +
+        `Licença recusada (${resultado.reason})` +
           (resultado.detail ? `: ${resultado.detail}` : "."),
       );
     }

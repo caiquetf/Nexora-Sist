@@ -41,7 +41,7 @@ function metaOf(request: Request): RequestMeta {
  * de uma fatura seria indefensavel.
  */
 @Controller("auth")
-@LicenseExempt("o administrador sempre consegue entrar, em qualquer estado de licenca")
+@LicenseExempt("o administrador sempre consegue entrar, em qualquer estado de licença")
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
@@ -128,7 +128,7 @@ export class AuthController {
     @Body(new ZodValidationPipe(requestResetSchema)) body: RequestResetInput,
   ): Promise<{ message: string }> {
     await this.auth.requestPasswordReset(body.email);
-    return { message: "Se o e-mail existir, enviaremos as instrucoes de recuperacao." };
+    return { message: "Se o e-mail existir, enviaremos as instruções de recuperação." };
   }
 
   @Post("password/reset-confirm")

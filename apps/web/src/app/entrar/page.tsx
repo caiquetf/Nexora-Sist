@@ -34,7 +34,7 @@ export default async function EntrarPage({
         </div>
         {recemInstalado ? (
           <p role="status" className="mb-4 rounded-md border border-success bg-surface p-3 text-sm">
-            Instalacao concluida. Entre com a conta que voce acabou de criar.
+            Instalação concluída. Entre com a conta que você acabou de criar.
           </p>
         ) : null}
         <LoginForm />

@@ -46,7 +46,7 @@ export function resolveModules(input: ResolutionInput): Resolution {
     .map((m) => m.id)
     .filter((id, index, all) => all.indexOf(id) !== index);
   for (const id of new Set(duplicados)) {
-    problems.push(`o modulo "${id}" foi declarado mais de uma vez`);
+    problems.push(`o módulo "${id}" foi declarado mais de uma vez`);
   }
 
   for (const manifest of input.manifests) {
@@ -57,13 +57,13 @@ export function resolveModules(input: ResolutionInput): Resolution {
     }
     for (const dependency of manifest.dependsOn) {
       if (!byId.has(dependency)) {
-        problems.push(`"${manifest.id}" depende de "${dependency}", que nao esta presente`);
+        problems.push(`"${manifest.id}" depende de "${dependency}", que não esta presente`);
       }
     }
   }
 
   if (problems.length > 0) {
-    throw new ModuleResolutionError("Nao foi possivel resolver os modulos:", problems);
+    throw new ModuleResolutionError("Não foi possível resolver os módulos:", problems);
   }
 
   const order = topologicalOrder(input.manifests, byId);
@@ -98,7 +98,7 @@ function topologicalOrder(
     const cycleAt = visiting.indexOf(manifest.id);
     if (cycleAt !== -1) {
       const path = [...visiting.slice(cycleAt), manifest.id].join(" -> ");
-      throw new ModuleResolutionError("Dependencia circular entre modulos:", [path]);
+      throw new ModuleResolutionError("Dependência circular entre módulos:", [path]);
     }
 
     visiting.push(manifest.id);

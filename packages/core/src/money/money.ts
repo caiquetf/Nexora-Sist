@@ -28,7 +28,7 @@ const HALF_UP = Decimal.ROUND_HALF_UP;
 export function toDecimal(v: MoneyInput): Decimal {
   if (v instanceof Decimal) return v;
   const d = typeof v === "number" ? new Decimal(String(v)) : new Decimal(v);
-  if (!d.isFinite()) throw new RangeError(`Valor monetario invalido: ${String(v)}`);
+  if (!d.isFinite()) throw new RangeError(`Valor monetário inválido: ${String(v)}`);
   return d;
 }
 
@@ -142,7 +142,7 @@ export function unitPriceFromTotal(
 ): Decimal {
   const qty = toDecimal(quantity);
   if (qty.isZero()) {
-    throw new RangeError("Nao e possivel derivar preco unitario com quantidade zero.");
+    throw new RangeError("Não é possível derivar preço unitário com quantidade zero.");
   }
   const target = roundMoney(total, currency);
   const exact = toDecimal(total).dividedBy(qty);

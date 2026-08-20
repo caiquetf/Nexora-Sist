@@ -9,7 +9,7 @@ import { ESTADO_INICIAL, type EstadoDeFormulario } from "../../../lib/formulario
 /**
  * Cadastro de filial.
  *
- * O codigo so existe na criacao. Ele entra na numeracao dos documentos emitidos
+ * O codigo so existe na criacao. Ele entra na numeração dos documentos emitidos
  * pela filial, e a numeracao e sem lacuna por exigencia fiscal: trocar o codigo
  * depois quebraria a sequencia ja emitida, que e justamente o que a numeracao
  * proprietaria deste sistema existe para garantir.
@@ -31,12 +31,12 @@ export function FormularioDeFilial({
       <Aviso estado={estado} />
 
       <Field
-        label="Codigo"
+        label="Código"
         error={estado.campos?.code}
         hint={
           edicao
-            ? "O codigo entra na numeracao dos documentos ja emitidos e nao muda."
-            : "Curto e estavel. Entra na numeracao dos documentos desta filial."
+            ? "O código entra na numeração dos documentos já emitidos e não muda."
+            : "Curto e estável. Entra na numeração dos documentos desta filial."
         }
         required={!edicao}
       >
@@ -66,7 +66,7 @@ export function FormularioDeFilial({
       <Field
         label="CNPJ / CPF"
         error={estado.campos?.document}
-        hint="Opcional. So preencha se a filial tiver inscricao propria."
+        hint="Opcional. Só preencha se a filial tiver inscrição própria."
       >
         {(props) => (
           <input

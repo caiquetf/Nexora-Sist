@@ -86,7 +86,7 @@ export async function storeLicense(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const atual = await readInstallation(tx);
-    if (!atual) throw new Error("Identidade da instalacao ausente ao aplicar a licenca.");
+    if (!atual) throw new Error("Identidade da instalação ausente ao aplicar a licença.");
 
     await tx
       .update(installation)

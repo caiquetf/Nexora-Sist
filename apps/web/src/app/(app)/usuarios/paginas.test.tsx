@@ -72,23 +72,23 @@ function respondendo(mapa: Record<string, unknown>, negadas: Record<string, stri
   });
 }
 
-describe("listagem de usuarios", () => {
+describe("listagem de usuários", () => {
   it("explica a recusa em vez de mostrar tela quebrada", async () => {
     sessaoAtual.mockResolvedValue(sessao([]));
     respondendo({}, { "/users?": "PERMISSION_DENIED", "/users/seats": "PERMISSION_DENIED" });
 
     render(await UsuariosPage({ searchParams: Promise.resolve({}) }));
-    expect(screen.getByText(/nao tem permissao/i)).toBeTruthy();
+    expect(screen.getByText(/não tem permissão/i)).toBeTruthy();
     // A referencia do log e o que o suporte pede quando alguem abre chamado.
     expect(screen.getByText(/t-1/)).toBeTruthy();
   });
 
-  it("quem so consulta ve a lista, e nao o botao de criar", async () => {
+  it("quem só consulta ve a lista, e não o botao de criar", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.user.view"]));
     respondendo({ "/users?": paginaVazia, "/users/seats": { used: 3, limit: 10 } });
 
     render(await UsuariosPage({ searchParams: Promise.resolve({}) }));
-    expect(screen.queryByRole("link", { name: "Novo usuario" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Novo usuário" })).toBeNull();
   });
 
   it("quem gerencia ve o botao de criar", async () => {
@@ -96,12 +96,12 @@ describe("listagem de usuarios", () => {
     respondendo({ "/users?": paginaVazia, "/users/seats": { used: 3, limit: 10 } });
 
     render(await UsuariosPage({ searchParams: Promise.resolve({}) }));
-    expect(screen.getByRole("link", { name: "Novo usuario" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Novo usuário" }).getAttribute("href")).toBe(
       "/usuarios/novo",
     );
   });
 
-  it("avisa que a licenca chegou ao teto ANTES de alguem preencher o cadastro", async () => {
+  it("avisa que a licença chegou ao teto ANTES de alguem preencher o cadastro", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.user.view", "core.user.manage"]));
     respondendo({ "/users?": paginaVazia, "/users/seats": { used: 10, limit: 10 } });
 
@@ -110,7 +110,7 @@ describe("listagem de usuarios", () => {
     expect(screen.getByText(/teto atingido/i)).toBeTruthy();
   });
 
-  it("leva a busca e a pagina da URL para a consulta da API", async () => {
+  it("leva a busca e a página da URL para a consulta da API", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.user.view"]));
     respondendo({ "/users?": paginaVazia, "/users/seats": { used: 1, limit: null } });
 
@@ -125,7 +125,7 @@ describe("listagem de usuarios", () => {
     expect(consulta).toContain("includeInactive=true");
   });
 
-  it("nao aceita pagina invalida vinda da URL", async () => {
+  it("não aceita página invalida vinda da URL", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.user.view"]));
     respondendo({ "/users?": paginaVazia, "/users/seats": { used: 1, limit: null } });
 
@@ -137,8 +137,8 @@ describe("listagem de usuarios", () => {
   });
 });
 
-describe("cadastro de usuario", () => {
-  it("nao existe para quem nao gerencia usuarios", async () => {
+describe("cadastro de usuário", () => {
+  it("não existe para quem não gerencia usuários", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.user.view"]));
     respondendo({});
     // 404 e nao 403: quem nao gerencia nao precisa saber que a tela existe.
@@ -150,12 +150,12 @@ describe("cadastro de usuario", () => {
     sessaoAtual.mockResolvedValue(sessao(["core.user.manage"]));
     respondendo({ "/companies/current/branches": [] });
     render(await NovoUsuarioPage());
-    expect(screen.getByRole("heading", { name: "Novo usuario" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Novo usuário" })).toBeTruthy();
     expect(naoEncontrado).not.toHaveBeenCalled();
   });
 });
 
-describe("edicao de usuario", () => {
+describe("edicao de usuário", () => {
   const usuario = {
     id: "u9",
     email: "bruno@exemplo.com.br",
@@ -166,7 +166,7 @@ describe("edicao de usuario", () => {
     branchIds: ["f-inativa"],
   };
 
-  it("carrega tambem as filiais INATIVAS", async () => {
+  it("carrega também as filiais INATIVAS", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.user.manage"]));
     respondendo({
       "/users/u9": usuario,

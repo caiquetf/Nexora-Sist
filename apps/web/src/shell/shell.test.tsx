@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ItemDeMenu } from "../lib/sessao-servidor";
 import { Conta } from "./conta";
+import { Marca } from "./marca";
 import { Navegacao } from "./navegacao";
 import { AlternadorDeTema } from "./tema";
 
@@ -18,7 +19,7 @@ const ITENS: ItemDeMenu[] = [
   { group: "Vendas", key: "pedidos", href: "/pedidos", label: "Pedidos", order: 30 },
 ];
 
-describe("Navegacao", () => {
+describe("Navegação", () => {
   beforeEach(() => caminhoAtual.mockReturnValue("/"));
 
   it("desenha o que o servidor mandou, agrupado", () => {
@@ -29,12 +30,12 @@ describe("Navegacao", () => {
     expect(screen.getByRole("link", { name: "Clientes" })).toHaveAttribute("href", "/clientes");
   });
 
-  it("sem modulo ativo, explica em vez de mostrar menu vazio", () => {
+  it("sem módulo ativo, explica em vez de mostrar menu vazio", () => {
     render(<Navegacao itens={[]} />);
-    expect(screen.getByText(/Nenhum modulo ativo/)).toBeInTheDocument();
+    expect(screen.getByText(/Nenhum módulo ativo/)).toBeInTheDocument();
   });
 
-  it("marca a pagina atual de forma que nao dependa de cor", () => {
+  it("marca a página atual de forma que não dependa de cor", () => {
     // Destaque so por cor nao informa quem nao a distingue.
     caminhoAtual.mockReturnValue("/produtos");
     render(<Navegacao itens={ITENS} />);
@@ -66,7 +67,7 @@ describe("Navegacao", () => {
   it("o botao que abre o menu controla o elemento certo", () => {
     render(<Navegacao itens={ITENS} />);
     const alvo = screen.getByRole("button", { name: "Abrir menu" }).getAttribute("aria-controls");
-    expect(document.getElementById(alvo!)).toHaveAttribute("aria-label", "Navegacao principal");
+    expect(document.getElementById(alvo!)).toHaveAttribute("aria-label", "Navegação principal");
   });
 });
 
@@ -77,7 +78,7 @@ describe("AlternadorDeTema", () => {
   });
   afterEach(() => localStorage.clear());
 
-  it("o rotulo diz o que VAI acontecer, e nao o estado atual", () => {
+  it("o rotulo diz o que VAI acontecer, e não o estado atual", () => {
     // "Tema escuro" sozinho nao informa se liga ou desliga.
     render(<AlternadorDeTema />);
     expect(screen.getByRole("button", { name: "Usar tema escuro" })).toBeInTheDocument();
@@ -96,6 +97,16 @@ describe("AlternadorDeTema", () => {
     localStorage.setItem("nx-tema", "dark");
     render(<AlternadorDeTema />);
     expect(await screen.findByRole("button", { name: "Usar tema claro" })).toBeInTheDocument();
+  });
+});
+
+describe("Conta traduzida", () => {
+  it("mostra o papel em portugues, e nao o valor da API", () => {
+    render(<Conta email="ana@exemplo.com.br" role="manager" companyName="Exemplo" />);
+    // Na listagem o papel aparece como "Gerência"; aqui aparecia como
+    // "manager" - a mesma pessoa com dois papeis diferentes na mesma tela.
+    expect(screen.getByText(/Gerência/)).toBeTruthy();
+    expect(screen.queryByText(/manager/)).toBeNull();
   });
 });
 
@@ -124,5 +135,34 @@ describe("Conta", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Sair" }));
     await waitFor(() => expect(window.location.assign).toHaveBeenCalledWith("/entrar"));
+  });
+});
+
+describe("Marca", () => {
+  it("cada instância tem o seu próprio gradiente", () => {
+    // A navegacao desenha a marca duas vezes - barra de celular e gaveta. Com
+    // um id fixo, o `url(#...)` do desktop resolvia no gradiente da barra de
+    // celular, que esta em `display:none`: o traco do `N` sumia e sobravam os
+    // dois pontos. Cada svg tem de referenciar o gradiente que ele mesmo
+    // declara.
+    const { container } = render(
+      <>
+        <Marca />
+        <Marca />
+      </>,
+    );
+
+    const svgs = [...container.querySelectorAll("svg")];
+    expect(svgs).toHaveLength(2);
+
+    const ids = svgs.map((svg) => {
+      const gradiente = svg.querySelector("linearGradient");
+      const traco = svg.querySelector("path");
+      expect(gradiente?.id).toBeTruthy();
+      expect(traco?.getAttribute("stroke")).toBe(`url(#${gradiente?.id ?? ""})`);
+      return gradiente?.id ?? "";
+    });
+
+    expect(new Set(ids).size).toBe(2);
   });
 });

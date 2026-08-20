@@ -66,7 +66,7 @@ export function Field({
             <span aria-hidden="true" className="text-danger">
               *
             </span>
-            <span className="sr-only">(obrigatorio)</span>
+            <span className="sr-only">(obrigatório)</span>
           </>
         ) : null}
       </label>

@@ -7,7 +7,7 @@ import { Badge } from "../../../ui";
 import { SemAcesso } from "../../../shell/sem-acesso";
 import { ListaDeUsuarios } from "./lista";
 
-export const metadata: Metadata = { title: "Usuarios · NEXORA" };
+export const metadata: Metadata = { title: "Usuários · NEXORA" };
 
 /**
  * Usuarios da empresa.
@@ -43,10 +43,10 @@ export default async function UsuariosPage({
   if (!lista.ok) {
     return (
       <SemAcesso
-        titulo="Usuarios"
+        titulo="Usuários"
         mensagem={
           lista.error.code === "PERMISSION_DENIED"
-            ? "Voce nao tem permissao para ver os usuarios desta empresa."
+            ? "Você não tem permissão para ver os usuários desta empresa."
             : lista.error.message
         }
         traceId={lista.error.traceId}
@@ -63,7 +63,7 @@ export default async function UsuariosPage({
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl">Usuarios</h1>
+          <h1 className="text-2xl">Usuários</h1>
           {assentos.ok ? <Assentos assentos={assentos.data} /> : null}
         </div>
         {podeGerenciar ? (
@@ -71,7 +71,7 @@ export default async function UsuariosPage({
             href="/usuarios/novo"
             className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-semibold text-primary-foreground hover:bg-primary-hover"
           >
-            Novo usuario
+            Novo usuário
           </Link>
         ) : null}
       </header>
@@ -105,7 +105,7 @@ function Assentos({ assentos }: { readonly assentos: UserSeats }) {
       <span className="nx-numeric">
         {assentos.used}/{assentos.limit}
       </span>
-      <span className="ml-1">{cheio ? "assentos — teto atingido" : "assentos da licenca"}</span>
+      <span className="ml-1">{cheio ? "assentos — teto atingido" : "assentos da licença"}</span>
     </Badge>
   );
 }

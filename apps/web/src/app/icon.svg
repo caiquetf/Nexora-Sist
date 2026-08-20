@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40" role="img" aria-label="NEXORA ERP">
+  <!--
+    Icone da aba do navegador. E um ARQUIVO, e nao o componente `Marca`: aqui
+    nao existe folha de estilo nem tema, entao as cores sao as da identidade em
+    hexadecimal - azul da operacao para o roxo da inovacao.
+  -->
+  <title>NEXORA ERP</title>
+  <defs>
+    <linearGradient id="n" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="55%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#60A5FA" />
+    </linearGradient>
+  </defs>
+  <path d="M9 32 V11 L31 29 V13" fill="none" stroke="url(#n)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="9" cy="32" r="3.6" fill="#7C3AED" />
+  <circle cx="31" cy="10" r="3.2" fill="#60A5FA" />
+</svg>

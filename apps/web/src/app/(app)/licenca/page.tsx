@@ -4,7 +4,7 @@ import { SemAcesso } from "../../../shell/sem-acesso";
 import { aplicarLicenca } from "./acoes";
 import { EstadoDaInstalacao, type EstadoDaLicenca } from "./estado";
 
-export const metadata: Metadata = { title: "Licenca · NEXORA" };
+export const metadata: Metadata = { title: "Licença · NEXORA" };
 
 /**
  * Licenca desta instalacao.
@@ -18,10 +18,10 @@ export default async function LicencaPage() {
   if (!estado.ok) {
     return (
       <SemAcesso
-        titulo="Licenca"
+        titulo="Licença"
         mensagem={
           estado.error.code === "PERMISSION_DENIED"
-            ? "Somente quem administra a licenca da instalacao ve esta tela."
+            ? "Somente quem administra a licença da instalação vê esta tela."
             : estado.error.message
         }
         traceId={estado.error.traceId}
@@ -32,9 +32,9 @@ export default async function LicencaPage() {
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
-        <h1 className="text-2xl">Licenca</h1>
+        <h1 className="text-2xl">Licença</h1>
         <p className="text-sm text-text-muted">
-          O codigo da instalacao identifica este servidor para a emissao. A licenca e verificada
+          O código da instalação identifica este servidor para a emissão. A licença é verificada
           aqui mesmo, sem falar com o fabricante.
         </p>
       </header>

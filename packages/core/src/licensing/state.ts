@@ -136,9 +136,9 @@ export function resolveCapabilities(input: {
         kind: "no_license",
         daysRemaining: null,
         message:
-          "Nenhuma licenca valida foi encontrada. Os dados continuam legiveis, " +
-          "exportaveis e podem ser copiados em backup; a escrita fica suspensa " +
-          "ate aplicar uma licenca.",
+          "Nenhuma licença válida foi encontrada. Os dados continuam legíveis, " +
+          "exportáveis e podem ser copiados em backup; a escrita fica suspensa " +
+          "até aplicar uma licença.",
         operationAffected: true,
       },
     };
@@ -154,8 +154,8 @@ export function resolveCapabilities(input: {
         kind: "no_license",
         daysRemaining: null,
         message:
-          `Esta licenca foi emitida para a instalacao ${license.installation_id}, ` +
-          `e esta e a ${input.installationCode}. Os dados seguem legiveis e exportaveis.`,
+          `Esta licença foi emitida para a instalação ${license.installation_id}, ` +
+          `e esta é a ${input.installationCode}. Os dados seguem legíveis e exportáveis.`,
         operationAffected: true,
       },
     };
@@ -169,8 +169,8 @@ export function resolveCapabilities(input: {
         kind: "incompatible",
         daysRemaining: null,
         message:
-          `Esta licenca da direito ao kernel ${license.engine}, e esta versao e ` +
-          `${input.engineVersion}. Os dados seguem legiveis e exportaveis.`,
+          `Esta licença dá direito ao kernel ${license.engine}, e esta versão é ` +
+          `${input.engineVersion}. Os dados seguem legíveis e exportáveis.`,
         operationAffected: true,
       },
     };
@@ -205,10 +205,10 @@ function perpetualCapabilities(license: PerpetualLicense, agora: Date): LicenseC
       kind: "maintenance_expired",
       daysRemaining: null,
       message:
-        "A manutencao venceu. A operacao NAO e afetada: o sistema continua " +
+        "A manutenção venceu. A operação NÃO é afetada: o sistema continua " +
         "funcionando integralmente, por tempo indeterminado. O que fica suspenso " +
-        "e a instalacao de novas versoes e o suporte. Correcoes de seguranca " +
-        "continuam disponiveis.",
+        "é a instalação de novas versões e o suporte. Correções de segurança " +
+        "continuam disponíveis.",
       operationAffected: false,
     };
   } else if (WARNING_THRESHOLDS.some((t) => dias <= t)) {
@@ -216,9 +216,9 @@ function perpetualCapabilities(license: PerpetualLicense, agora: Date): LicenseC
       kind: "maintenance_expiring",
       daysRemaining: dias,
       message:
-        `A manutencao vence em ${dias} dia(s). A operacao NAO sera afetada - ` +
-        "o sistema continuara funcionando integralmente. Vence apenas o direito " +
-        "a novas versoes e ao suporte.",
+        `A manutenção vence em ${dias} dia(s). A operação NÃO será afetada - ` +
+        "o sistema continuará funcionando integralmente. Vence apenas o direito " +
+        "a novas versões e ao suporte.",
       operationAffected: false,
     };
   }
@@ -256,10 +256,10 @@ function subscriptionCapabilities(license: SubscriptionLicense, agora: Date): Li
             kind: "expiring",
             daysRemaining: dias,
             message:
-              `A licenca vence em ${dias} dia(s). Depois do vencimento ha ` +
-              `${license.grace_days} dia(s) de carencia com tudo funcionando; em ` +
-              "seguida configuracao e relatorios avancados ficam suspensos, e " +
-              "por fim a escrita. Leitura, exportacao e backup nunca param.",
+              `A licença vence em ${dias} dia(s). Depois do vencimento há ` +
+              `${license.grace_days} dia(s) de carência com tudo funcionando; em ` +
+              "seguida configuração e relatórios avançados ficam suspensos, e " +
+              "por fim a escrita. Leitura, exportação e backup nunca param.",
             operationAffected: false,
           }
         : null,
@@ -279,9 +279,9 @@ function subscriptionCapabilities(license: SubscriptionLicense, agora: Date): Li
         kind: "grace",
         daysRemaining: diasAte(fimCarencia, agora),
         message:
-          `A licenca venceu e esta em carencia por ${diasAte(fimCarencia, agora)} dia(s). ` +
-          "Tudo continua funcionando. Depois disso, configuracao e relatorios " +
-          "avancados ficam suspensos.",
+          `A licença venceu e está em carência por ${diasAte(fimCarencia, agora)} dia(s). ` +
+          "Tudo continua funcionando. Depois disso, configuração e relatórios " +
+          "avançados ficam suspensos.",
         operationAffected: false,
       },
     };
@@ -301,10 +301,10 @@ function subscriptionCapabilities(license: SubscriptionLicense, agora: Date): Li
         kind: "restricted",
         daysRemaining: diasAte(inicioLeitura, agora),
         message:
-          "A licenca esta vencida. A operacao diaria continua; configuracao e " +
-          `relatorios avancados estao suspensos. Em ${diasAte(inicioLeitura, agora)} ` +
-          "dia(s) o sistema passa a somente leitura. Exportacao e backup seguem " +
-          "disponiveis em qualquer estado.",
+          "A licença está vencida. A operação diária continua; configuração e " +
+          `relatórios avançados estão suspensos. Em ${diasAte(inicioLeitura, agora)} ` +
+          "dia(s) o sistema passa a somente leitura. Exportação e backup seguem " +
+          "disponíveis em qualquer estado.",
         operationAffected: true,
       },
     };
@@ -324,9 +324,9 @@ function subscriptionCapabilities(license: SubscriptionLicense, agora: Date): Li
       kind: "read_only",
       daysRemaining: null,
       message:
-        "A licenca esta vencida ha muito tempo e o sistema esta em somente " +
-        "leitura. Nenhum dado foi apagado ou alterado: leitura, exportacao " +
-        "completa e backup continuam disponiveis, e reativar a licenca restaura " +
+        "A licença está vencida há muito tempo e o sistema está em somente " +
+        "leitura. Nenhum dado foi apagado ou alterado: leitura, exportação " +
+        "completa e backup continuam disponíveis, e reativar a licença restaura " +
         "tudo imediatamente.",
       operationAffected: true,
     },

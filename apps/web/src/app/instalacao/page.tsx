@@ -4,12 +4,12 @@ import { apiFetch } from "../../lib/api";
 import { instalar } from "./acoes";
 import { FormularioDeInstalacao } from "./formulario";
 
-export const metadata: Metadata = { title: "Instalacao · NEXORA" };
+export const metadata: Metadata = { title: "Instalação · NEXORA" };
 
 /**
  * Instalacao inicial.
  *
- * Sem sessao, de propósito: e a unica tela do sistema que existe antes de haver
+ * Sem sessao, de proposito: e a unica tela do sistema que existe antes de haver
  * qualquer conta. A janela e a mesma da API - enquanto nao existir usuario -, e
  * quem decide e ela: perguntar aqui evita mostrar o formulario a quem receberia
  * 403 no envio, mas nao substitui a verificacao que acontece la, dentro da
@@ -29,7 +29,7 @@ export default async function InstalacaoPage() {
         <p className="text-sm text-text-muted">
           {status.ok
             ? "Preencha uma vez. Depois disto, esta tela deixa de existir."
-            : "Nao foi possivel confirmar o estado da instalacao. Voce pode tentar mesmo assim; a verificacao definitiva acontece no servidor."}
+            : "Não foi possível confirmar o estado da instalação. Você pode tentar mesmo assim; a verificação definitiva acontece no servidor."}
         </p>
       </header>
       <div className="rounded-lg border border-border bg-surface p-6">

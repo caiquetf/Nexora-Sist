@@ -34,7 +34,7 @@ describe("formulario de entrada", () => {
     await userEvent.type(screen.getByLabelText(/Senha/), "uma-senha-bem-longa");
   }
 
-  it("envia para o proprio Next, e nao para a API", async () => {
+  it("envia para o próprio Next, e não para a API", async () => {
     responder(200, { ok: true });
     render(<LoginForm />);
     await preencher();
@@ -47,7 +47,7 @@ describe("formulario de entrada", () => {
     expect(JSON.stringify(opcoes.headers)).not.toMatch(/authorization/i);
   });
 
-  it("nao guarda token em lugar nenhum do navegador", async () => {
+  it("não guarda token em lugar nenhum do navegador", async () => {
     // A resposta de sucesso nao traz token, e a tela nao tenta guardar nada.
     // Se um dia alguem trocar isso, este caso reprova.
     responder(200, { ok: true });
@@ -108,7 +108,7 @@ describe("formulario de entrada", () => {
     expect(corpo.email).toBe("maria@empresa.com.br");
   });
 
-  it("servidor fora do ar vira mensagem, e nao tela quebrada", async () => {
+  it("servidor fora do ar vira mensagem, e não tela quebrada", async () => {
     buscar.mockRejectedValue(new Error("rede"));
     render(<LoginForm />);
     await preencher();
@@ -117,7 +117,7 @@ describe("formulario de entrada", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/servidor/i);
   });
 
-  it("nao envia duas vezes enquanto o primeiro envio esta em andamento", async () => {
+  it("não envia duas vezes enquanto o primeiro envio esta em andamento", async () => {
     // Clique duplo em conexao lenta geraria duas tentativas - e duas contam para
     // o bloqueio por forca bruta da API.
     let liberar!: () => void;

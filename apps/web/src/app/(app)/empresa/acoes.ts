@@ -80,7 +80,7 @@ export async function atualizarFilial(
   dados: FormData,
 ): Promise<EstadoDeFormulario> {
   const id = texto(dados, "branchId");
-  if (!id) return { ok: false, mensagem: "Filial nao informada." };
+  if (!id) return { ok: false, mensagem: "Filial não informada." };
 
   const doc = texto(dados, "document").trim();
   const entrada = updateBranchSchema.safeParse({

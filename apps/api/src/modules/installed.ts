@@ -42,15 +42,15 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
     slots: {
       nav: [
         {
-          group: "Administracao",
+          group: "Administração",
           key: "core.users",
           href: "/usuarios",
-          label: "Usuarios",
+          label: "Usuários",
           order: 10,
           permission: "core.user.view",
         },
         {
-          group: "Administracao",
+          group: "Administração",
           key: "core.company",
           href: "/empresa",
           label: "Empresa e filiais",
@@ -58,15 +58,15 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
           permission: "core.company.view",
         },
         {
-          group: "Administracao",
+          group: "Administração",
           key: "core.permissions",
           href: "/permissoes",
-          label: "Permissoes",
+          label: "Permissões",
           order: 30,
           permission: "core.permission.view",
         },
         {
-          group: "Administracao",
+          group: "Administração",
           key: "core.audit",
           href: "/auditoria",
           label: "Auditoria",
@@ -74,10 +74,10 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
           permission: "core.audit.view",
         },
         {
-          group: "Administracao",
+          group: "Administração",
           key: "core.license",
           href: "/licenca",
-          label: "Licenca",
+          label: "Licença",
           order: 50,
           permission: "core.license.manage",
         },

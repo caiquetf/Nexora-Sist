@@ -73,17 +73,17 @@ describe("listagem", () => {
     lista();
     // "manager" na tela faz a mesma pessoa parecer ter papeis diferentes na
     // lista, no cabecalho e na auditoria.
-    expect(within(screen.getByRole("table")).getByText("Gerencia")).toBeTruthy();
+    expect(within(screen.getByRole("table")).getByText("Gerência")).toBeTruthy();
   });
 
-  it("diz a situacao por texto, e nao so por cor", () => {
+  it("diz a situação por texto, e não só por cor", () => {
     lista();
     const tabela = within(screen.getByRole("table"));
     expect(tabela.getByText("Ativo")).toBeTruthy();
     expect(tabela.getByText("Inativo")).toBeTruthy();
   });
 
-  it("nao oferece edicao a quem nao gerencia usuarios", () => {
+  it("não oferece edicao a quem não gerencia usuarios", () => {
     // Esconder o botao nao protege nada - o guard da rota e quem recusa -, mas
     // oferecer o que a API vai negar e pior do que nao oferecer.
     lista({ podeGerenciar: false });
@@ -96,15 +96,15 @@ describe("listagem", () => {
     expect(editar?.getAttribute("href")).toBe("/usuarios/u1");
   });
 
-  it("a paginacao anda pela URL, preservando a busca", () => {
+  it("a paginação anda pela URL, preservando a busca", () => {
     lista();
-    fireEvent.click(screen.getByRole("button", { name: "Proxima" }));
+    fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
     // O suporte pede "manda o link do que voce esta vendo"; se o estado morar no
     // componente, o link nao reproduz a tela.
     expect(empurrar).toHaveBeenCalledWith("/usuarios?search=ana&page=3");
   });
 
-  it("a busca e um formulario GET que recomeca na primeira pagina", () => {
+  it("a busca e um formulario GET que recomeca na primeira página", () => {
     lista();
     const formulario = screen.getByRole("searchbox", { name: /Buscar/i }).closest("form");
     expect(formulario?.getAttribute("method")).toBe("get");
@@ -143,7 +143,7 @@ describe("formulario", () => {
     expect(anunciado).toContain("12 caracteres");
   });
 
-  it("nao deixa trocar o e-mail de quem ja existe", async () => {
+  it("não deixa trocar o e-mail de quem já existe", async () => {
     // O e-mail identifica a pessoa na INSTALACAO inteira: troca-lo aqui mudaria
     // em silencio o login dela em todas as empresas em que trabalha.
     render(

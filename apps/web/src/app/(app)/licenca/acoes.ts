@@ -28,8 +28,8 @@ export async function aplicarLicenca(
   if (license.length === 0) {
     return falha({
       code: "VALIDATION_FAILED",
-      message: "Cole a licenca recebida.",
-      details: [{ field: "license", message: "informe o texto da licenca" }],
+      message: "Cole a licença recebida.",
+      details: [{ field: "license", message: "informe o texto da licença" }],
       traceId: TRACE_LOCAL,
     });
   }
@@ -38,5 +38,5 @@ export async function aplicarLicenca(
   if (!resultado.ok) return falha(resultado.error);
 
   revalidatePath("/licenca");
-  return { ok: true, mensagem: "Licenca aplicada. Ela ja vale nesta requisicao." };
+  return { ok: true, mensagem: "Licença aplicada. Ela já vale nesta requisição." };
 }

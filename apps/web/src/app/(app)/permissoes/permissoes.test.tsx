@@ -35,7 +35,7 @@ const matriz: PermissionMatrix = {
   entries: [
     {
       key: "core.user.view",
-      label: "Ver usuarios",
+      label: "Ver usuários",
       roles: ["manager", "admin", "owner"],
       defaultRoles: ["manager", "admin", "owner"],
       floorRole: "operator",
@@ -44,7 +44,7 @@ const matriz: PermissionMatrix = {
     },
     {
       key: "core.permission.manage",
-      label: "Alterar permissoes",
+      label: "Alterar permissões",
       roles: ["owner"],
       defaultRoles: ["owner"],
       floorRole: "owner",
@@ -93,7 +93,7 @@ describe("desenho da matriz", () => {
     expect(nomes).toHaveLength(matriz.entries.length * matriz.roles.length);
   });
 
-  it("permissao fixa aparece, marcada como fixa, e nao se edita", () => {
+  it("permissão fixa aparece, marcada como fixa, e não se edita", () => {
     desenhar();
     // Escondida, a lista pareceria incompleta; editavel, um owner poderia
     // revogar de si mesmo a capacidade de corrigir qualquer concessao.
@@ -113,7 +113,7 @@ describe("desenho da matriz", () => {
     expect(doViewer?.closest("label")?.textContent).toContain("abaixo do piso");
   });
 
-  it("somente leitura nao oferece o botao de salvar nem caixa editavel", () => {
+  it("somente leitura não oferece o botao de salvar nem caixa editavel", () => {
     desenhar(true);
     expect(screen.queryByRole("button", { name: /Salvar/ })).toBeNull();
     expect(screen.getAllByRole("checkbox").every((c) => (c as HTMLInputElement).disabled)).toBe(
@@ -125,7 +125,7 @@ describe("desenho da matriz", () => {
 describe("o que a tela envia", () => {
   const dadosDe = (form: HTMLFormElement) => new FormData(form);
 
-  it("nao envia nada quando a matriz esta igual ao padrao", async () => {
+  it("não envia nada quando a matriz esta igual ao padrão", async () => {
     chamarApi.mockResolvedValue({ ok: true, data: {} });
     const { container } = desenhar();
     const estado = await gravarMatriz(ESTADO_INICIAL, dadosDe(container.querySelector("form")!));
@@ -138,10 +138,10 @@ describe("o que a tela envia", () => {
     expect(estado.ok).toBe(true);
   });
 
-  it("envia a chave alterada, e so ela", async () => {
+  it("envia a chave alterada, e só ela", async () => {
     chamarApi.mockResolvedValue({ ok: true, data: {} });
     const { container } = desenhar();
-    const [doOperador] = caixas(/^Operacao/);
+    const [doOperador] = caixas(/^Operação/);
     fireEvent.click(doOperador!);
 
     await gravarMatriz(ESTADO_INICIAL, dadosDe(container.querySelector("form")!));
@@ -156,7 +156,7 @@ describe("o que a tela envia", () => {
   it("envia a chave esvaziada, em vez de omiti-la", async () => {
     chamarApi.mockResolvedValue({ ok: true, data: {} });
     const { container } = desenhar();
-    for (const papel of [/^Gerencia/, /^Administracao/, /^Proprietario/]) {
+    for (const papel of [/^Gerência/, /^Administração/, /^Proprietário/]) {
       const marcada = caixas(papel).find((c) => c.getAttribute("name") === "papeis:core.user.view");
       fireEvent.click(marcada!);
     }
@@ -169,7 +169,7 @@ describe("o que a tela envia", () => {
     expect(corpo.body.grants["core.user.view"]).toEqual([]);
   });
 
-  it("nunca envia permissao fixa", async () => {
+  it("nunca envia permissão fixa", async () => {
     chamarApi.mockResolvedValue({ ok: true, data: {} });
     const { container } = desenhar();
     await gravarMatriz(ESTADO_INICIAL, dadosDe(container.querySelector("form")!));
@@ -184,7 +184,7 @@ describe("o que a tela envia", () => {
       status: 403,
       error: {
         code: "LICENSE_STATE",
-        message: "A licenca nao permite configurar neste estado.",
+        message: "A licença não permite configurar neste estado.",
         details: [],
         traceId: "t-77",
       },
@@ -196,13 +196,13 @@ describe("o que a tela envia", () => {
       fireEvent.submit(screen.getByRole("button", { name: /Salvar/ }).closest("form")!);
     });
 
-    expect(screen.getByRole("alert").textContent).toContain("nao permite configurar");
+    expect(screen.getByRole("alert").textContent).toContain("não permite configurar");
     expect(screen.getByRole("alert").textContent).toContain("t-77");
   });
 });
 
-describe("pagina", () => {
-  it("quem le mas nao gerencia recebe a matriz em somente leitura", async () => {
+describe("página", () => {
+  it("quem le mas não gerencia recebe a matriz em somente leitura", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.permission.view"]));
     chamarApi.mockResolvedValue({ ok: true, data: matriz });
 
@@ -230,6 +230,6 @@ describe("pagina", () => {
     });
 
     render(await PermissoesPage());
-    expect(screen.getByText(/nao tem permissao/i)).toBeTruthy();
+    expect(screen.getByText(/não tem permissão/i)).toBeTruthy();
   });
 });

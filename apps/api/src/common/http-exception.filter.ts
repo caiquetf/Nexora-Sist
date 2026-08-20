@@ -59,7 +59,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     );
     const body: ApiError = {
       code: ApiErrorCode.INTERNAL,
-      message: "Erro interno. Informe o codigo de rastreio ao suporte.",
+      message: "Erro interno. Informe o código de rastreio ao suporte.",
       details: [],
       traceId,
     };

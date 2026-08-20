@@ -86,7 +86,7 @@ describe("listagem", () => {
     expect(pedido).toContain("to=2026-08-18T23%3A59%3A59.999Z");
   });
 
-  it("ator nulo aparece como Sistema, e nao como celula vazia", async () => {
+  it("ator nulo aparece como Sistema, e não como celula vazia", async () => {
     respostaDaTrilha();
     render(await AuditoriaPage({ searchParams: Promise.resolve({}) }));
     // Migration, tarefa agendada e gatilho nao tem usuario; celula vazia
@@ -94,7 +94,7 @@ describe("listagem", () => {
     expect(within(screen.getByRole("table")).getByText("Sistema")).toBeTruthy();
   });
 
-  it("o antes e o depois ficam fechados ate alguem pedir", async () => {
+  it("o antes e o depois ficam fechados até alguem pedir", async () => {
     respostaDaTrilha();
     render(await AuditoriaPage({ searchParams: Promise.resolve({}) }));
     const detalhes = screen.getByRole("table").querySelectorAll("details");
@@ -110,12 +110,12 @@ describe("listagem", () => {
       error: { code: "PERMISSION_DENIED", message: "negado", details: [], traceId: "t-3" },
     });
     render(await AuditoriaPage({ searchParams: Promise.resolve({}) }));
-    expect(screen.getByText(/nao tem permissao/i)).toBeTruthy();
+    expect(screen.getByText(/não tem permissão/i)).toBeTruthy();
   });
 });
 
-describe("exportacao", () => {
-  it("o link carrega os mesmos filtros da tela, sem a pagina", async () => {
+describe("exportação", () => {
+  it("o link carrega os mesmos filtros da tela, sem a página", async () => {
     consulta = new URLSearchParams("action=core.user&outcome=failure&page=4");
     respostaDaTrilha();
     render(await AuditoriaPage({ searchParams: Promise.resolve({ action: "core.user" }) }));
@@ -128,7 +128,7 @@ describe("exportacao", () => {
     expect(destino).not.toContain("page=");
   });
 
-  it("o link diz que exporta o filtro, e nao a base inteira", async () => {
+  it("o link diz que exporta o filtro, e não a base inteira", async () => {
     consulta = new URLSearchParams("action=core.user");
     respostaDaTrilha();
     render(await AuditoriaPage({ searchParams: Promise.resolve({ action: "core.user" }) }));
@@ -150,7 +150,7 @@ describe("exportacao", () => {
     expect(resposta.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("nao oferece download quando a API recusa", async () => {
+  it("não oferece download quando a API recusa", async () => {
     pedirApi.mockResolvedValue({ ok: false, status: 403, body: null });
 
     const resposta = await exportar({

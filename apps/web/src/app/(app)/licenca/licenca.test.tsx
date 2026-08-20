@@ -48,7 +48,7 @@ const base: EstadoDaLicenca = {
     warning: {
       kind: "maintenance_expired",
       daysRemaining: null,
-      message: "A manutencao venceu em 10/05/2026.",
+      message: "A manutenção venceu em 10/05/2026.",
       operationAffected: false,
     },
   },
@@ -61,14 +61,14 @@ const desenhar = (estado: EstadoDaLicenca = base) =>
   render(<EstadoDaInstalacao estado={estado} acao={vi.fn(async () => ESTADO_INICIAL)} />);
 
 describe("o que a tela promete", () => {
-  it("perpetua com manutencao vencida diz que a operacao NAO e afetada", () => {
+  it("perpétua com manutenção vencida diz que a operação NÃO é afetada", () => {
     desenhar();
     // Induzir renovacao por medo e o oposto do que o produto promete: bloquear
     // uma perpetua e quebra de contrato.
-    expect(screen.getByText(/NAO e afetada/i)).toBeTruthy();
+    expect(screen.getByText(/NÃO é afetada/i)).toBeTruthy();
   });
 
-  it("assinatura vencida diz que a operacao E afetada", () => {
+  it("assinatura vencida diz que a operação É afetada", () => {
     desenhar({
       ...base,
       capabilities: {
@@ -78,15 +78,15 @@ describe("o que a tela promete", () => {
         warning: {
           kind: "read_only",
           daysRemaining: null,
-          message: "A licenca esta vencida ha muito tempo.",
+          message: "A licença está vencida há muito tempo.",
           operationAffected: true,
         },
       },
     });
-    expect(screen.getByText(/A operacao diaria e afetada/i)).toBeTruthy();
+    expect(screen.getByText(/A operação diária é afetada/i)).toBeTruthy();
   });
 
-  it("promete leitura, exportacao e backup em QUALQUER estado", () => {
+  it("promete leitura, exportação e backup em QUALQUER estado", () => {
     desenhar({
       ...base,
       capabilities: { ...base.capabilities, state: "read_only", canWrite: false },
@@ -95,7 +95,7 @@ describe("o que a tela promete", () => {
     expect(screen.getByText(/ler, exportar e fazer backup/i)).toBeTruthy();
   });
 
-  it("oferece aplicar licenca mesmo em somente leitura", () => {
+  it("oferece aplicar licença mesmo em somente leitura", () => {
     desenhar({
       ...base,
       capabilities: { ...base.capabilities, state: "read_only", canWrite: false },
@@ -105,18 +105,18 @@ describe("o que a tela promete", () => {
     expect(screen.getByRole("button", { name: "Aplicar" })).toBeTruthy();
   });
 
-  it("mostra os modulos contratados que a API enviou", () => {
+  it("mostra os módulos contratados que a API enviou", () => {
     desenhar();
     // Enquanto as capacidades saiam com um `Set`, esta lista chegava vazia.
     expect(screen.getByText("estoque")).toBeTruthy();
   });
 
-  it("teto nulo e ILIMITADO, e nao zero", () => {
+  it("teto nulo e ILIMITADO, e não zero", () => {
     desenhar();
     expect(screen.getByText("Sem limite")).toBeTruthy();
   });
 
-  it("funciona sem licenca nenhuma", () => {
+  it("funciona sem licença nenhuma", () => {
     desenhar({
       installationCode: "NXR-A2B3-C4D5-E6F7",
       license: null,
@@ -131,7 +131,7 @@ describe("o que a tela promete", () => {
       },
     });
     // E exatamente o estado em que o administrador mais precisa desta tela.
-    expect(screen.getByText("Sem licenca")).toBeTruthy();
+    expect(screen.getByText("Sem licença")).toBeTruthy();
     expect(screen.getByText("NXR-A2B3-C4D5-E6F7")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Aplicar" })).toBeTruthy();
   });
@@ -149,7 +149,7 @@ describe("aplicar", () => {
     expect(corpo.body.license).toBe("payload.assinatura");
   });
 
-  it("nao chama a API com campo vazio", async () => {
+  it("não chama a API com campo vazio", async () => {
     const estado = await aplicarLicenca(ESTADO_INICIAL, new FormData());
     expect(estado.campos?.license).toBeTruthy();
     expect(chamarApi).not.toHaveBeenCalled();
@@ -161,13 +161,13 @@ describe("aplicar", () => {
       status: 400,
       error: {
         code: "VALIDATION_FAILED",
-        message: "Licenca recusada (bad_signature).",
+        message: "Licença recusada (bad_signature).",
         details: [],
         traceId: "t-42",
       },
     });
     render(<EstadoDaInstalacao estado={base} acao={aplicarLicenca} />);
-    fireEvent.change(screen.getByLabelText(/Licenca/), { target: { value: "x.y" } });
+    fireEvent.change(screen.getByLabelText(/Licença/), { target: { value: "x.y" } });
     await act(async () => {
       fireEvent.submit(screen.getByRole("button", { name: "Aplicar" }).closest("form")!);
     });
@@ -175,7 +175,7 @@ describe("aplicar", () => {
   });
 });
 
-describe("pagina", () => {
+describe("página", () => {
   it("explica a recusa em vez de mostrar tela quebrada", async () => {
     chamarApi.mockResolvedValue({
       ok: false,
@@ -183,6 +183,6 @@ describe("pagina", () => {
       error: { code: "PERMISSION_DENIED", message: "negado", details: [], traceId: "t-8" },
     });
     render(await LicencaPage());
-    expect(screen.getByText(/administra a licenca/i)).toBeTruthy();
+    expect(screen.getByText(/administra a licença/i)).toBeTruthy();
   });
 });

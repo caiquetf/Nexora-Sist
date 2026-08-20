@@ -75,18 +75,18 @@ export class PermissionsService {
     for (const [chave, papeis] of Object.entries(input.grants)) {
       const def = registro.list().find((d) => d.key === chave);
       if (!def) {
-        problemas.push(`"${chave}" nao existe no catalogo desta instalacao`);
+        problemas.push(`"${chave}" não existe no catálogo desta instalação`);
         continue;
       }
       if (!def.grantable) {
-        problemas.push(`"${chave}" e fixa e nao aceita concessao`);
+        problemas.push(`"${chave}" e fixa e não aceita concessao`);
         continue;
       }
       const piso = roleLevel(def.floorRole);
       const abaixo = papeis.filter((p) => roleLevel(p as Role) < piso);
       if (abaixo.length > 0) {
         problemas.push(
-          `"${chave}" nao pode ser concedida a ${abaixo.join(", ")}: o minimo e ${def.floorRole}`,
+          `"${chave}" não pode ser concedida a ${abaixo.join(", ")}: o mínimo é ${def.floorRole}`,
         );
         continue;
       }
@@ -96,7 +96,7 @@ export class PermissionsService {
     }
 
     if (problemas.length > 0) {
-      throw new BadRequestException(`Matriz de permissoes invalida: ${problemas.join("; ")}`);
+      throw new BadRequestException(`Matriz de permissões inválida: ${problemas.join("; ")}`);
     }
 
     await withTenantTransaction(

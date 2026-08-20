@@ -34,7 +34,7 @@ export default async function EmpresaPage() {
         titulo="Empresa"
         mensagem={
           empresa.error.code === "PERMISSION_DENIED"
-            ? "Voce nao tem permissao para ver os dados desta empresa."
+            ? "Você não tem permissão para ver os dados desta empresa."
             : empresa.error.message
         }
         traceId={empresa.error.traceId}
@@ -83,7 +83,7 @@ export default async function EmpresaPage() {
           <div className="rounded-lg border border-border bg-surface p-4">
             <p className="text-sm text-text-muted">
               Todos os dados desta empresa, em formato aberto (NDJSON: uma linha JSON por registro).
-              Funciona em qualquer estado da licenca - os dados sao seus.
+              Funciona em qualquer estado da licença - os dados são seus.
             </p>
             <p className="mt-2 text-sm text-text-muted">
               Senhas e tokens de sessao ficam de fora de proposito: num arquivo que circula, eles

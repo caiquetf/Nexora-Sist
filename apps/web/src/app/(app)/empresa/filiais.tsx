@@ -24,7 +24,7 @@ export function ListaDeFiliais({
     // nao se confundam na conferencia.
     {
       key: "code",
-      header: "Codigo",
+      header: "Código",
       celula: (f) => <span className="font-mono">{f.code}</span>,
     },
     {
@@ -40,7 +40,7 @@ export function ListaDeFiliais({
     { key: "document", header: "CNPJ / CPF", celula: (f) => documento(f.document) },
     {
       key: "isActive",
-      header: "Situacao",
+      header: "Situação",
       celula: (f) => (
         <Badge tone={f.isActive ? "success" : "neutral"}>{f.isActive ? "Ativa" : "Inativa"}</Badge>
       ),
@@ -53,7 +53,7 @@ export function ListaDeFiliais({
       colunas={colunas}
       linhas={filiais}
       chave={(f) => f.id}
-      vazio="Esta empresa ainda nao tem filiais."
+      vazio="Esta empresa ainda não tem filiais."
       acoes={
         podeGerenciar
           ? (f) => (

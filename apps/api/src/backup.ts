@@ -102,10 +102,10 @@ function senha(): string {
   const valor = process.env.BACKUP_PASSPHRASE;
   if (!valor || valor.length < 12) {
     throw new Error(
-      "BACKUP_PASSPHRASE ausente ou curta demais (minimo 12 caracteres).\n" +
-        "Ela NAO e recuperavel: nao existe chave mestra, nem no fabricante. " +
+      "BACKUP_PASSPHRASE ausente ou curta demais (mínimo 12 caracteres).\n" +
+        "Ela NÃO é recuperável: não existe chave mestra, nem no fabricante. " +
         "Guarde-a fora do servidor - um backup cifrado com uma senha que so " +
-        "existe na maquina que ele deveria salvar nao protege de nada.",
+        "existe na máquina que ele deveria salvar não protege de nada.",
     );
   }
   return valor;
@@ -150,9 +150,9 @@ async function tirarEVerificar(databaseUrl: string, destino: string): Promise<vo
 
   const conferencia = await verificarBackup(destino, senha());
   if (!conferencia.ok) {
-    throw new Error(`O arquivo recem-criado NAO passou na verificacao: ${conferencia.motivo}.`);
+    throw new Error(`O arquivo recém-criado NÃO passou na verificação: ${conferencia.motivo}.`);
   }
-  console.log("Verificado logo apos a escrita.");
+  console.log("Verificado logo após a escrita.");
 }
 
 /**
@@ -259,7 +259,7 @@ async function main(): Promise<void> {
     });
 
     if (!resultado.ok) {
-      console.error(`Backup REPROVADO na restauracao: ${resultado.motivo} - ${resultado.detalhe}`);
+      console.error(`Backup REPROVADO na restauração: ${resultado.motivo} - ${resultado.detalhe}`);
       process.exitCode = 1;
       return;
     }
@@ -304,7 +304,7 @@ async function main(): Promise<void> {
     });
     console.log(
       `Restaurado o backup de ${resultado.cabecalho.criadoEm} ` +
-        `(instalacao ${resultado.cabecalho.instalacao}, versao ${resultado.cabecalho.versaoApp}).`,
+        `(instalação ${resultado.cabecalho.instalacao}, versão ${resultado.cabecalho.versaoApp}).`,
     );
   } finally {
     await pool.end();

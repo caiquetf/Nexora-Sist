@@ -19,7 +19,7 @@ export function proximaExecucao(agora: Date, hora: number, minuto = 0): Date {
   // `setTimeout(NaN)` - que dispara IMEDIATAMENTE. O resultado seria backup em
   // rajada continua, enchendo o disco em minutos. Falha fechada no padrao.
   if (!Number.isInteger(hora) || hora < 0 || hora > 23) {
-    throw new RangeError(`hora invalida para o backup: ${hora}. Use um inteiro de 0 a 23.`);
+    throw new RangeError(`hora inválida para o backup: ${hora}. Use um inteiro de 0 a 23.`);
   }
   const alvo = new Date(agora);
   alvo.setHours(hora, minuto, 0, 0);
@@ -88,7 +88,7 @@ export function numeroDeAmbiente(
   const valor = Number(bruto);
   if (!Number.isInteger(valor) || valor < faixa.min || valor > faixa.max) {
     avisar(
-      `${nome}="${bruto}" nao e um inteiro entre ${faixa.min} e ${faixa.max}. ` +
+      `${nome}="${bruto}" não é um inteiro entre ${faixa.min} e ${faixa.max}. ` +
         `Usando ${padrao}.`,
     );
     return padrao;

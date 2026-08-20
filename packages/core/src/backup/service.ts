@@ -281,10 +281,10 @@ async function decifrarPara(
 export class BancoNaoVazioError extends Error {
   constructor(readonly tabelas: readonly string[]) {
     super(
-      "o banco de destino ja tem dados (" +
+      "o banco de destino já tem dados (" +
         tabelas.slice(0, 5).join(", ") +
         (tabelas.length > 5 ? `, e mais ${tabelas.length - 5}` : "") +
-        "). Restaurar por cima apagaria ou misturaria o que esta la; " +
+        "). Restaurar por cima apagaria ou misturaria o que está lá; " +
         "crie um banco novo, restaure nele e faca a troca.",
     );
     this.name = "BancoNaoVazioError";

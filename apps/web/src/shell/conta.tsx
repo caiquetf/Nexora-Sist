@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "../ui";
+import { rotuloDePapel } from "../lib/rotulos";
 
 /**
  * Identificacao de quem esta usando, e a saida.
@@ -36,7 +37,10 @@ export function Conta({
       <div className="hidden text-right sm:block">
         <p className="text-sm font-medium">{email}</p>
         <p className="text-xs text-text-muted">
-          {companyName} · {role}
+          {/* O papel traduzido, e nao o valor cru da API: na listagem ele
+              aparece como "Gerência" e aqui aparecia como "manager" - a mesma
+              pessoa parecendo ter dois papeis diferentes na mesma tela. */}
+          {companyName} · {rotuloDePapel(role)}
         </p>
       </div>
       <Button variant="secondary" size="sm" busy={saindo} onClick={() => void sair()}>

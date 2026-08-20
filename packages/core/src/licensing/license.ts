@@ -39,7 +39,7 @@ const INSTALLATION_CODE = /^NXR-[0-9A-HJ-NP-TV-Z]{4}-[0-9A-HJ-NP-TV-Z]{4}-[0-9A-
 
 const instant = z
   .string()
-  .refine((v) => !Number.isNaN(Date.parse(v)), "data ISO 8601 invalida")
+  .refine((v) => !Number.isNaN(Date.parse(v)), "data ISO 8601 inválida")
   .transform((v) => new Date(v));
 
 const limitsSchema = z.object({
@@ -61,7 +61,7 @@ const featuresSchema = z.record(z.string(), z.boolean());
 
 const commonFields = {
   license_id: z.string().min(1),
-  installation_id: z.string().regex(INSTALLATION_CODE, "codigo de instalacao invalido"),
+  installation_id: z.string().regex(INSTALLATION_CODE, "código de instalação inválido"),
   customer: z.object({
     name: z.string().min(1),
     document: z.string().min(1),

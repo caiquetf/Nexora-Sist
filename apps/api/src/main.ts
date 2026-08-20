@@ -73,7 +73,7 @@ async function bootstrap(): Promise<void> {
   // total, que e exatamente o que o LICENSING.md 2 proibe.
   const licenca = app.get(LicenseService);
   const capacidades = await licenca.initialize();
-  bootLogger.log(`Instalacao ${licenca.code} - licenca: ${capacidades.state}`);
+  bootLogger.log(`Instalação ${licenca.code} - licença: ${capacidades.state}`);
   if (capacidades.warning) bootLogger.warn(capacidades.warning.message);
 
   // Depois de tudo o mais estar de pe, e sem esperar por ele: uma instalacao

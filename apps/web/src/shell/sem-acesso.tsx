@@ -25,7 +25,7 @@ export function SemAcesso({
         <p>{mensagem}</p>
         {/* O traceId correlaciona com o log tecnico quando a pessoa abre chamado,
             e nao expoe detalhe interno nenhum (SECURITY.md 4). */}
-        {traceId ? <p className="mt-2 text-xs text-text-muted">Referencia: {traceId}</p> : null}
+        {traceId ? <p className="mt-2 text-xs text-text-muted">Referência: {traceId}</p> : null}
       </div>
     </div>
   );

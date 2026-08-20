@@ -104,7 +104,7 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
       status: 0,
       error: erroDeTransporte(
         error instanceof Error
-          ? `Nao foi possivel falar com a API: ${error.message}`
+          ? `Não foi possível falar com a API: ${error.message}`
           : "Falha de rede.",
       ),
     };

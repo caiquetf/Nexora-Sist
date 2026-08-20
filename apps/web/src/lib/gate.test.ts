@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const buscar = vi.fn();
 let cookiesDoServidor: Record<string, string> = {};
 
-/** `redirect` do Next interrompe a renderizacao lancando; o dublê faz o mesmo. */
+/** `redirect` do Next interrompe a renderizacao lancando; o duble faz o mesmo. */
 class Desvio extends Error {
   constructor(readonly destino: string) {
     super(`redirect:${destino}`);
@@ -52,7 +52,7 @@ const respostaApi = (status: number, corpo: unknown) =>
     headers: new Headers({ "content-type": "application/json" }),
   });
 
-/** Requisicao com o minimo que o middleware le: caminho, origem e cookies. */
+/** Requisicao com o mínimo que o middleware le: caminho, origem e cookies. */
 function pedido(caminho: string, cookies: Record<string, string> = {}) {
   const url = new URL(caminho, "https://erp.exemplo.com.br");
   return {
@@ -82,21 +82,21 @@ describe("portao de autenticacao", () => {
     expect(destino.searchParams.get("next")).toBe("/usuarios?pagina=3");
   });
 
-  it("manda entrar quando nao ha nem cookie de renovacao", () => {
+  it("manda entrar quando não ha nem cookie de renovacao", () => {
     const resposta = middleware(pedido("/usuarios", {}));
     const destino = new URL(resposta.headers.get("location") ?? "");
     expect(destino.pathname).toBe("/entrar");
     expect(destino.searchParams.get("next")).toBe("/usuarios");
   });
 
-  it("nao carrega um `next` inutil quando o destino era a raiz", () => {
+  it("não carrega um `next` inutil quando o destino era a raiz", () => {
     const resposta = middleware(pedido("/", {}));
     const destino = new URL(resposta.headers.get("location") ?? "");
     expect(destino.pathname).toBe("/entrar");
     expect(destino.searchParams.get("next")).toBeNull();
   });
 
-  it("nao se aplica a tela de entrada nem as rotas de sessao", () => {
+  it("não se aplica a tela de entrada nem as rotas de sessao", () => {
     // Ancorado porque e assim que o Next avalia o matcher: sem `^` e `$`, o
     // `.test` casaria no meio do caminho e `/session/refresh` pareceria
     // protegido por causa do segundo `/`.
@@ -126,7 +126,7 @@ describe("sessao do lado do servidor", () => {
     await expect(exigirSessao()).resolves.toEqual(sessao);
   });
 
-  it("manda entrar - e nao renovar - quando a API recusa a sessao", async () => {
+  it("manda entrar - e não renovar - quando a API recusa a sessao", async () => {
     cookiesDoServidor[ACCESS_COOKIE] = "tok";
     respostaApi(401, { error: { code: "UNAUTHORIZED", message: "sessao encerrada" } });
     // Mandar para a renovacao aqui seria um laco: o refresh tambem sera
@@ -134,12 +134,12 @@ describe("sessao do lado do servidor", () => {
     await expect(exigirSessao()).rejects.toThrow("redirect:/entrar");
   });
 
-  it("manda entrar sem chamar a API quando nao ha cookie", async () => {
+  it("manda entrar sem chamar a API quando não ha cookie", async () => {
     await expect(exigirSessao()).rejects.toThrow("redirect:/entrar");
     expect(buscar).not.toHaveBeenCalled();
   });
 
-  it("ordena o menu pela ordem declarada, e nao pela ordem da resposta", async () => {
+  it("ordena o menu pela ordem declarada, e não pela ordem da resposta", async () => {
     cookiesDoServidor[ACCESS_COOKIE] = "tok";
     respostaApi(200, {
       nav: [

@@ -201,7 +201,7 @@ describe("licenciamento", () => {
         .set("Authorization", auth)
         .expect(403);
       expect(res.body.code).toBe("MODULE_NOT_LICENSED");
-      expect(res.body.message).toContain("nao esta contratado");
+      expect(res.body.message).toContain("não está contratado");
     });
 
     it("libera a MESMA rota quando a licenca passa a contratar o modulo", async () => {

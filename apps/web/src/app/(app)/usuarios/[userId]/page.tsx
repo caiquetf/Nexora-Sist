@@ -6,7 +6,7 @@ import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
 import { atualizarUsuario } from "../acoes";
 import { FormularioDeUsuario } from "../formulario";
 
-export const metadata: Metadata = { title: "Usuario · NEXORA" };
+export const metadata: Metadata = { title: "Usuário · NEXORA" };
 
 export default async function EditarUsuarioPage({
   params,

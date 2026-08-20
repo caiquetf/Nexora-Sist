@@ -135,7 +135,7 @@ function validateCoherence(manifest: ModuleManifest): ModuleManifest {
   for (const permission of manifest.permissions) {
     if (!permission.key.startsWith(`${manifest.id.replace(/-/g, "_")}.`)) {
       problems.push(
-        `a permissao "${permission.key}" nao pertence ao namespace do modulo ` +
+        `a permissão "${permission.key}" não pertence ao namespace do módulo ` +
           `("${manifest.id.replace(/-/g, "_")}.")`,
       );
     }
@@ -151,19 +151,19 @@ function validateCoherence(manifest: ModuleManifest): ModuleManifest {
   ];
   for (const [key, origem] of slotRefs) {
     if (!declared.has(key) && !key.startsWith("core.")) {
-      problems.push(`${origem} exige a permissao "${key}", que o modulo nao declara`);
+      problems.push(`${origem} exige a permissão "${key}", que o módulo não declara`);
     }
   }
 
   if (manifest.dependsOn.includes(manifest.id)) {
-    problems.push("o modulo declara dependencia de si mesmo");
+    problems.push("o módulo declara dependência de si mesmo");
   }
 
   const duplicadas = manifest.permissions
     .map((p) => p.key)
     .filter((key, index, all) => all.indexOf(key) !== index);
   if (duplicadas.length > 0) {
-    problems.push(`permissoes duplicadas: ${[...new Set(duplicadas)].join(", ")}`);
+    problems.push(`permissões duplicadas: ${[...new Set(duplicadas)].join(", ")}`);
   }
 
   if (problems.length > 0) {

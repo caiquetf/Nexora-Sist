@@ -27,8 +27,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="pt-BR" className={`${plusJakarta.variable} ${jetBrainsMono.variable}`}>
       <head>
         {/* Antes da primeira pintura: sem isto, quem escolheu o tema escuro ve a
-            tela clara por um instante a cada navegacao. E o unico script inline
-            do projeto, e nao ha alternativa - qualquer coisa que espere o React
+            tela clara por um instante a cada navegação. E o único script inline
+            do projeto, e não ha alternativa - qualquer coisa que espere o React
             chega tarde demais. */}
         <script dangerouslySetInnerHTML={{ __html: SCRIPT_DE_TEMA }} />
       </head>

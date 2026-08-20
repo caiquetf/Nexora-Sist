@@ -26,7 +26,7 @@ export async function checkRlsStatus(db: Database): Promise<RlsStatus> {
     FROM pg_roles WHERE rolname = current_user
   `);
   const row = rows[0];
-  if (!row) throw new Error("Nao foi possivel identificar o papel conectado no PostgreSQL.");
+  if (!row) throw new Error("Não foi possível identificar o papel conectado no PostgreSQL.");
 
   return {
     role: row.role,
@@ -52,7 +52,7 @@ export async function assertRlsEnforceable(
 
   const reason = status.isSuperuser ? "e superusuario" : "tem BYPASSRLS";
   const message =
-    `O papel "${status.role}" ${reason}, entao o PostgreSQL ignora as policies de ` +
+    `O papel "${status.role}" ${reason}, então o PostgreSQL ignora as policies de ` +
     `Row Level Security e o isolamento multiempresa fica sem a segunda barreira. ` +
     `Aponte DATABASE_URL para o papel nexora_app (ver database/scripts/bootstrap-roles.sh).`;
 

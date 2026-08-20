@@ -47,8 +47,8 @@ export const Ctx = createParamDecorator((_data: unknown, ctx: ExecutionContext):
   const context = getRequestContext(request);
   if (!context) {
     throw new Error(
-      "RequestContext ausente. A rota pede @Ctx() mas nao passou pelo AuthGuard - " +
-        "verifique se ela nao esta marcada com @Public().",
+      "RequestContext ausente. A rota pede @Ctx() mas não passou pelo AuthGuard - " +
+        "verifique se ela não está marcada com @Public().",
     );
   }
   return context;

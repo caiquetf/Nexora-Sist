@@ -24,7 +24,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     // Sem corpo nao ha arquivo. Devolve o status da API para que a tela nao
     // ofereca um download que salvaria uma pagina de erro com extensao .csv.
     return NextResponse.json(
-      { error: "Nao foi possivel gerar a exportacao." },
+      { error: "Não foi possível gerar a exportação." },
       { status: resposta.status },
     );
   }

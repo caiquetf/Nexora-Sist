@@ -13,10 +13,10 @@ import type { RoleValue } from "@nexora/contracts";
  */
 export const ROTULO_DE_PAPEL: Readonly<Record<RoleValue, string>> = Object.freeze({
   viewer: "Consulta",
-  operator: "Operacao",
-  manager: "Gerencia",
-  admin: "Administracao",
-  owner: "Proprietario",
+  operator: "Operação",
+  manager: "Gerência",
+  admin: "Administração",
+  owner: "Proprietário",
 });
 
 /** Papel desconhecido aparece como veio, e nao como campo vazio. */

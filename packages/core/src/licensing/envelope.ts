@@ -88,7 +88,7 @@ export function verifyLicense(envelope: string, keys: PublicKeyRing): EnvelopeRe
       ? (cru as { key_id: unknown }).key_id
       : undefined;
   if (typeof keyId !== "string" || keyId.length === 0) {
-    return { ok: false, reason: "unknown_key", detail: "licenca sem key_id" };
+    return { ok: false, reason: "unknown_key", detail: "licença sem key_id" };
   }
 
   const chave = keys.get(keyId);

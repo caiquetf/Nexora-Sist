@@ -224,7 +224,7 @@ export async function seedUser(
     .insert(users)
     .values({
       email,
-      name: "Usuario de Teste",
+      name: "Usuário de Teste",
       passwordHash: await hashPassword(password),
       sessionNonce: uuidv7(),
     })

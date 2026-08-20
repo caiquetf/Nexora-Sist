@@ -19,7 +19,7 @@ export default async function Painel() {
       </p>
       <div className="rounded-lg border border-border bg-surface p-4">
         <p className="text-sm text-text-muted">
-          Os indicadores aparecem aqui conforme os modulos de negocio forem contratados e ativados.
+          Os indicadores aparecem aqui conforme os módulos de negócio forem contratados e ativados.
         </p>
       </div>
     </div>

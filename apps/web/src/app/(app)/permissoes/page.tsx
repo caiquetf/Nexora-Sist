@@ -6,7 +6,7 @@ import { SemAcesso } from "../../../shell/sem-acesso";
 import { gravarMatriz } from "./acoes";
 import { MatrizDePermissoes } from "./matriz";
 
-export const metadata: Metadata = { title: "Permissoes · NEXORA" };
+export const metadata: Metadata = { title: "Permissões · NEXORA" };
 
 /**
  * Quem pode o que, nesta empresa.
@@ -25,10 +25,10 @@ export default async function PermissoesPage() {
   if (!matriz.ok) {
     return (
       <SemAcesso
-        titulo="Permissoes"
+        titulo="Permissões"
         mensagem={
           matriz.error.code === "PERMISSION_DENIED"
-            ? "Voce nao tem permissao para ver a matriz desta empresa."
+            ? "Você não tem permissão para ver a matriz desta empresa."
             : matriz.error.message
         }
         traceId={matriz.error.traceId}
@@ -41,11 +41,11 @@ export default async function PermissoesPage() {
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
-        <h1 className="text-2xl">Permissoes</h1>
+        <h1 className="text-2xl">Permissões</h1>
         <p className="text-sm text-text-muted">
           {podeGravar
-            ? "Marque quais papeis tem cada permissao nesta empresa."
-            : "Somente leitura: alterar a matriz e atribuicao do proprietario da instalacao."}
+            ? "Marque quais papéis têm cada permissão nesta empresa."
+            : "Somente leitura: alterar a matriz é atribuição do proprietário da instalação."}
         </p>
       </header>
 

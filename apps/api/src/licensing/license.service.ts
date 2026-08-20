@@ -106,7 +106,7 @@ export class LicenseService {
     } catch (error) {
       const codigo = (error as NodeJS.ErrnoException).code;
       if (codigo !== "ENOENT") {
-        this.logger.warn(`Nao foi possivel ler ${caminho}: ${codigo ?? "erro"}`);
+        this.logger.warn(`Não foi possível ler ${caminho}: ${codigo ?? "erro"}`);
       }
       return;
     }
@@ -114,7 +114,7 @@ export class LicenseService {
 
     const resultado = this.verify(conteudo);
     if (!resultado.ok) {
-      this.logger.warn(`Licenca em ${caminho} recusada: ${resultado.reason}`);
+      this.logger.warn(`Licença em ${caminho} recusada: ${resultado.reason}`);
       return;
     }
 
@@ -126,8 +126,8 @@ export class LicenseService {
     // arquivo se fecharia carregando o registro errado.
     if (resultado.license.installation_id !== this.installationCode) {
       this.logger.warn(
-        `Licenca em ${caminho} recusada: foi emitida para a instalacao ` +
-          `${resultado.license.installation_id}, e esta e a ${this.installationCode}.`,
+        `Licença em ${caminho} recusada: foi emitida para a instalação ` +
+          `${resultado.license.installation_id}, e esta é a ${this.installationCode}.`,
       );
       return;
     }
@@ -140,7 +140,7 @@ export class LicenseService {
       source: "file",
     });
     this.adopt(conteudo);
-    this.logger.log(`Licenca ${resultado.license.license_id} adotada de ${caminho}.`);
+    this.logger.log(`Licença ${resultado.license.license_id} adotada de ${caminho}.`);
   }
 
   private verify(
@@ -190,8 +190,8 @@ export class LicenseService {
         ok: false,
         reason: "payload_invalid",
         detail:
-          `Esta licenca foi emitida para a instalacao ${resultado.license.installation_id}, ` +
-          `e esta e a ${this.installationCode}.`,
+          `Esta licença foi emitida para a instalação ${resultado.license.installation_id}, ` +
+          `e esta é a ${this.installationCode}.`,
       };
     }
 
@@ -255,8 +255,8 @@ export class LicenseService {
   private developmentCapabilities(): LicenseCapabilities {
     if (!this.avisouDesenvolvimento) {
       this.logger.warn(
-        "Sem licenca valida: usando permissoes de DESENVOLVIMENTO. " +
-          "Nenhuma instalacao de producao passa por aqui.",
+        "Sem licença válida: usando permissões de DESENVOLVIMENTO. " +
+          "Nenhuma instalação de produção passa por aqui.",
       );
       this.avisouDesenvolvimento = true;
     }
@@ -272,8 +272,8 @@ export class LicenseService {
         kind: "no_license",
         daysRemaining: null,
         message:
-          "Ambiente de desenvolvimento sem licenca: todas as capacidades estao " +
-          "liberadas. Isto nao acontece em producao.",
+          "Ambiente de desenvolvimento sem licença: todas as capacidades estão " +
+          "liberadas. Isto não acontece em produção.",
         operationAffected: false,
       },
     };

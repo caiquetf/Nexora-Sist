@@ -32,7 +32,7 @@ export function Paginacao({
 
   return (
     <nav
-      aria-label="Paginacao"
+      aria-label="Paginação"
       className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3 py-2"
     >
       {/* `aria-live`: quem navega por teclado descobre onde parou sem ter de
@@ -67,7 +67,7 @@ export function Paginacao({
           disabled={page >= ultima || ocupado}
           onClick={() => aoMudarPagina(page + 1)}
         >
-          Proxima
+          Próxima
         </Button>
       </div>
     </nav>

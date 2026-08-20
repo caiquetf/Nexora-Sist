@@ -44,7 +44,7 @@ export default async function AuditoriaPage({
         titulo="Auditoria"
         mensagem={
           trilha.error.code === "PERMISSION_DENIED"
-            ? "Voce nao tem permissao para ver a trilha desta empresa."
+            ? "Você não tem permissão para ver a trilha desta empresa."
             : trilha.error.message
         }
         traceId={trilha.error.traceId}

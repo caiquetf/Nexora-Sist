@@ -124,7 +124,7 @@ export class ExportService {
       empresa: { id: companyId, ...(rows[0] ?? {}) },
       observacao:
         "Uma linha JSON por registro, no formato {tabela, linha}. " +
-        "Hash de senha e token de sessao ficam de fora de proposito.",
+        "Hash de senha e token de sessão ficam de fora de propósito.",
     };
   }
 

@@ -51,7 +51,7 @@ export function FormularioDeUsuario({
       <Field
         label="E-mail"
         error={estado.campos?.email}
-        hint={edicao ? "O e-mail identifica a pessoa na instalacao e nao muda aqui." : undefined}
+        hint={edicao ? "O e-mail identifica a pessoa na instalação e não muda aqui." : undefined}
         required={!edicao}
       >
         {(props) => (
@@ -71,7 +71,7 @@ export function FormularioDeUsuario({
         <Field
           label="Senha"
           error={estado.campos?.password}
-          hint="Pelo menos 12 caracteres. Uma frase longa protege mais do que uma senha curta com simbolos."
+          hint="Pelo menos 12 caracteres. Uma frase longa protege mais do que uma senha curta com símbolos."
           required
         >
           {(props) => (
@@ -112,7 +112,7 @@ export function FormularioDeUsuario({
           Sem nenhuma marcada, a pessoa alcanca todas as filiais da empresa.
         </p>
         {filiais.length === 0 ? (
-          <p className="text-sm text-text-muted">Esta empresa ainda nao tem filiais cadastradas.</p>
+          <p className="text-sm text-text-muted">Esta empresa ainda não tem filiais cadastradas.</p>
         ) : (
           <div className="flex flex-col gap-2">
             {filiais.map((filial) => (
@@ -153,7 +153,7 @@ export function FormularioDeUsuario({
 
       <div className="flex flex-wrap gap-3">
         <Button type="submit" busy={enviando}>
-          {edicao ? "Salvar" : "Criar usuario"}
+          {edicao ? "Salvar" : "Criar usuário"}
         </Button>
         <Link
           href="/usuarios"

@@ -26,7 +26,7 @@ export default async function AppLayout({ children }: { readonly children: React
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2">
           {/* O seletor de filial entra junto do primeiro modulo que depende de
-              filial (Fase 5); ate la mostrar um seletor de um item so seria
+              filial (Fase 5); até la mostrar um seletor de um item só seria
               ruido. */}
           <p className="truncate text-sm text-text-muted">{empresa}</p>
           <div className="flex items-center gap-2">
@@ -36,7 +36,7 @@ export default async function AppLayout({ children }: { readonly children: React
         </header>
 
         {/* `min-w-0` nos dois containers: sem isso, um filho largo - tabela -
-            estica o flex e produz rolagem horizontal na pagina inteira, que e
+            estica o flex e produz rolagem horizontal na página inteira, que e
             exatamente o que o criterio de saida da fase proibe. */}
         <main className="min-w-0 flex-1 p-4">{children}</main>
       </div>

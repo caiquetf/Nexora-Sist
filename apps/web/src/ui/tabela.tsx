@@ -165,7 +165,7 @@ export function Tabela<T>({
               {selecionavel ? (
                 <th scope="col" className="w-10 px-3 py-2">
                   <Marcacao
-                    rotulo="Selecionar todos os registros desta pagina"
+                    rotulo="Selecionar todos os registros desta página"
                     marcada={todasMarcadas}
                     aoAlternar={alternarPagina}
                   />
@@ -206,8 +206,8 @@ export function Tabela<T>({
                 </th>
               ))}
               {acoes ? (
-                <th scope="col" className="px-3 py-2 text-right font-semibold text-text-muted">
-                  Acoes
+                <th scope="col" className="py-2 pr-4 pl-3 text-right font-semibold text-text-muted">
+                  Ações
                 </th>
               ) : null}
             </tr>
@@ -238,7 +238,7 @@ export function Tabela<T>({
                       {coluna.celula(linha)}
                     </td>
                   ))}
-                  {acoes ? <td className="px-3 py-2 text-right">{acoes(linha)}</td> : null}
+                  {acoes ? <td className="py-2 pr-4 pl-3 text-right">{acoes(linha)}</td> : null}
                 </tr>
               );
             })}

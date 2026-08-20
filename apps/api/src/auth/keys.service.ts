@@ -37,7 +37,7 @@ export class KeysService implements OnModuleInit {
 
     if (env.NODE_ENV === "production") {
       throw new Error(
-        "JWT_PRIVATE_KEY_PATH e JWT_PUBLIC_KEY_PATH sao obrigatorios em producao. " +
+        "JWT_PRIVATE_KEY_PATH e JWT_PUBLIC_KEY_PATH são obrigatórios em produção. " +
           "Gere o par com `node scripts/generate-keys.mjs`.",
       );
     }
@@ -52,12 +52,12 @@ export class KeysService implements OnModuleInit {
   }
 
   get privateKey(): SigningKey {
-    if (!this.privateKeyValue) throw new Error("Chaves ainda nao inicializadas.");
+    if (!this.privateKeyValue) throw new Error("Chaves ainda não inicializadas.");
     return this.privateKeyValue;
   }
 
   get publicKey(): SigningKey {
-    if (!this.publicKeyValue) throw new Error("Chaves ainda nao inicializadas.");
+    if (!this.publicKeyValue) throw new Error("Chaves ainda não inicializadas.");
     return this.publicKeyValue;
   }
 

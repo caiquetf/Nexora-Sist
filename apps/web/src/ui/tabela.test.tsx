@@ -30,18 +30,18 @@ const colunas: readonly Coluna<Linha>[] = [
 const naTabela = () => screen.getByRole("table");
 
 describe("ordenacao", () => {
-  it("nao oferece ordenacao quando o servidor nao a suporta", () => {
+  it("não oferece ordenacao quando o servidor não a suporta", () => {
     // Sem `aoOrdenar` nao ha para quem mandar ordenar. Deixar o cabecalho
     // clicavel aqui ordenaria apenas a pagina visivel - a tabela pareceria
     // ordenada e nao estaria.
-    render(<Tabela titulo="Usuarios" colunas={colunas} linhas={linhas} chave={(l) => l.id} />);
+    render(<Tabela titulo="Usuários" colunas={colunas} linhas={linhas} chave={(l) => l.id} />);
     expect(within(naTabela()).queryByRole("button", { name: /Nome/ })).toBeNull();
   });
 
-  it("so a coluna declarada ordenavel vira botao", () => {
+  it("só a coluna declarada ordenavel vira botao", () => {
     render(
       <Tabela
-        titulo="Usuarios"
+        titulo="Usuários"
         colunas={colunas}
         linhas={linhas}
         chave={(l) => l.id}
@@ -57,7 +57,7 @@ describe("ordenacao", () => {
     const aoOrdenar = vi.fn();
     const { rerender } = render(
       <Tabela
-        titulo="Usuarios"
+        titulo="Usuários"
         colunas={colunas}
         linhas={linhas}
         chave={(l) => l.id}
@@ -69,7 +69,7 @@ describe("ordenacao", () => {
 
     rerender(
       <Tabela
-        titulo="Usuarios"
+        titulo="Usuários"
         colunas={colunas}
         linhas={linhas}
         chave={(l) => l.id}
@@ -85,11 +85,11 @@ describe("ordenacao", () => {
   });
 });
 
-describe("selecao", () => {
+describe("seleção", () => {
   const comSelecao = (selecionadas: readonly string[], aoSelecionar = vi.fn()) => {
     render(
       <Tabela
-        titulo="Usuarios"
+        titulo="Usuários"
         colunas={colunas}
         linhas={linhas}
         chave={(l) => l.id}
@@ -100,30 +100,30 @@ describe("selecao", () => {
     return aoSelecionar;
   };
 
-  it("diz que selecionar tudo alcanca apenas esta pagina", () => {
+  it("diz que selecionar tudo alcanca apenas esta página", () => {
     comSelecao([]);
     // Acreditar que selecionou os 4.000 do filtro e agir sobre 25 - ou o
     // contrario - e o pior desfecho de uma acao em lote. O alcance precisa estar
     // no nome acessivel, e nao so no desenho.
     expect(
-      screen.getAllByRole("checkbox", { name: /Selecionar todos os registros desta pagina/i }),
+      screen.getAllByRole("checkbox", { name: /Selecionar todos os registros desta página/i }),
     ).toHaveLength(1);
   });
 
-  it("marcar a pagina preserva o que ja estava marcado em outra pagina", () => {
+  it("marcar a página preserva o que já estava marcado em outra página", () => {
     const aoSelecionar = comSelecao(["99"]);
     fireEvent.click(screen.getAllByRole("checkbox", { name: /Selecionar todos/ })[0]!);
     expect(new Set(aoSelecionar.mock.calls[0]?.[0] as string[])).toEqual(new Set(["99", "1", "2"]));
   });
 
-  it("desmarcar a pagina nao desfaz selecao que a pessoa nao esta vendo", () => {
+  it("desmarcar a página não desfaz seleção que a pessoa não esta vendo", () => {
     const aoSelecionar = comSelecao(["1", "2", "99"]);
     fireEvent.click(screen.getAllByRole("checkbox", { name: /Selecionar todos/ })[0]!);
     expect(aoSelecionar.mock.calls[0]?.[0]).toEqual(["99"]);
   });
 
-  it("nao mostra coluna de marcacao quando a tela nao trata selecao", () => {
-    render(<Tabela titulo="Usuarios" colunas={colunas} linhas={linhas} chave={(l) => l.id} />);
+  it("não mostra coluna de marcacao quando a tela não trata seleção", () => {
+    render(<Tabela titulo="Usuários" colunas={colunas} linhas={linhas} chave={(l) => l.id} />);
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   });
 });
@@ -131,13 +131,13 @@ describe("selecao", () => {
 describe("estados", () => {
   it("separa vazio por filtro de vazio por cadastro", () => {
     const { rerender } = render(
-      <Tabela titulo="Usuarios" colunas={colunas} linhas={[]} chave={(l: Linha) => l.id} />,
+      <Tabela titulo="Usuários" colunas={colunas} linhas={[]} chave={(l: Linha) => l.id} />,
     );
     expect(screen.getByText(/Nenhum registro cadastrado/i)).toBeTruthy();
 
     rerender(
       <Tabela
-        titulo="Usuarios"
+        titulo="Usuários"
         colunas={colunas}
         linhas={[]}
         chave={(l: Linha) => l.id}
@@ -151,7 +151,7 @@ describe("estados", () => {
 
   it("mantem as linhas na tela enquanto carrega, e anuncia a espera", () => {
     render(
-      <Tabela titulo="Usuarios" colunas={colunas} linhas={linhas} chave={(l) => l.id} ocupado />,
+      <Tabela titulo="Usuários" colunas={colunas} linhas={linhas} chave={(l) => l.id} ocupado />,
     );
     expect(naTabela().getAttribute("aria-busy")).toBe("true");
     expect(within(naTabela()).getByText("Ana")).toBeTruthy();
@@ -159,13 +159,13 @@ describe("estados", () => {
 
   it("descreve a tabela para quem usa leitor de tela", () => {
     render(
-      <Tabela titulo="Usuarios da empresa" colunas={colunas} linhas={linhas} chave={(l) => l.id} />,
+      <Tabela titulo="Usuários da empresa" colunas={colunas} linhas={linhas} chave={(l) => l.id} />,
     );
-    expect(naTabela().querySelector("caption")?.textContent).toBe("Usuarios da empresa");
+    expect(naTabela().querySelector("caption")?.textContent).toBe("Usuários da empresa");
   });
 
   it("apresenta a mesma informacao no celular, sem esconder coluna", () => {
-    render(<Tabela titulo="Usuarios" colunas={colunas} linhas={linhas} chave={(l) => l.id} />);
+    render(<Tabela titulo="Usuários" colunas={colunas} linhas={linhas} chave={(l) => l.id} />);
     const cartoes = screen.getByRole("list");
     // Rotulo e valor lado a lado: em 360px nao ha cabecalho de coluna para
     // explicar o numero solto.
@@ -174,11 +174,11 @@ describe("estados", () => {
   });
 });
 
-describe("paginacao", () => {
+describe("paginação", () => {
   const paginada = (page: number, aoMudarPagina = vi.fn()) => {
     render(
       <Tabela
-        titulo="Usuarios"
+        titulo="Usuários"
         colunas={colunas}
         linhas={linhas}
         chave={(l) => l.id}
@@ -188,37 +188,37 @@ describe("paginacao", () => {
     return aoMudarPagina;
   };
 
-  it("mostra o intervalo, e nao apenas o numero da pagina", () => {
+  it("mostra o intervalo, e não apenas o número da página", () => {
     paginada(2);
-    const navegacao = screen.getByRole("navigation", { name: /Pagina/i });
+    const navegacao = screen.getByRole("navigation", { name: /Paginação/i });
     expect(navegacao.textContent).toContain("26-50");
     expect(navegacao.textContent).toContain("312");
   });
 
-  it("nao deixa passar do comeco", () => {
+  it("não deixa passar do comeco", () => {
     paginada(1);
     expect(screen.getByRole("button", { name: "Anterior" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Proxima" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Próxima" }).hasAttribute("disabled")).toBe(false);
   });
 
-  it("alcanca a ultima pagina incompleta", () => {
+  it("alcanca a última página incompleta", () => {
     // 312 registros de 25 em 25 terminam na pagina 13, e nao na 12. Truncar a
     // divisao em vez de arredondar para cima desabilita o avanco na 12 e deixa
     // os 12 ultimos registros inalcancaveis pela navegacao.
     paginada(12);
-    expect(screen.getByRole("button", { name: "Proxima" }).hasAttribute("disabled")).toBe(false);
-    expect(screen.getByRole("navigation", { name: /Pagina/i }).textContent).toContain("12 / 13");
+    expect(screen.getByRole("button", { name: "Próxima" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("navigation", { name: /Paginação/i }).textContent).toContain("12 / 13");
   });
 
-  it("nao deixa passar do fim", () => {
+  it("não deixa passar do fim", () => {
     paginada(13);
-    expect(screen.getByRole("button", { name: "Proxima" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("navigation", { name: /Pagina/i }).textContent).toContain("301-312");
+    expect(screen.getByRole("button", { name: "Próxima" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("navigation", { name: /Paginação/i }).textContent).toContain("301-312");
   });
 
-  it("avanca pedindo a pagina seguinte ao servidor", () => {
+  it("avanca pedindo a página seguinte ao servidor", () => {
     const aoMudarPagina = paginada(2);
-    fireEvent.click(screen.getByRole("button", { name: "Proxima" }));
+    fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
     expect(aoMudarPagina).toHaveBeenCalledWith(3);
   });
 });

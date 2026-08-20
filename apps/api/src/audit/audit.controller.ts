@@ -31,7 +31,7 @@ export class AuditController {
    */
   @Get("export")
   @RequiresPermission("core.audit.view")
-  @LicenseExempt("exportar funciona em qualquer estado de licenca")
+  @LicenseExempt("exportar funciona em qualquer estado de licença")
   @Header("content-type", "text/csv; charset=utf-8")
   @Header("content-disposition", 'attachment; filename="auditoria.csv"')
   export(

@@ -101,10 +101,10 @@ export class HeartbeatService implements OnApplicationShutdown {
       if (typeof renovada === "string" && renovada.trim().length > 0) {
         const aplicada = await this.license.applyFromHeartbeat(renovada);
         if (aplicada) {
-          this.logger.log("Licenca renovada pelo heartbeat.");
+          this.logger.log("Licença renovada pelo heartbeat.");
           return "renewed";
         }
-        this.logger.warn("O servidor devolveu uma licenca que nao passou na verificacao.");
+        this.logger.warn("O servidor devolveu uma licença que não passou na verificação.");
       }
 
       return "sent";
@@ -113,7 +113,7 @@ export class HeartbeatService implements OnApplicationShutdown {
       // problema do cliente. `debug` e nao `warn` porque uma instalacao sem
       // rede de saida por politica encheria o log com um alarme falso diario.
       this.logger.debug(
-        `Heartbeat nao concluiu: ${error instanceof Error ? error.message : error}`,
+        `Heartbeat não concluiu: ${error instanceof Error ? error.message : error}`,
       );
       return "failed";
     }

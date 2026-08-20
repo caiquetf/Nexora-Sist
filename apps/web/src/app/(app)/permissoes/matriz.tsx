@@ -46,14 +46,14 @@ export function MatrizDePermissoes({
       <div className="rounded-lg border border-border bg-surface">
         <table className="w-full border-collapse text-sm max-md:block">
           <caption className="sr-only">
-            Permissoes por papel nesta empresa. Marque quais papeis tem cada permissao.
+            Permissões por papel nesta empresa. Marque quais papéis têm cada permissão.
           </caption>
           {/* Os cabecalhos de coluna somem no celular, onde cada caixa carrega o
               proprio rotulo visivel. */}
           <thead className="max-md:hidden">
             <tr className="border-b border-border text-left">
               <th scope="col" className="px-3 py-2 font-semibold text-text-muted">
-                Permissao
+                Permissão
               </th>
               {matriz.roles.map((papel) => (
                 <th
@@ -88,7 +88,7 @@ export function MatrizDePermissoes({
                         <input
                           key={papel}
                           type="hidden"
-                          name={`padrao:${entrada.key}`}
+                          name={`padrão:${entrada.key}`}
                           value={papel}
                         />
                       ))}
@@ -115,7 +115,7 @@ export function MatrizDePermissoes({
             Salvar matriz
           </Button>
           <p className="text-sm text-text-muted">
-            O que ficar igual ao padrao volta a acompanhar o padrao do sistema.
+            O que ficar igual ao padrão volta a acompanhar o padrão do sistema.
           </p>
         </div>
       )}
@@ -153,7 +153,7 @@ function Caixa({
 }) {
   const abaixoDoPiso = NIVEIS[papel] < NIVEIS[entrada.floorRole];
   const motivo = !entrada.grantable
-    ? "permissao fixa: nenhuma concessao a altera"
+    ? "permissão fixa: nenhuma concessão a altera"
     : abaixoDoPiso
       ? `abaixo do piso: exige ${ROTULO_DE_PAPEL[entrada.floorRole]} ou acima`
       : undefined;

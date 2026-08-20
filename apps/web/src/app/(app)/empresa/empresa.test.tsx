@@ -110,7 +110,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("dados da empresa", () => {
-  it("quem so consulta ve os dados, e nao um formulario", async () => {
+  it("quem só consulta ve os dados, e não um formulario", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.company.view"]));
     tudoRespondendo();
 
@@ -136,12 +136,12 @@ describe("dados da empresa", () => {
     render(
       <DadosDaEmpresa empresa={empresa} acao={vi.fn(async () => ESTADO_INICIAL)} somenteLeitura />,
     );
-    // O banco guarda so digitos - `12.345.678/0001-90` e `12345678000190`
+    // O banco guarda só digitos - `12.345.678/0001-90` e `12345678000190`
     // gravados como coisas diferentes cadastrariam a empresa duas vezes.
     expect(screen.getByText("12.345.678/0001-90")).toBeTruthy();
   });
 
-  it("apagar o nome fantasia manda `null`, e nao string vazia", async () => {
+  it("apagar o nome fantasia manda `null`, e não string vazia", async () => {
     // No banco a ausencia de nome fantasia e nula; "" apareceria como um nome
     // em branco na tela e no relatorio.
     chamarApi.mockResolvedValue({ ok: true, data: {} });
@@ -156,7 +156,7 @@ describe("dados da empresa", () => {
     expect(corpo.body.tradeName).toBeNull();
   });
 
-  it("recusa moeda fora do ISO 4217 sem ir ate a API", async () => {
+  it("recusa moeda fora do ISO 4217 sem ir até a API", async () => {
     chamarApi.mockResolvedValue({ ok: true, data: {} });
     const dados = new FormData();
     dados.set("legalName", "Comercio Exemplo LTDA");
@@ -173,8 +173,8 @@ describe("dados da empresa", () => {
   });
 });
 
-describe("exportacao dos dados", () => {
-  it("oferece a exportacao a quem tem o direito", async () => {
+describe("exportação dos dados", () => {
+  it("oferece a exportação a quem tem o direito", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.company.view", "core.data.export"]));
     tudoRespondendo();
 
@@ -183,10 +183,10 @@ describe("exportacao dos dados", () => {
     expect(link.getAttribute("href")).toBe("/empresa/exportar");
     // A frase importa: e a garantia de que os dados sao do cliente, e ela vale
     // com a licenca vencida.
-    expect(screen.getByText(/qualquer estado da licenca/i)).toBeTruthy();
+    expect(screen.getByText(/qualquer estado da licença/i)).toBeTruthy();
   });
 
-  it("nao oferece a quem nao tem o direito", async () => {
+  it("não oferece a quem não tem o direito", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.company.view"]));
     tudoRespondendo();
 
@@ -198,7 +198,7 @@ describe("exportacao dos dados", () => {
 });
 
 describe("filiais", () => {
-  it("marca a matriz e mostra a situacao por texto", async () => {
+  it("marca a matriz e mostra a situação por texto", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.company.view"]));
     tudoRespondendo();
 
@@ -217,26 +217,26 @@ describe("filiais", () => {
     expect(chamadas.some((c) => c.includes("/branches?includeInactive=true"))).toBe(true);
   });
 
-  it("o codigo nao muda na edicao", () => {
+  it("o código não muda na edicao", () => {
     render(<FormularioDeFilial acao={vi.fn(async () => ESTADO_INICIAL)} filial={filiais[1]!} />);
     // A numeracao de documento e sem lacuna por exigencia fiscal; trocar o
     // codigo quebraria a sequencia ja emitida.
-    expect((screen.getByLabelText(/Codigo/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/Código/) as HTMLInputElement).disabled).toBe(true);
   });
 
-  it("o codigo e obrigatorio na criacao", () => {
+  it("o código e obrigatório na criação", () => {
     render(<FormularioDeFilial acao={vi.fn(async () => ESTADO_INICIAL)} />);
-    const codigo = screen.getByLabelText(/Codigo/) as HTMLInputElement;
+    const codigo = screen.getByLabelText(/Código/) as HTMLInputElement;
     expect(codigo.disabled).toBe(false);
     expect(codigo.required).toBe(true);
   });
 
-  it("a tela de nova filial nao existe para quem nao administra", async () => {
+  it("a tela de nova filial não existe para quem não administra", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.company.view"]));
     await expect(NovaFilialPage()).rejects.toThrow("notFound");
   });
 
-  it("avisa o teto de filiais da licenca, contado NESTA empresa", async () => {
+  it("avisa o teto de filiais da licença, contado NESTA empresa", async () => {
     sessaoAtual.mockResolvedValue(sessao(["core.company.view"]));
     respondendo({
       "/companies/current/branches": filiais,

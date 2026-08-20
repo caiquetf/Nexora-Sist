@@ -52,7 +52,7 @@ export function Navegacao({ itens }: { readonly itens: readonly ItemDeMenu[] }) 
 
       <nav
         id="nx-menu"
-        aria-label="Navegacao principal"
+        aria-label="Navegação principal"
         className={cn(
           "fixed inset-y-0 left-0 z-40 flex w-64 flex-col gap-1 overflow-y-auto border-r border-border bg-surface p-3",
           "transition-transform duration-200",
@@ -75,7 +75,7 @@ export function Navegacao({ itens }: { readonly itens: readonly ItemDeMenu[] }) 
 
         {grupos.length === 0 ? (
           <p className="px-2 py-4 text-sm text-text-muted">
-            Nenhum modulo ativo para esta empresa.
+            Nenhum módulo ativo para esta empresa.
           </p>
         ) : null}
 

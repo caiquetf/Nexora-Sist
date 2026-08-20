@@ -59,7 +59,7 @@ export class BootstrapService {
         sql`SELECT EXISTS (SELECT 1 FROM users) AS existe`,
       );
       if (rows[0]?.existe) {
-        throw new ConflictException("Esta instalacao ja foi configurada.");
+        throw new ConflictException("Esta instalação já foi configurada.");
       }
 
       const [company] = await tx

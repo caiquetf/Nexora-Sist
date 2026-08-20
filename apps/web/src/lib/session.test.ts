@@ -10,7 +10,7 @@ import { caminhoInterno, ehSeguro } from "./session";
  * entrada sem mensagem nenhuma. E o pior tipo de defeito para diagnosticar por
  * telefone.
  */
-describe("deteccao de conexao segura", () => {
+describe("deteccao de conexão segura", () => {
   const pedido = (url: string, headers: Record<string, string> = {}) =>
     new Request(url, { headers });
 
@@ -18,7 +18,7 @@ describe("deteccao de conexao segura", () => {
     expect(ehSeguro(pedido("https://erp.empresa.com.br/session/login"))).toBe(true);
   });
 
-  it("http direto NAO e seguro - e o cookie precisa ser gravado assim mesmo", () => {
+  it("http direto NÃO e seguro - e o cookie precisa ser gravado assim mesmo", () => {
     expect(ehSeguro(pedido("http://192.168.0.10:3000/session/login"))).toBe(false);
   });
 
@@ -59,7 +59,7 @@ describe("caminho de retorno da renovacao", () => {
     ["/\\malicioso.com"],
     ["javascript:alert(document.cookie)"],
     ["data:text/html,<script>alert(1)</script>"],
-    ["usuarios"],
+    ["usuários"],
   ])("recusa %s e volta para a raiz", (entrada) => {
     // Redirecionamento aberto levaria alguem AUTENTICADO a um site alheio, com
     // a aparencia de ter vindo do proprio sistema.

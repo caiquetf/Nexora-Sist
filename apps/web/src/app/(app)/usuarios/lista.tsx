@@ -64,7 +64,7 @@ export function ListaDeUsuarios({
     { key: "role", header: "Papel", celula: (u) => rotuloDePapel(u.role) },
     {
       key: "isActive",
-      header: "Situacao",
+      header: "Situação",
       celula: (u) => (
         // Cor nunca sozinha: o distintivo carrega o texto.
         <Badge tone={u.isActive ? "success" : "neutral"}>{u.isActive ? "Ativo" : "Inativo"}</Badge>
@@ -72,7 +72,7 @@ export function ListaDeUsuarios({
     },
     {
       key: "lastLoginAt",
-      header: "Ultimo acesso",
+      header: "Último acesso",
       celula: (u) => dataHora(u.lastLoginAt),
       numerico: true,
     },
@@ -80,17 +80,17 @@ export function ListaDeUsuarios({
 
   return (
     <Tabela
-      titulo="Usuarios com acesso a esta empresa"
+      titulo="Usuários com acesso a esta empresa"
       colunas={colunas}
       linhas={usuarios}
       chave={(u) => u.id}
       ocupado={carregando}
       filtrada={busca.length > 0 || incluirInativos}
-      vazio="Nenhum usuario alem de voce tem acesso a esta empresa."
-      vazioFiltrado="Nenhum usuario corresponde a esta busca."
+      vazio="Nenhum usuário além de você tem acesso a esta empresa."
+      vazioFiltrado="Nenhum usuário corresponde a esta busca."
       filtros={
         <form method="get" className="flex flex-wrap items-end gap-3">
-          <label className="flex min-w-0 flex-1 flex-col gap-1">
+          <label className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:flex-1">
             <span className="text-sm font-medium">Buscar</span>
             <input
               type="search"

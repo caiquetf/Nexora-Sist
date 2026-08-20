@@ -6,7 +6,7 @@ import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
 import { criarUsuario } from "../acoes";
 import { FormularioDeUsuario } from "../formulario";
 
-export const metadata: Metadata = { title: "Novo usuario · NEXORA" };
+export const metadata: Metadata = { title: "Novo usuário · NEXORA" };
 
 export default async function NovoUsuarioPage() {
   const sessao = await exigirSessao();
@@ -18,7 +18,7 @@ export default async function NovoUsuarioPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl">Novo usuario</h1>
+      <h1 className="text-2xl">Novo usuário</h1>
       <FormularioDeUsuario acao={criarUsuario} filiais={filiais.ok ? filiais.data : []} />
     </div>
   );

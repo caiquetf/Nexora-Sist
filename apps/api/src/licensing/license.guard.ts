@@ -54,7 +54,7 @@ export class LicenseStateGuard implements CanActivate {
     if (exigida && !capacidades[exigida]) {
       throw new ForbiddenException({
         code: ApiErrorCode.LICENSE_STATE,
-        message: capacidades.warning?.message ?? "A licenca nao permite esta operacao.",
+        message: capacidades.warning?.message ?? "A licença não permite esta operação.",
         details: [],
       });
     }
@@ -64,7 +64,7 @@ export class LicenseStateGuard implements CanActivate {
     if (!capacidades.canWrite) {
       throw new ForbiddenException({
         code: ApiErrorCode.LICENSE_STATE,
-        message: capacidades.warning?.message ?? "A licenca nao permite escrita.",
+        message: capacidades.warning?.message ?? "A licença não permite escrita.",
         details: [],
       });
     }

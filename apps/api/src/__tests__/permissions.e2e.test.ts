@@ -165,7 +165,7 @@ describe("matriz de permissoes", () => {
       // que ninguem decidiu.
       const { auth } = await entrar();
       const res = await gravar(auth, { "vendas.inventada.chave": ["owner"] }).expect(400);
-      expect(res.body.message).toContain("nao existe no catalogo");
+      expect(res.body.message).toContain("não existe no catálogo");
     });
 
     it("recusa conceder permissao FIXA", async () => {
@@ -182,7 +182,7 @@ describe("matriz de permissoes", () => {
       // escolheu.
       const { auth } = await entrar();
       const res = await gravar(auth, { "core.company.manage": ["viewer", "owner"] }).expect(400);
-      expect(res.body.message).toContain("o minimo e admin");
+      expect(res.body.message).toContain("o mínimo é admin");
     });
 
     it("uma matriz invalida nao grava NADA", async () => {

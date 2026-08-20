@@ -46,7 +46,7 @@ export type MigracaoAplicada = z.infer<typeof migracaoAplicadaSchema>;
 
 export const cabecalhoSchema = z.object({
   formato: z.literal(FORMATO_ATUAL),
-  criadoEm: z.string().refine((v) => !Number.isNaN(Date.parse(v)), "data ISO invalida"),
+  criadoEm: z.string().refine((v) => !Number.isNaN(Date.parse(v)), "data ISO inválida"),
   /** Codigo da instalacao de origem. Restaurar noutra instalacao e permitido, e avisado. */
   instalacao: z.string().min(1),
   /** Versao do kernel que gerou. Restauracao para versao POSTERIOR e suportada. */

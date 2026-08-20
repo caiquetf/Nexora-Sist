@@ -36,7 +36,7 @@ export async function gravarMatriz(
     // padrao precisa ser estavel, e a matriz gravada fica legivel no banco.
     const papeis = ROLE_VALUES.filter((r) => marcados.includes(r));
     const padrao = dados
-      .getAll(`padrao:${chave}`)
+      .getAll(`padrão:${chave}`)
       .filter((v): v is string => typeof v === "string");
 
     const igualAoPadrao =
@@ -48,7 +48,7 @@ export async function gravarMatriz(
   if (!entrada.success) {
     return falha({
       code: "VALIDATION_FAILED",
-      message: "Confira as permissoes marcadas.",
+      message: "Confira as permissões marcadas.",
       details: entrada.error.issues.map((i) => ({
         field: String(i.path[0] ?? ""),
         message: i.message,
@@ -66,7 +66,7 @@ export async function gravarMatriz(
     ok: true,
     mensagem:
       alteradas === 0
-        ? "Matriz salva. Nenhuma permissao difere do padrao."
-        : `Matriz salva. ${alteradas} permissao(oes) diferem do padrao.`,
+        ? "Matriz salva. Nenhuma permissão difere do padrão."
+        : `Matriz salva. ${alteradas} permissão(oes) diferem do padrão.`,
   };
 }

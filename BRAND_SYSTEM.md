@@ -116,19 +116,36 @@ própria.
 
 ---
 
-## 7. Logo — ainda não existe
+## 7. Logo
 
-**Decisão registrada:** o símbolo será criado à parte, explorando `N` + nexo +
-conexão + movimento, e só então implementado. Pedir "crie uma logo" no meio do
-desenvolvimento produziria um `N` genérico com dois triângulos.
+A identidade chegou: `N` diagonal em traço contínuo, com dois nós — o de baixo
+conecta, o de cima evolui —, gradiente do azul da operação ao roxo da inovação,
+e o descritor `ERP` sob o nome.
 
-Até lá a interface usa uma marca **provisória**, isolada num único componente,
-para que a definitiva entre sem tocar em mais nada.
+O que está no código hoje é uma **aproximação** desse símbolo, desenhada em SVG
+em dois lugares e só neles:
 
-O símbolo definitivo precisará funcionar em: canto do painel, favicon, ícone do
-aplicativo Android, instalador, site e material impresso. Versões necessárias:
-principal (símbolo + NEXORA), horizontal (+ ERP), símbolo isolado, monocromática
-e negativa.
+| Onde             | Arquivo                        | Por que separado                                                                  |
+| ---------------- | ------------------------------ | --------------------------------------------------------------------------------- |
+| Interface        | `apps/web/src/shell/marca.tsx` | acompanha o tema por token, escala sem borrar, não custa requisição               |
+| Aba do navegador | `apps/web/src/app/icon.svg`    | arquivo estático: ali não existe folha de estilo, então as cores são hexadecimais |
+
+Quando o arquivo vetorial original estiver disponível, ele entra nesses dois
+lugares e nada mais precisa mudar.
+
+Duas armadilhas já custaram caro e estão registradas no próprio componente:
+
+- `var()` **não resolve em atributo de apresentação do SVG** (`stop-color`,
+  `fill`). Com o atributo, o gradiente nasce sem cor e o traço do `N` some,
+  restando os dois pontos soltos. Use `style`.
+- O `id` do gradiente é **por instância** (`useId`). A navegação desenha a marca
+  duas vezes — barra de celular e gaveta — e, com `id` repetido, `url(#…)`
+  resolve sempre no primeiro do documento; no desktop esse primeiro está em
+  `display:none`, e o traço some de novo.
+
+O símbolo ainda precisa ser produzido em: ícone do aplicativo Android,
+instalador, site e material impresso. Versões necessárias: principal (símbolo +
+NEXORA), horizontal (+ ERP), símbolo isolado, monocromática e negativa.
 
 ---
 

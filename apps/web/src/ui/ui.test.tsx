@@ -14,7 +14,7 @@ import { Badge, Button, Field } from "./index";
  */
 
 describe("Button", () => {
-  it("nao envia o formulario por acidente", async () => {
+  it("não envia o formulario por acidente", async () => {
     // O padrao do HTML e `type="submit"`. Um botao auxiliar dentro de um
     // formulario - "buscar", "adicionar linha" - enviaria tudo sem que ninguem
     // tivesse pedido. E o defeito mais comum de formulario.
@@ -41,14 +41,14 @@ describe("Button", () => {
     expect(enviou).toHaveBeenCalledOnce();
   });
 
-  it("ocupado ANUNCIA o estado, e nao apenas desenha o giro", async () => {
+  it("ocupado ANUNCIA o estado, e não apenas desenha o giro", async () => {
     render(<Button busy>Salvando</Button>);
     const botao = screen.getByRole("button", { name: "Salvando" });
     expect(botao).toHaveAttribute("aria-busy", "true");
     expect(botao).toBeDisabled();
   });
 
-  it("ocupado nao dispara a acao duas vezes", async () => {
+  it("ocupado não dispara a ação duas vezes", async () => {
     const clicou = vi.fn();
     render(
       <Button busy onClick={clicou}>
@@ -70,9 +70,9 @@ describe("Button", () => {
 
 describe("Field", () => {
   it("liga o rotulo ao campo, sem depender de ninguem lembrar", () => {
-    render(<Field label="Razao social" />);
+    render(<Field label="Razão social" />);
     // `getByLabelText` so encontra se a ligacao existir de verdade.
-    expect(screen.getByLabelText("Razao social")).toBeInTheDocument();
+    expect(screen.getByLabelText("Razão social")).toBeInTheDocument();
   });
 
   it("anuncia o erro e marca o campo como invalido", () => {
@@ -86,26 +86,26 @@ describe("Field", () => {
     expect(campo).toHaveAccessibleDescription(/informe um e-mail valido/);
   });
 
-  it("a dica tambem chega a quem nao a enxerga", () => {
+  it("a dica também chega a quem não a enxerga", () => {
     render(<Field label="CNPJ" hint="apenas digitos" />);
     expect(screen.getByLabelText("CNPJ")).toHaveAccessibleDescription("apenas digitos");
   });
 
-  it("dica e erro convivem, e os dois sao anunciados", () => {
+  it("dica e erro convivem, e os dois são anunciados", () => {
     render(<Field label="CNPJ" hint="apenas digitos" error="CNPJ invalido" />);
     expect(screen.getByLabelText("CNPJ")).toHaveAccessibleDescription(
       /apenas digitos.*CNPJ invalido/,
     );
   });
 
-  it("obrigatorio e dito por texto, e nao so por asterisco", () => {
+  it("obrigatório e dito por texto, e não só por asterisco", () => {
     // Um `*` sozinho e um simbolo que o leitor de tela pode simplesmente pular.
     render(<Field label="Nome" required />);
     expect(screen.getByLabelText(/Nome/)).toBeRequired();
-    expect(screen.getByText("(obrigatorio)")).toBeInTheDocument();
+    expect(screen.getByText("(obrigatório)")).toBeInTheDocument();
   });
 
-  it("dois campos na mesma tela nao compartilham identificador", () => {
+  it("dois campos na mesma tela não compartilham identificador", () => {
     // `useId` por instancia. Identificador repetido faz o rotulo do segundo
     // campo apontar para o primeiro - e o clique no rotulo foca o campo errado.
     render(
@@ -135,7 +135,7 @@ describe("Badge", () => {
     expect(screen.getByText("Vencido")).toBeInTheDocument();
   });
 
-  it("usa o par de cor do token, e nao uma combinacao improvisada", () => {
+  it("usa o par de cor do token, e não uma combinacao improvisada", () => {
     // Cada tom aplica fundo E primeiro plano do mesmo par semantico - sao esses
     // pares que o teste de contraste verifica.
     render(<Badge tone="warning">Atencao</Badge>);

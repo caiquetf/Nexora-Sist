@@ -64,7 +64,7 @@ describe("POST /session/login", () => {
       body: JSON.stringify(corpo),
     });
 
-  it("grava os dois cookies como httpOnly e NAO devolve token no corpo", async () => {
+  it("grava os dois cookies como httpOnly e NÃO devolve token no corpo", async () => {
     const { POST } = await import("./login/route");
     respostaApi(200, TOKENS);
 
@@ -82,7 +82,7 @@ describe("POST /session/login", () => {
     expect(pote.gravados.get("nx_rt")?.options.httpOnly).toBe(true);
   });
 
-  it("em https marca Secure; em http NAO marca", async () => {
+  it("em https marca Secure; em http NÃO marca", async () => {
     // Instalacao on-premise em LAN roda http puro, e um cookie `Secure` ali
     // simplesmente nao e gravado - o login pareceria funcionar e a pessoa
     // voltaria para a tela de entrada sem mensagem nenhuma.
@@ -104,7 +104,7 @@ describe("POST /session/login", () => {
     expect(pote.gravados.get("nx_at")?.options.secure).toBe(false);
   });
 
-  it("repassa a origem para a API, senao o limite por IP vira um balde so", async () => {
+  it("repassa a origem para a API, senao o limite por IP vira um balde só", async () => {
     const { POST } = await import("./login/route");
     respostaApi(200, TOKENS);
 
@@ -121,7 +121,7 @@ describe("POST /session/login", () => {
     expect(cabecalhos["user-agent"]).toBe("Navegador/1.0");
   });
 
-  it("credencial errada nao grava cookie e repassa o envelope da API", async () => {
+  it("credencial errada não grava cookie e repassa o envelope da API", async () => {
     const { POST } = await import("./login/route");
     respostaApi(401, {
       code: "UNAUTHENTICATED",
@@ -145,7 +145,7 @@ describe("POST /session/login", () => {
     expect(pote.gravados.size).toBe(0);
   });
 
-  it("corpo invalido nao chega a chamar a API", async () => {
+  it("corpo invalido não chega a chamar a API", async () => {
     const { POST } = await import("./login/route");
     const resposta = await POST(pedir({ email: "" }));
     expect(resposta.status).toBe(400);
@@ -201,7 +201,7 @@ describe("GET /session/refresh", () => {
     expect(buscar).not.toHaveBeenCalled();
   });
 
-  it("renovacao recusada limpa a sessao, para nao virar laco de redirecionamento", async () => {
+  it("renovacao recusada limpa a sessao, para não virar laco de redirecionamento", async () => {
     // Acontece quando a familia foi revogada por deteccao de reuso: o cookie
     // continua no navegador, mas nao vale mais nada.
     pote = new Pote({ nx_at: "velho", nx_rt: "revogado" });

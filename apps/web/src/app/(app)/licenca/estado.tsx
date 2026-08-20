@@ -42,10 +42,10 @@ export interface EstadoDaLicenca {
 }
 
 const ROTULO_DE_ESTADO: Readonly<Record<string, string>> = {
-  no_license: "Sem licenca",
-  incompatible: "Incompativel com esta versao",
+  no_license: "Sem licença",
+  incompatible: "Incompatível com esta versão",
   active: "Ativa",
-  grace: "Vencida, em carencia",
+  grace: "Vencida, em carência",
   restricted: "Vencida, restrita",
   read_only: "Somente leitura",
 };
@@ -87,7 +87,7 @@ export function EstadoDaInstalacao({
     <div className="flex flex-col gap-6">
       <section className="rounded-lg border border-border bg-surface p-4">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-xl">Situacao</h2>
+          <h2 className="text-xl">Situação</h2>
           <Badge tone={TOM_DE_ESTADO[cap.state] ?? "neutral"}>
             {ROTULO_DE_ESTADO[cap.state] ?? cap.state}
           </Badge>
@@ -104,17 +104,17 @@ export function EstadoDaInstalacao({
                 "o sistema vai parar" - e nao vai. */}
             <p className="mt-1 text-text-muted">
               {cap.warning.operationAffected
-                ? "A operacao diaria e afetada."
-                : "A operacao diaria NAO e afetada por isto."}
+                ? "A operação diária é afetada."
+                : "A operação diária NÃO é afetada por isto."}
             </p>
           </div>
         ) : null}
 
         <dl className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Item rotulo="Codigo desta instalacao" valor={estado.installationCode} mono />
+          <Item rotulo="Código desta instalação" valor={estado.installationCode} mono />
           <Item rotulo="Escrita" valor={cap.canWrite ? "Liberada" : "Bloqueada"} />
-          <Item rotulo="Configuracao" valor={cap.canConfigure ? "Liberada" : "Bloqueada"} />
-          <Item rotulo="Atualizacao" valor={cap.canUpdate ? "Com direito" : "Sem direito"} />
+          <Item rotulo="Configuração" valor={cap.canConfigure ? "Liberada" : "Bloqueada"} />
+          <Item rotulo="Atualização" valor={cap.canUpdate ? "Com direito" : "Sem direito"} />
         </dl>
 
         {/* A regra que nenhum estado de licenca altera. Escrita aqui porque e a
@@ -126,31 +126,31 @@ export function EstadoDaInstalacao({
 
       {license ? (
         <section className="rounded-lg border border-border bg-surface p-4">
-          <h2 className="text-xl">Licenca</h2>
+          <h2 className="text-xl">Licença</h2>
           <dl className="mt-4 grid gap-3 sm:grid-cols-2">
             <Item rotulo="Cliente" valor={license.customer.name} />
             <Item rotulo="Identificador" valor={license.license_id} mono />
-            <Item rotulo="Edicao" valor={license.edition} />
+            <Item rotulo="Edição" valor={license.edition} />
             <Item
               rotulo="Modelo"
-              valor={license.billing_model === "perpetual" ? "Perpetua" : "Assinatura"}
+              valor={license.billing_model === "perpetual" ? "Perpétua" : "Assinatura"}
             />
             {license.billing_model === "subscription" ? (
-              <Item rotulo="Uso ate" valor={data(license.valid_until)} />
+              <Item rotulo="Uso até" valor={data(license.valid_until)} />
             ) : (
               <>
                 <Item rotulo="Direito permanente desde" valor={data(license.perpetual_since)} />
-                <Item rotulo="Manutencao ate" valor={data(license.maintenance_until)} />
+                <Item rotulo="Manutenção até" valor={data(license.maintenance_until)} />
               </>
             )}
-            <Item rotulo="Versoes do sistema" valor={license.engine} mono />
-            <Item rotulo="Usuarios" valor={teto(cap.limits.users)} />
+            <Item rotulo="Versões do sistema" valor={license.engine} mono />
+            <Item rotulo="Usuários" valor={teto(cap.limits.users)} />
             <Item rotulo="Empresas" valor={teto(cap.limits.companies)} />
             <Item rotulo="Filiais por empresa" valor={teto(cap.limits.branches)} />
           </dl>
 
           <div className="mt-4">
-            <p className="text-sm text-text-muted">Modulos contratados</p>
+            <p className="text-sm text-text-muted">Módulos contratados</p>
             <div className="mt-1 flex flex-wrap gap-2">
               {cap.licensedModules.length === 0 ? (
                 <span className="text-sm">Nenhum</span>
@@ -167,14 +167,14 @@ export function EstadoDaInstalacao({
       ) : null}
 
       <section className="rounded-lg border border-border bg-surface p-4">
-        <h2 className="text-xl">Aplicar licenca</h2>
+        <h2 className="text-xl">Aplicar licença</h2>
         <p className="mt-1 text-sm text-text-muted">
-          Cole o texto que voce recebeu. A verificacao acontece neste servidor, sem conexao com a
+          Cole o texto que você recebeu. A verificação acontece neste servidor, sem conexão com a
           internet.
         </p>
         <form action={enviar} className="mt-4 flex flex-col gap-4">
           <Aviso estado={resposta} />
-          <Field label="Licenca" error={resposta.campos?.license} required>
+          <Field label="Licença" error={resposta.campos?.license} required>
             {(props) => (
               <textarea
                 {...props}

@@ -24,7 +24,7 @@ export class ExportController {
    */
   @Get()
   @RequiresPermission("core.data.export")
-  @LicenseExempt("exportar os proprios dados funciona em qualquer estado de licenca")
+  @LicenseExempt("exportar os próprios dados funciona em qualquer estado de licença")
   @Header("content-type", "application/x-ndjson; charset=utf-8")
   @Header("cache-control", "no-store")
   async exportar(@Ctx() ctx: RequestContext, @Res() res: Response): Promise<void> {

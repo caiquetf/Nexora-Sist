@@ -217,7 +217,7 @@ export class ModulesService {
     if (!manifest.licensable) {
       // O nucleo nao se desliga: sem ele nao ha sistema para religa-lo.
       throw new ModuleActivationError(
-        `"${moduleId}" faz parte do nucleo e nao pode ser desativado.`,
+        `"${moduleId}" faz parte do nucleo e não pode ser desativado.`,
       );
     }
     await withTenantTransaction(
@@ -237,7 +237,7 @@ export class ModulesService {
 
   private require(moduleId: string): ModuleManifest {
     const manifest = this.manifestOf(moduleId);
-    if (!manifest) throw new NotFoundException(`Modulo "${moduleId}" nao esta instalado.`);
+    if (!manifest) throw new NotFoundException(`Módulo "${moduleId}" não esta instalado.`);
     return manifest;
   }
 }

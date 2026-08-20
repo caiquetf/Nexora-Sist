@@ -32,7 +32,7 @@ async function main(): Promise<void> {
   try {
     const result = await runAllMigrations(createDatabase(pool), sources);
     if (result.applied.length === 0) {
-      console.log(`Banco ja atualizado (${result.skipped.length} migrations aplicadas antes).`);
+      console.log(`Banco já atualizado (${result.skipped.length} migrations aplicadas antes).`);
     } else {
       console.log(`Aplicadas ${result.applied.length} migrations:`);
       for (const name of result.applied) console.log(`  - ${name}`);

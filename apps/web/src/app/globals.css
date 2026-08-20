@@ -94,44 +94,52 @@ html {
  * o defeito visual mais comum de titulo em tela estreita - e a interface precisa
  * funcionar a partir de 360px.
  */
-h1,
-h2,
-h3,
-h4 {
-  margin: 0;
-  line-height: var(--leading-tight);
-  text-wrap: balance;
-}
+/*
+ * Em `@layer base`, como todo padrao de elemento. Solto, este bloco venceria
+ * `text-xs` e companhia: o rotulo de grupo do menu e um `h2` com `text-xs`, e
+ * aparecia em tamanho de titulo - o mesmo defeito de camada que deixou os
+ * botoes com texto ilegivel, agora em `font-size`.
+ */
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4 {
+    margin: 0;
+    line-height: var(--leading-tight);
+    text-wrap: balance;
+  }
 
-h1 {
-  font-size: var(--text-3xl);
-  font-weight: var(--font-weight-bold);
-}
-h2 {
-  font-size: var(--text-2xl);
-  font-weight: var(--font-weight-bold);
-}
-h3 {
-  font-size: var(--text-xl);
-  font-weight: var(--font-weight-semibold);
-}
-h4 {
-  font-size: var(--text-lg);
-  font-weight: var(--font-weight-semibold);
-}
+  h1 {
+    font-size: var(--text-3xl);
+    font-weight: var(--font-weight-bold);
+  }
+  h2 {
+    font-size: var(--text-2xl);
+    font-weight: var(--font-weight-bold);
+  }
+  h3 {
+    font-size: var(--text-xl);
+    font-weight: var(--font-weight-semibold);
+  }
+  h4 {
+    font-size: var(--text-lg);
+    font-weight: var(--font-weight-semibold);
+  }
 
-p {
-  margin: 0;
-}
+  p {
+    margin: 0;
+  }
 
-/** Dado tecnico em monoespacada: codigo de instalacao, SKU, versao, valor. */
-code,
-kbd,
-samp,
-pre,
-.nx-mono {
-  font-family: var(--nx-font-mono);
-  font-size: 0.9375em;
+  /* Dado tecnico em monoespacada: codigo de instalacao, SKU, versao, valor. */
+  code,
+  kbd,
+  samp,
+  pre,
+  .nx-mono {
+    font-family: var(--nx-font-mono);
+    font-size: 0.9375em;
+  }
 }
 
 /**

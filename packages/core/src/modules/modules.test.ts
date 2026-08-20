@@ -61,7 +61,7 @@ describe("manifesto", () => {
           ],
         },
       }),
-    ).toThrow(/nao declara/i);
+    ).toThrow(/não declara/i);
   });
 
   it("aceita item de menu que usa permissao do kernel", () => {

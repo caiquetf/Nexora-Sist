@@ -187,8 +187,8 @@ export async function deactivateModule(
 
   if (dependentes.length > 0) {
     throw new ModuleActivationError(
-      `"${params.moduleId}" nao pode ser desativado: ${dependentes.join(", ")} ` +
-        `${dependentes.length === 1 ? "depende" : "dependem"} dele e ${dependentes.length === 1 ? "esta ativo" : "estao ativos"}.`,
+      `"${params.moduleId}" não pode ser desativado: ${dependentes.join(", ")} ` +
+        `${dependentes.length === 1 ? "depende" : "dependem"} dele e ${dependentes.length === 1 ? "está ativo" : "estão ativos"}.`,
     );
   }
 

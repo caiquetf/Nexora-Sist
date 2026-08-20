@@ -25,7 +25,7 @@ export function Aviso({ estado }: { readonly estado: EstadoDeFormulario }) {
           existe em log nenhum, e mandar a pessoa cita-la no chamado faria o
           suporte procurar o que nunca foi registrado. */}
       {mostrarReferencia ? (
-        <span className="block text-xs text-text-muted">Referencia: {estado.traceId}</span>
+        <span className="block text-xs text-text-muted">Referência: {estado.traceId}</span>
       ) : null}
     </p>
   );

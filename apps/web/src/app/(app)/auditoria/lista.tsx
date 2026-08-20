@@ -63,7 +63,7 @@ export function ListaDeAuditoria({
     },
     {
       key: "action",
-      header: "Acao",
+      header: "Ação",
       celula: (r) => <code className="font-mono text-xs">{r.action}</code>,
     },
     {
@@ -93,7 +93,7 @@ export function ListaDeAuditoria({
       header: "Desfecho",
       celula: (r) => (
         <Badge tone={r.outcome === "success" ? "success" : "danger"}>
-          {r.outcome === "success" ? "Concluida" : "Recusada"}
+          {r.outcome === "success" ? "Concluída" : "Recusada"}
         </Badge>
       ),
     },
@@ -113,13 +113,13 @@ export function ListaDeAuditoria({
       chave={(r) => r.id}
       ocupado={carregando}
       filtrada={filtrada}
-      vazio="Nenhuma acao registrada ainda nesta empresa."
-      vazioFiltrado="Nenhuma acao corresponde a este filtro."
+      vazio="Nenhuma ação registrada ainda nesta empresa."
+      vazioFiltrado="Nenhuma ação corresponde a este filtro."
       filtros={
         <div className="flex flex-col gap-3">
           <form method="get" className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1">
-              <span className="text-sm font-medium">Acao</span>
+            <label className="flex w-full min-w-0 flex-col gap-1 sm:w-auto">
+              <span className="text-sm font-medium">Ação</span>
               <input
                 type="search"
                 name="action"
@@ -128,7 +128,7 @@ export function ListaDeAuditoria({
                 className="min-h-11 rounded-md border border-border-control bg-surface px-3 font-mono text-sm"
               />
             </label>
-            <label className="flex flex-col gap-1">
+            <label className="flex w-full min-w-0 flex-col gap-1 sm:w-auto">
               <span className="text-sm font-medium">De</span>
               <input
                 type="date"
@@ -137,7 +137,7 @@ export function ListaDeAuditoria({
                 className="min-h-11 rounded-md border border-border-control bg-surface px-3"
               />
             </label>
-            <label className="flex flex-col gap-1">
+            <label className="flex w-full min-w-0 flex-col gap-1 sm:w-auto">
               <span className="text-sm font-medium">Ate</span>
               <input
                 type="date"
@@ -146,7 +146,7 @@ export function ListaDeAuditoria({
                 className="min-h-11 rounded-md border border-border-control bg-surface px-3"
               />
             </label>
-            <label className="flex flex-col gap-1">
+            <label className="flex w-full min-w-0 flex-col gap-1 sm:w-auto">
               <span className="text-sm font-medium">Desfecho</span>
               <select
                 name="outcome"
@@ -154,7 +154,7 @@ export function ListaDeAuditoria({
                 className="min-h-11 rounded-md border border-border-control bg-surface px-3"
               >
                 <option value="">Todos</option>
-                <option value="success">Concluidas</option>
+                <option value="success">Concluídas</option>
                 <option value="failure">Recusadas</option>
               </select>
             </label>
@@ -167,7 +167,7 @@ export function ListaDeAuditoria({
           </form>
 
           {/* Link, e nao botao: baixar arquivo e navegacao - funciona antes de o
-              JavaScript carregar e permite abrir em outra aba. A exportacao
+              JavaScript carregar e permite abrir em outra aba. A exportação
               passa pelo Next, que e quem tem o cookie da sessao. */}
           <a
             href={`/auditoria/exportar${exportacao.size > 0 ? `?${exportacao.toString()}` : ""}`}
@@ -209,7 +209,7 @@ function Bloco({ titulo, valor }: { readonly titulo: string; readonly valor: unk
       <p className="font-medium">{titulo}</p>
       {/* `overflow-x-auto` no proprio bloco: JSON de uma linha larga nao pode
           empurrar a pagina inteira para o lado em 360px. */}
-      <pre className="overflow-x-auto rounded-md bg-background p-2 font-mono">
+      <pre className="max-w-full overflow-x-auto rounded-md bg-background p-2 font-mono">
         {JSON.stringify(valor, null, 2)}
       </pre>
     </div>

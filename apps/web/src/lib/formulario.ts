@@ -22,4 +22,4 @@ export interface EstadoDeFormulario {
 export const ESTADO_INICIAL: EstadoDeFormulario = { ok: false };
 
 /** Erro de validacao local, na mesma forma do envelope da API. */
-export const TRACE_LOCAL = "validacao-local";
+export const TRACE_LOCAL = "validação-local";

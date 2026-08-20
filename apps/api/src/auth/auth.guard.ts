@@ -57,7 +57,7 @@ export class AuthGuard implements CanActivate {
     if (!token) throw new UnauthorizedException("Autenticacao necessaria.");
 
     const claims = await verifyAccessToken(token, this.keys.publicKey);
-    if (!claims) throw new UnauthorizedException("Token invalido ou expirado.");
+    if (!claims) throw new UnauthorizedException("Token inválido ou expirado.");
 
     // Uma leitura por requisicao resolve IDENTIDADE e AUTORIZACAO de uma vez.
     //
@@ -153,14 +153,14 @@ export class AuthGuard implements CanActivate {
       if (!licensedModules.has(requiredModule)) {
         throw new ForbiddenException({
           code: ApiErrorCode.MODULE_NOT_LICENSED,
-          message: `O modulo "${requiredModule}" nao esta contratado nesta licenca.`,
+          message: `O módulo "${requiredModule}" não está contratado nesta licença.`,
           details: [],
         });
       }
       if (!gate.activeModules.has(requiredModule)) {
         throw new ForbiddenException({
           code: ApiErrorCode.MODULE_NOT_ACTIVE,
-          message: `O modulo "${requiredModule}" esta contratado, mas nao esta ativo para esta empresa.`,
+          message: `O módulo "${requiredModule}" está contratado, mas não está ativo para esta empresa.`,
           details: [],
         });
       }
@@ -174,7 +174,7 @@ export class AuthGuard implements CanActivate {
     if (!this.modules.permissions.can(role, required, grants)) {
       throw new ForbiddenException({
         code: ApiErrorCode.PERMISSION_DENIED,
-        message: `Requer a permissao ${required}.`,
+        message: `Requer a permissão ${required}.`,
         details: [],
       });
     }

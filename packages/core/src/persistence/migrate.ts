@@ -182,7 +182,7 @@ async function applySource(
       if (previous !== hash) {
         throw new Error(
           `A migration ${id} mudou depois de aplicada (checksum divergente). ` +
-            `Migration aplicada e um fato historico desta instalacao: crie uma nova ` +
+            `Migration aplicada é um fato histórico desta instalação: crie uma nova ` +
             `em vez de editar esta.`,
         );
       }

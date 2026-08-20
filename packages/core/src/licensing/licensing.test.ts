@@ -293,7 +293,7 @@ describe("estado: perpetua NUNCA degrada", () => {
     const c = capacidades(lic(), em("2026-12-25T00:00:00Z"));
     expect(c.warning?.kind).toBe("maintenance_expiring");
     expect(c.warning?.operationAffected).toBe(false);
-    expect(c.warning?.message).toContain("NAO sera afetada");
+    expect(c.warning?.message).toContain("NÃO será afetada");
   });
 });
 

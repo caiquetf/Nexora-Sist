@@ -89,14 +89,14 @@ export class AuthService {
       // levem o mesmo tempo.
       await equalizeTiming();
       await this.auditFailure(email, meta, "unknown_email");
-      throw new UnauthorizedException("E-mail ou senha invalidos.");
+      throw new UnauthorizedException("E-mail ou senha inválidos.");
     }
 
     const agora = new Date();
     if (user.lockedUntil && user.lockedUntil > agora) {
       await equalizeTiming();
       await this.auditFailure(email, meta, "locked", user.id);
-      throw new UnauthorizedException("E-mail ou senha invalidos.");
+      throw new UnauthorizedException("E-mail ou senha inválidos.");
     }
 
     // Bloqueio vencido zera o contador. Sem isto, o usuario legitimo que erra
@@ -109,20 +109,20 @@ export class AuthService {
     if (!ok) {
       await this.registerFailedAttempt(user.id, bloqueioVencido);
       await this.auditFailure(email, meta, "wrong_password", user.id);
-      throw new UnauthorizedException("E-mail ou senha invalidos.");
+      throw new UnauthorizedException("E-mail ou senha inválidos.");
     }
 
     // Conta desativada responde igual: quem foi desligado nao precisa descobrir
     // que a conta existe, e quem sonda nao aprende nada.
     if (!user.isActive || user.deletedAt) {
       await this.auditFailure(email, meta, "inactive", user.id);
-      throw new UnauthorizedException("E-mail ou senha invalidos.");
+      throw new UnauthorizedException("E-mail ou senha inválidos.");
     }
 
     const options = await this.companiesFor(user.id);
     if (options.length === 0) {
       await this.auditFailure(email, meta, "no_company", user.id);
-      throw new UnauthorizedException("Usuario sem acesso a nenhuma empresa ativa.");
+      throw new UnauthorizedException("Usuário sem acesso a nenhuma empresa ativa.");
     }
 
     const chosen = input.companyId
@@ -378,7 +378,7 @@ export class AuthService {
         .limit(1);
 
       if (!stored || stored.usedAt || stored.expiresAt <= new Date()) {
-        throw new BadRequestException("Token invalido ou expirado.");
+        throw new BadRequestException("Token inválido ou expirado.");
       }
 
       await tx

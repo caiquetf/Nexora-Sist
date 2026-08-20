@@ -88,7 +88,7 @@ export class CompaniesService {
     const [empresa] = await withTenantTransaction(this.db, companyId, (tx) =>
       tx.select().from(companies).where(eq(companies.id, companyId)).limit(1),
     );
-    if (!empresa) throw new NotFoundException("Empresa nao encontrada.");
+    if (!empresa) throw new NotFoundException("Empresa não encontrada.");
     return this.toSummary(empresa);
   }
 
@@ -119,8 +119,8 @@ export class CompaniesService {
     const assentos = await this.companySeats();
     if (assentos.limit !== null && assentos.used >= assentos.limit) {
       throw new BadRequestException(
-        `A licenca permite ${assentos.limit} empresa(s) ativa(s), e a instalacao ja tem ` +
-          `${assentos.used}. Nenhuma empresa existente sera desativada automaticamente.`,
+        `A licença permite ${assentos.limit} empresa(s) ativa(s), e a instalação já tem ` +
+          `${assentos.used}. Nenhuma empresa existente será desativada automaticamente.`,
       );
     }
 
@@ -200,7 +200,7 @@ export class CompaniesService {
           .from(companies)
           .where(eq(companies.id, companyId))
           .limit(1);
-        if (!antes) throw new NotFoundException("Empresa nao encontrada.");
+        if (!antes) throw new NotFoundException("Empresa não encontrada.");
 
         // Nada reconhecido para mudar: devolve o estado atual, sem `UPDATE` e
         // sem trilha. Um `UPDATE` sem colunas e SQL invalido, e a trilha registra
@@ -269,8 +269,8 @@ export class CompaniesService {
     const teto = assentos.branches.limit;
     if (teto !== null && assentos.branches.used >= teto) {
       throw new BadRequestException(
-        `A licenca permite ${teto} filial(is) ativa(s) por empresa, e esta ja tem ` +
-          `${assentos.branches.used}. Nenhuma filial existente sera desativada automaticamente.`,
+        `A licença permite ${teto} filial(is) ativa(s) por empresa, e esta já tem ` +
+          `${assentos.branches.used}. Nenhuma filial existente será desativada automaticamente.`,
       );
     }
 
@@ -284,7 +284,7 @@ export class CompaniesService {
           .where(and(eq(branches.companyId, companyId), eq(branches.code, input.code)))
           .limit(1);
         if (duplicada) {
-          throw new ConflictException(`Ja existe uma filial com o codigo "${input.code}".`);
+          throw new ConflictException(`Já existe uma filial com o código "${input.code}".`);
         }
 
         const [criada] = await tx
@@ -339,14 +339,14 @@ export class CompaniesService {
           .limit(1);
         // A RLS ja esconderia uma filial de outra empresa; o filtro explicito
         // esta aqui porque proteger duas vezes custa uma linha.
-        if (!antes) throw new NotFoundException("Filial nao encontrada nesta empresa.");
+        if (!antes) throw new NotFoundException("Filial não encontrada nesta empresa.");
 
         // A matriz nao se desativa: ela e a filial padrao de toda numeracao e de
         // todo movimento sem filial escolhida, e uma empresa sem matriz ativa
         // fica sem para onde lancar.
         if (input.isActive === false && antes.isHeadquarters) {
           throw new BadRequestException(
-            "A matriz nao pode ser desativada. Eleja outra filial como matriz antes.",
+            "A matriz não pode ser desativada. Eleja outra filial como matriz antes.",
           );
         }
 
@@ -355,7 +355,7 @@ export class CompaniesService {
           const teto = assentos.branches.limit;
           if (teto !== null && !antes.isActive && assentos.branches.used >= teto) {
             throw new BadRequestException(
-              `A licenca permite ${teto} filial(is) ativa(s) por empresa, e esta ja tem ` +
+              `A licença permite ${teto} filial(is) ativa(s) por empresa, e esta já tem ` +
                 `${assentos.branches.used}. Reativar excederia o limite.`,
             );
           }

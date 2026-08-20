@@ -38,7 +38,7 @@ export function LoginForm() {
         const mensagem =
           corpo && typeof corpo === "object" && "message" in corpo
             ? String((corpo as { message: unknown }).message)
-            : "Nao foi possivel entrar.";
+            : "Não foi possível entrar.";
         setErro(mensagem);
         return;
       }
@@ -52,7 +52,7 @@ export function LoginForm() {
       // Recarrega pelo servidor: e ele quem le o cookie e monta a aplicacao.
       window.location.assign("/");
     } catch {
-      setErro("Nao foi possivel falar com o servidor.");
+      setErro("Não foi possível falar com o servidor.");
     } finally {
       setEnviando(false);
     }
@@ -68,7 +68,7 @@ export function LoginForm() {
       <div className="flex flex-col gap-4">
         <h2 className="text-lg font-semibold">Escolha a empresa</h2>
         <p className="text-sm text-text-muted">
-          Sua conta tem acesso a mais de uma empresa desta instalacao.
+          Sua conta tem acesso a mais de uma empresa desta instalação.
         </p>
         <ul className="flex flex-col gap-2">
           {empresas.map((empresa) => (

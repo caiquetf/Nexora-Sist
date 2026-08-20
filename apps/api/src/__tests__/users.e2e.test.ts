@@ -151,8 +151,8 @@ describe("usuarios", () => {
 
       await criar(auth, novoUsuario()).expect(201); // 2 de 2
       const res = await criar(auth, novoUsuario()).expect(400);
-      expect(res.body.message).toContain("2 usuario(s) ativo(s)");
-      expect(res.body.message).toContain("Nenhum usuario existente sera desativado");
+      expect(res.body.message).toContain("2 usuário(s) ativo(s)");
+      expect(res.body.message).toContain("Nenhum usuário existente será desativado");
     });
 
     it("NUNCA desativa alguem para abrir espaco", async () => {
@@ -352,7 +352,7 @@ describe("usuarios", () => {
       );
 
       const res = await criar(a.auth, novoUsuario({ branchIds: [filialDeB!.id] })).expect(400);
-      expect(res.body.message).toContain("nao pertencem a esta empresa");
+      expect(res.body.message).toContain("não pertencem a esta empresa");
     });
 
     it("o mesmo e-mail ganha VINCULO na segunda empresa, sem virar outra conta", async () => {
