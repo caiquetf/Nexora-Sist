@@ -71,9 +71,23 @@ export function migrationSources(moduleIds: readonly string[]): MigrationSource[
   return sources;
 }
 
-/** Onde ficam as migrations de um modulo, ou `null` se ele nao tem. */
+/**
+ * Onde ficam as migrations de um modulo, ou `null` se ele nao tem.
+ *
+ * `MODULES_DIR` existe pelo mesmo motivo que `MIGRATIONS_DIR`, e a falta dele
+ * ja custou caro uma vez: os candidatos abaixo dependem do DIRETORIO DE
+ * TRABALHO, e quem sobe a API a partir de outro lugar - a suite de ponta a
+ * ponta roda de `e2e/` - simplesmente nao acha a pasta. E o modo de falha e
+ * mudo: sem a pasta, a migration nao entra na lista, o boot nao acusa pendencia
+ * nenhuma (a mesma resolucao decide as duas coisas), a API sobe feliz, e a
+ * primeira consulta do modulo morre com "relation does not exist".
+ */
 export function moduleMigrationsDirectory(moduleId: string): string | null {
+  const raiz = process.env.MODULES_DIR;
   const candidates = [
+    ...(raiz
+      ? [resolve(raiz, `${moduleId}/src/migrations`), resolve(raiz, `${moduleId}/migrations`)]
+      : []),
     // Na imagem, os modulos viajam compilados ao lado do bundle.
     resolve(__dirname, `../../modules/${moduleId}/migrations`),
     // Em desenvolvimento, na raiz do monorepo.

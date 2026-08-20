@@ -1,4 +1,5 @@
 import { defineModule, type ModuleManifest } from "@nexora/core";
+import { manifest as registry } from "@nexora/module-registry";
 
 /**
  * Modulos presentes nesta instalacao.
@@ -11,8 +12,8 @@ import { defineModule, type ModuleManifest } from "@nexora/core";
  * O que muda em tempo de execucao, sem restart, e a ATIVACAO por empresa - que
  * e o que o administrador realmente liga e desliga.
  *
- * A partir da Fase 5 cada modulo de negocio traz o proprio manifesto e esta
- * lista passa a importa-los.
+ * Cada modulo de negocio traz o proprio manifesto, e esta lista apenas os
+ * importa: o kernel nunca sabe o que ha DENTRO deles.
  */
 export const INSTALLED_MODULES_TOKEN = Symbol("NEXORA_INSTALLED_MODULES");
 export const ENGINE_VERSION_TOKEN = Symbol("NEXORA_ENGINE_VERSION");
@@ -23,7 +24,7 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
   // sistema.
   defineModule({
     id: "core",
-    name: "Nucleo",
+    name: "Núcleo",
     version: "0.1.0",
     engine: "*",
     licensable: false,
@@ -58,6 +59,17 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
           permission: "core.company.view",
         },
         {
+          // Sem esta tela o sistema de modulos nao e um recurso do produto: o
+          // modulo estaria no artefato, licenciado, e ainda assim inalcancavel
+          // - a ativacao so aconteceria por chamada direta a API.
+          group: "Administração",
+          key: "core.modules",
+          href: "/modulos",
+          label: "Módulos",
+          order: 25,
+          permission: "core.settings.view",
+        },
+        {
           group: "Administração",
           key: "core.permissions",
           href: "/permissoes",
@@ -84,6 +96,10 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
       ],
     },
   }),
+
+  // Primeiro modulo de negocio. Licenciavel: entra pela licenca e e ativado
+  // por empresa, como qualquer outro.
+  registry,
 ]);
 
 /** Versao do kernel, conferida contra a faixa `engine` de cada modulo. */

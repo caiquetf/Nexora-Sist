@@ -53,6 +53,9 @@ importers:
       '@nexora/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@nexora/module-registry':
+        specifier: workspace:*
+        version: link:../../modules/registry
       '@node-rs/argon2':
         specifier: ^2.1.0
         version: 2.1.0
@@ -187,6 +190,40 @@ importers:
       pg:
         specifier: ^8.23.0
         version: 8.23.0
+
+  modules/registry:
+    dependencies:
+      '@nexora/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      drizzle-orm:
+        specifier: ^0.44.7
+        version: 0.44.7(@types/pg@8.23.1)(pg@8.23.0)
+      uuidv7:
+        specifier: ^1.2.1
+        version: 1.2.1
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      '@vitest/coverage-v8':
+        specifier: ^3.2.7
+        version: 3.2.7(vitest@3.2.7(@types/node@22.20.1)(jiti@2.7.0)(jsdom@30.0.1(@noble/hashes@1.8.0))(lightningcss@1.32.0)(tsx@4.23.12))
+      pg:
+        specifier: ^8.23.0
+        version: 8.23.0
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.1)(jiti@2.7.0)(jsdom@30.0.1(@noble/hashes@1.8.0))(lightningcss@1.32.0)(tsx@4.23.12)
 
   packages/contracts:
     dependencies:

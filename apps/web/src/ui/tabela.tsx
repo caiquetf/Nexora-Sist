@@ -15,9 +15,22 @@ import { Paginacao } from "./paginacao";
  *    paginado do servidor ordena apenas a pagina visivel - a tela parece
  *    ordenada e nao esta, e ninguem percebe ate exportar. Coluna so fica
  *    clicavel quando quem chama declara `ordenavel` E passa `aoOrdenar`.
- * 2. **No celular vira lista, e nao tabela rolando de lado.** O criterio da fase
- *    e operar em 360px sem rolagem horizontal, e tabela de oito colunas em 360px
- *    nao passa - vira cartao com rotulo e valor, sem esconder coluna nenhuma.
+ * 2. **No celular vira lista, e nao tabela rolando de lado** - com UMA arvore de
+ *    DOM, reflowada por CSS. O criterio da fase e operar em 360px sem rolagem
+ *    horizontal, e tabela de oito colunas em 360px nao passa: vira cartao com
+ *    rotulo e valor, sem esconder coluna nenhuma.
+ *
+ *    A primeira versao desenhava DUAS arvores - tabela e cartoes -, cada uma
+ *    escondida por CSS na largura da outra. Ler funcionava; o resto nao. Todo
+ *    controle existia duas vezes: dois formularios por linha, duas caixas de
+ *    marcacao com o mesmo nome acessivel, e o dobro de DOM numa tela de 50
+ *    linhas. E nenhum teste conseguia afirmar "existe UM botao Ativar" - a
+ *    afirmacao que importa numa acao que muda estado.
+ *
+ *    Com uma arvore so, o `display` muda abaixo de `md`, e por isso os papeis
+ *    ARIA sao EXPLICITOS: trocar o `display` de um elemento de tabela faz o
+ *    navegador descartar a semantica implicita, e a lista deixaria de ser
+ *    anunciada como tabela justamente no celular.
  * 3. **"Selecionar tudo" seleciona esta pagina, e diz isso.** Acreditar que
  *    selecionou 4.000 registros e apagar 25 - ou o contrario - e o pior desfecho
  *    possivel de uma acao em lote.
@@ -152,139 +165,152 @@ export function Tabela<T>({
     <div className="rounded-lg border border-border bg-surface">
       {filtros ? <div className="border-b border-border p-3">{filtros}</div> : null}
 
-      {/* Ver decisao 2: a tabela existe a partir de `md`; abaixo disso, cartoes. */}
-      <div className="hidden md:block">
-        <table
-          className="w-full border-collapse text-sm"
-          aria-busy={ocupado || undefined}
-          aria-rowcount={paginacao?.total}
+      {/* Ver decisao 2: UMA arvore, reflowada por CSS abaixo de `md`. */}
+      <table
+        role="table"
+        className="w-full border-collapse text-sm max-md:block"
+        aria-busy={ocupado || undefined}
+        aria-rowcount={paginacao?.total}
+      >
+        <caption className="sr-only">{titulo}</caption>
+        {/* No celular o cabecalho some: o rotulo passa a viajar dentro de cada
+            celula, ao lado do valor. */}
+        <thead className="max-md:hidden">
+          <tr role="row" className="border-b border-border text-left">
+            {selecionavel ? (
+              <th scope="col" role="columnheader" className="w-10 px-3 py-2">
+                <Marcacao
+                  rotulo="Selecionar todos os registros desta página"
+                  marcada={todasMarcadas}
+                  aoAlternar={alternarPagina}
+                />
+              </th>
+            ) : null}
+            {colunas.map((coluna) => (
+              <th
+                key={coluna.key}
+                scope="col"
+                role="columnheader"
+                aria-sort={
+                  ordenacao?.campo === coluna.key
+                    ? ordenacao.direcao === "asc"
+                      ? "ascending"
+                      : "descending"
+                    : coluna.ordenavel && aoOrdenar
+                      ? "none"
+                      : undefined
+                }
+                className={cn(
+                  "px-3 py-2 font-semibold text-text-muted",
+                  alinhar(coluna) === "end" && "text-right",
+                )}
+              >
+                {coluna.ordenavel && aoOrdenar ? (
+                  <button
+                    type="button"
+                    onClick={() => ordenarPor(coluna.key)}
+                    className="inline-flex items-center gap-1 rounded-sm hover:text-text"
+                  >
+                    {coluna.header}
+                    <Seta
+                      direcao={ordenacao?.campo === coluna.key ? ordenacao.direcao : undefined}
+                    />
+                  </button>
+                ) : (
+                  coluna.header
+                )}
+              </th>
+            ))}
+            {acoes ? (
+              <th
+                scope="col"
+                role="columnheader"
+                className="py-2 pr-4 pl-3 text-right font-semibold text-text-muted"
+              >
+                Ações
+              </th>
+            ) : null}
+          </tr>
+        </thead>
+        <tbody
+          role="rowgroup"
+          className={cn(
+            "max-md:block max-md:divide-y max-md:divide-border",
+            ocupado && "opacity-60",
+          )}
         >
-          <caption className="sr-only">{titulo}</caption>
-          <thead>
-            <tr className="border-b border-border text-left">
-              {selecionavel ? (
-                <th scope="col" className="w-10 px-3 py-2">
-                  <Marcacao
-                    rotulo="Selecionar todos os registros desta página"
-                    marcada={todasMarcadas}
-                    aoAlternar={alternarPagina}
-                  />
-                </th>
-              ) : null}
-              {colunas.map((coluna) => (
-                <th
-                  key={coluna.key}
-                  scope="col"
-                  aria-sort={
-                    ordenacao?.campo === coluna.key
-                      ? ordenacao.direcao === "asc"
-                        ? "ascending"
-                        : "descending"
-                      : coluna.ordenavel && aoOrdenar
-                        ? "none"
-                        : undefined
-                  }
-                  className={cn(
-                    "px-3 py-2 font-semibold text-text-muted",
-                    alinhar(coluna) === "end" && "text-right",
-                  )}
-                >
-                  {coluna.ordenavel && aoOrdenar ? (
-                    <button
-                      type="button"
-                      onClick={() => ordenarPor(coluna.key)}
-                      className="inline-flex items-center gap-1 rounded-sm hover:text-text"
-                    >
-                      {coluna.header}
-                      <Seta
-                        direcao={ordenacao?.campo === coluna.key ? ordenacao.direcao : undefined}
-                      />
-                    </button>
-                  ) : (
-                    coluna.header
-                  )}
-                </th>
-              ))}
-              {acoes ? (
-                <th scope="col" className="py-2 pr-4 pl-3 text-right font-semibold text-text-muted">
-                  Ações
-                </th>
-              ) : null}
-            </tr>
-          </thead>
-          <tbody className={cn(ocupado && "opacity-60")}>
-            {linhas.map((linha) => {
-              const c = chave(linha);
-              return (
-                <tr key={c} className="border-b border-border last:border-0 hover:bg-background">
-                  {selecionavel ? (
-                    <td className="px-3 py-2">
-                      <Marcacao
-                        rotulo={`Selecionar ${c}`}
-                        marcada={marcadas.has(c)}
-                        aoAlternar={() => alternarLinha(c)}
-                      />
-                    </td>
-                  ) : null}
-                  {colunas.map((coluna) => (
-                    <td
-                      key={coluna.key}
+          {linhas.map((linha) => {
+            const c = chave(linha);
+            return (
+              <tr
+                key={c}
+                role="row"
+                className={cn(
+                  "border-b border-border last:border-0 hover:bg-background",
+                  // No celular a linha vira o cartao: bloco com respiro proprio,
+                  // e sem a borda de linha, que vem do `divide` do corpo.
+                  "max-md:block max-md:border-0 max-md:p-3",
+                )}
+              >
+                {selecionavel ? (
+                  <td
+                    role="cell"
+                    className="px-3 py-2 max-md:block max-md:px-0 max-md:pt-0 max-md:pb-2"
+                  >
+                    <Marcacao
+                      rotulo={`Selecionar ${c}`}
+                      marcada={marcadas.has(c)}
+                      aoAlternar={() => alternarLinha(c)}
+                    />
+                  </td>
+                ) : null}
+                {colunas.map((coluna) => (
+                  <td
+                    key={coluna.key}
+                    role="cell"
+                    className={cn(
+                      "px-3 py-2",
+                      alinhar(coluna) === "end" && "text-right",
+                      // Rotulo e valor lado a lado, quebrando quando nao cabem.
+                      "max-md:flex max-md:flex-wrap max-md:items-baseline max-md:gap-2",
+                      "max-md:px-0 max-md:py-1 max-md:text-left",
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
                       className={cn(
-                        "px-3 py-2",
-                        alinhar(coluna) === "end" && "text-right",
-                        coluna.numerico && "nx-numeric",
+                        // Visivel so no cartao: no desktop quem nomeia a coluna
+                        // e o cabecalho, e repetir seria ruido.
+                        "text-xs text-text-muted md:hidden",
+                        coluna.rotuloOculto && "hidden",
                       )}
                     >
+                      {coluna.header}
+                    </span>
+                    {/* `break-words`: codigo de produto e e-mail longos sao a
+                        causa mais comum de rolagem horizontal em 360px. */}
+                    <span className={cn("min-w-0 break-words", coluna.numerico && "nx-numeric")}>
                       {coluna.celula(linha)}
-                    </td>
-                  ))}
-                  {acoes ? <td className="py-2 pr-4 pl-3 text-right">{acoes(linha)}</td> : null}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Cartoes do celular. Mesmo conteudo, sem coluna escondida. */}
-      <ul className={cn("divide-y divide-border md:hidden", ocupado && "opacity-60")}>
-        {linhas.map((linha) => {
-          const c = chave(linha);
-          return (
-            <li key={c} className="flex gap-3 p-3">
-              {selecionavel ? (
-                <Marcacao
-                  rotulo={`Selecionar ${c}`}
-                  marcada={marcadas.has(c)}
-                  aoAlternar={() => alternarLinha(c)}
-                />
-              ) : null}
-              <div className="min-w-0 flex-1">
-                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-                  {colunas.map((coluna) => (
-                    <div
-                      key={coluna.key}
-                      className="col-span-2 flex flex-wrap items-baseline gap-2"
-                    >
-                      <dt
-                        className={cn("text-xs text-text-muted", coluna.rotuloOculto && "sr-only")}
-                      >
-                        {coluna.header}
-                      </dt>
-                      {/* `break-words`: codigo de produto e e-mail longos sao a
-                          causa mais comum de rolagem horizontal em 360px. */}
-                      <dd className={cn("min-w-0 break-words", coluna.numerico && "nx-numeric")}>
-                        {coluna.celula(linha)}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                {acoes ? <div className="mt-2 flex flex-wrap gap-2">{acoes(linha)}</div> : null}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+                    </span>
+                  </td>
+                ))}
+                {acoes ? (
+                  <td
+                    role="cell"
+                    className={cn(
+                      "py-2 pr-4 pl-3 text-right",
+                      "max-md:flex max-md:flex-wrap max-md:gap-2",
+                      "max-md:px-0 max-md:pt-2 max-md:pb-0 max-md:text-left",
+                    )}
+                  >
+                    {acoes(linha)}
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
 
       {paginacao ? <Paginacao {...paginacao} ocupado={ocupado} /> : null}
     </div>

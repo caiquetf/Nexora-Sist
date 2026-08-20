@@ -18,11 +18,26 @@ export class ModulesController {
     private readonly license: LicenseService,
   ) {}
 
-  /** Estado de cada modulo instalado, na visao desta empresa. */
+  /**
+   * Estado de cada modulo instalado, na visao desta empresa.
+   *
+   * `licensed` vem junto porque sem ele a tela nao consegue explicar por que um
+   * modulo nao liga: o botao existiria, a chamada falharia com 4xx, e o
+   * administrador ficaria sabendo por uma mensagem de erro o que deveria estar
+   * escrito ao lado do modulo. Quem cruza as duas informacoes e esta camada -
+   * o ciclo de vida do modulo nao conhece licenciamento, e nao deve conhecer.
+   */
   @Get()
   @RequiresPermission("core.settings.view")
-  list(@Ctx() ctx: RequestContext) {
-    return this.modules.statusFor(ctx.companyId);
+  async list(@Ctx() ctx: RequestContext) {
+    const contratados = this.license.capabilities().licensedModules;
+    const estados = await this.modules.statusFor(ctx.companyId);
+    return estados.map((m) => ({
+      ...m,
+      // Modulo nao licenciavel e o proprio sistema: nao entra em licenca
+      // nenhuma, e nao faz sentido dizer que esta "fora" dela.
+      licensed: !m.licensable || contratados.has(m.moduleId),
+    }));
   }
 
   /**

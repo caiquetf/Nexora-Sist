@@ -102,6 +102,10 @@ export default defineConfig({
         // aqui e `e2e/`. Explicito para nao depender de onde o Playwright foi
         // chamado.
         MIGRATIONS_DIR: fileURLToPath(new URL("../database/migrations", import.meta.url)),
+        // Idem para os modulos: a resolucao por diretorio de trabalho nao
+        // alcanca `modules/` a partir daqui, e a falha seria MUDA - sem pasta,
+        // sem migration pendente, sem tabela, e o erro so na primeira consulta.
+        MODULES_DIR: fileURLToPath(new URL("../modules", import.meta.url)),
         // Todas as requisicoes do E2E saem do mesmo IP; com o limitador ligado,
         // a suite se auto-bloquearia por forca bruta na terceira tela.
         RATE_LIMIT_ENABLED: "false",

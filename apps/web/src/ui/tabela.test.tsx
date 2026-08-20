@@ -164,13 +164,50 @@ describe("estados", () => {
     expect(naTabela().querySelector("caption")?.textContent).toBe("Usuários da empresa");
   });
 
-  it("apresenta a mesma informacao no celular, sem esconder coluna", () => {
+  it("leva o rotulo de cada coluna para dentro da celula, para o celular", () => {
+    // Em 360px nao ha cabecalho de coluna para explicar o numero solto, entao o
+    // rotulo viaja ao lado do valor. `aria-hidden`: quem usa leitor de tela ja
+    // recebe o cabecalho pela semantica da tabela, e ouvir "Saldo Saldo 1200,50"
+    // seria pior do que nao ter rotulo.
     render(<Tabela titulo="Usuários" colunas={colunas} linhas={linhas} chave={(l) => l.id} />);
-    const cartoes = screen.getByRole("list");
-    // Rotulo e valor lado a lado: em 360px nao ha cabecalho de coluna para
-    // explicar o numero solto.
-    expect(within(cartoes).getAllByText("Saldo")).toHaveLength(2);
-    expect(within(cartoes).getByText("1200.50")).toBeTruthy();
+    const celula = screen.getByText("1200.50").closest("td");
+    expect(celula).not.toBeNull();
+    expect(within(celula!).getByText("Saldo", { ignore: false })).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
+
+  it("desenha UMA arvore: cada linha aparece uma vez so", () => {
+    // A primeira versao desenhava duas - tabela e cartoes -, cada uma escondida
+    // por CSS na largura da outra. Ler funcionava; todo o resto ficava
+    // duplicado: dois formularios por linha, duas caixas de marcacao com o
+    // mesmo nome acessivel, e o dobro de DOM numa tela de 50 linhas.
+    render(
+      <Tabela
+        titulo="Usuários"
+        colunas={colunas}
+        linhas={linhas}
+        chave={(l) => l.id}
+        acoes={(l) => <button type="button">Editar {l.nome}</button>}
+      />,
+    );
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Editar Ana" })).toHaveLength(1);
+    // Cabecalho + uma linha por registro, e nada alem disso.
+    expect(screen.getAllByRole("row")).toHaveLength(linhas.length + 1);
+  });
+
+  it("continua sendo uma tabela para o leitor de tela mesmo reflowada", () => {
+    // Trocar o `display` de um elemento de tabela faz o navegador DESCARTAR a
+    // semantica implicita. Sem papel explicito, a lista deixaria de ser
+    // anunciada como tabela justamente no celular - onde o rotulo de coluna
+    // sumiu do cabecalho.
+    render(<Tabela titulo="Usuários" colunas={colunas} linhas={linhas} chave={(l) => l.id} />);
+    const tabela = screen.getByRole("table");
+    expect(tabela).toHaveAttribute("role", "table");
+    expect(within(tabela).getAllByRole("columnheader").length).toBe(colunas.length);
+    expect(within(tabela).getAllByRole("cell").length).toBe(colunas.length * linhas.length);
   });
 });
 

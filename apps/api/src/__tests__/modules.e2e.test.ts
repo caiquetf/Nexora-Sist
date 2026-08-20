@@ -136,6 +136,24 @@ describe("sistema de modulos", () => {
       expect(porId.vendas.state).toBe("available");
       expect(porId.core.licensable).toBe(false);
     });
+
+    it("diz se cada modulo esta CONTRATADO, e nao so se esta ativo", async () => {
+      // Sem este campo a tela nao consegue explicar por que um modulo nao liga:
+      // o botao existiria, a chamada falharia com 4xx, e o administrador ficaria
+      // sabendo por uma mensagem de erro o que deveria estar escrito ao lado do
+      // modulo. Ativo e contratado sao perguntas diferentes (LICENSING.md 6.3).
+      const { auth } = await autenticar();
+      const res = await request(app.getHttpServer())
+        .get(`${api}/modules`)
+        .set("Authorization", auth)
+        .expect(200);
+
+      const porId = Object.fromEntries(res.body.map((m: { moduleId: string }) => [m.moduleId, m]));
+      // O nucleo nao entra em licenca nenhuma: dizer que ele esta "fora" dela
+      // mandaria o administrador procurar um contrato que nao existe.
+      expect(porId.core.licensed).toBe(true);
+      expect(porId.estoque.licensed).toBe(true);
+    });
   });
 
   describe("o gate age no backend", () => {
