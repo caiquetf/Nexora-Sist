@@ -95,7 +95,12 @@ services:
       JWT_PRIVATE_KEY_PATH: /secrets/jwt-private.pem
       JWT_PUBLIC_KEY_PATH: /secrets/jwt-public.pem
     volumes:
-      - ./secrets:/secrets:ro
+      # Caminho relativo ao ARQUIVO do compose, e nao ao diretorio de onde se
+      # chama o `docker compose`: `./secrets` apontaria para
+      # `infrastructure/docker/secrets`, que nao existe - e a API subiria sem
+      # nenhuma chave, gerando um par efemero em memoria a cada reinicio. O
+      # instalador escreve em `<raiz>/secrets`.
+      - ../../secrets:/secrets:ro
       - uploads:/app/uploads
     depends_on:
       postgres:
@@ -121,8 +126,11 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./infrastructure/nginx/nexora.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./infrastructure/nginx/certs:/etc/nginx/certs:ro
+      # Idem: relativo ao arquivo. `./infrastructure/nginx` resolveria para
+      # `infrastructure/docker/infrastructure/nginx` - e o unico servico que
+      # publica porta subiria sem configuracao e sem TLS.
+      - ../nginx/nexora.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../nginx/certs:/etc/nginx/certs:ro
     depends_on:
       - web
       - api

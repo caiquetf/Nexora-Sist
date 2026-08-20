@@ -87,6 +87,8 @@ export interface HarnessOptions {
    * nem deve existir numa maquina de desenvolvimento.
    */
   readonly publicKeys?: string;
+  /** Caminho de um arquivo de licenca, para exercitar a adocao na partida. */
+  readonly licenseFilePath?: string;
   /** Controladores extras, para exercitar gates que o kernel ainda nao expoe. */
   readonly controllers?: readonly Type<unknown>[];
 }
@@ -102,7 +104,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   process.env.TRUST_PROXY_HOPS = String(options.trustProxyHops ?? 0);
   if (options.publicKeys) process.env.LICENSE_PUBLIC_KEYS = options.publicKeys;
   else delete process.env.LICENSE_PUBLIC_KEYS;
-  delete process.env.LICENSE_FILE_PATH;
+  if (options.licenseFilePath) process.env.LICENSE_FILE_PATH = options.licenseFilePath;
+  else delete process.env.LICENSE_FILE_PATH;
 
   const adminPool = createPool(ADMIN_DATABASE_URL, 5);
   const db = createDatabase(adminPool);

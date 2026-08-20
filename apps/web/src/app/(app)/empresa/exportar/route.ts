@@ -19,7 +19,7 @@ export async function GET(): Promise<Response> {
     // erro com nome de exportacao - e descobrir isso ao abrir o arquivo.
     return NextResponse.json(
       { error: "Nao foi possivel gerar a exportacao." },
-      { status: resposta.status === 0 ? 502 : resposta.status },
+      { status: resposta.status },
     );
   }
 

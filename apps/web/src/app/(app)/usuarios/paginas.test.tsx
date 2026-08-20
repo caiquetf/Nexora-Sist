@@ -35,6 +35,7 @@ vi.mock("next/link", () => ({
 
 const { default: UsuariosPage } = await import("./page");
 const { default: NovoUsuarioPage } = await import("./novo/page");
+const { default: EditarUsuarioPage } = await import("./[userId]/page");
 
 const sessao = (permissions: readonly string[]): Sessao => ({
   userId: "u1",
@@ -151,5 +152,49 @@ describe("cadastro de usuario", () => {
     render(await NovoUsuarioPage());
     expect(screen.getByRole("heading", { name: "Novo usuario" })).toBeTruthy();
     expect(naoEncontrado).not.toHaveBeenCalled();
+  });
+});
+
+describe("edicao de usuario", () => {
+  const usuario = {
+    id: "u9",
+    email: "bruno@exemplo.com.br",
+    name: "Bruno Lima",
+    role: "operator",
+    isActive: true,
+    lastLoginAt: null,
+    branchIds: ["f-inativa"],
+  };
+
+  it("carrega tambem as filiais INATIVAS", async () => {
+    sessaoAtual.mockResolvedValue(sessao(["core.user.manage"]));
+    respondendo({
+      "/users/u9": usuario,
+      "/companies/current/branches": [
+        {
+          id: "f-inativa",
+          code: "002",
+          name: "Loja Fechada",
+          document: null,
+          isHeadquarters: false,
+          isActive: false,
+        },
+      ],
+    });
+
+    render(await EditarUsuarioPage({ params: Promise.resolve({ userId: "u9" }) }));
+
+    // O formulario reenvia a lista inteira de filiais marcadas. Uma filial que
+    // nao aparecesse aqui teria o vinculo apagado em silencio - e ficar sem
+    // NENHUM vinculo significa acesso a TODAS as filiais da empresa. A pessoa
+    // terminaria com MAIS acesso do que tinha, por causa de uma tela que
+    // escondeu um dado.
+    const chamadas = chamarApi.mock.calls.map(String);
+    expect(chamadas.some((c) => c.includes("/branches?includeInactive=true"))).toBe(true);
+
+    const marcada = screen.getByRole("checkbox", { name: /Loja Fechada/ }) as HTMLInputElement;
+    expect(marcada.checked).toBe(true);
+    // E precisa dizer que a filial esta inativa, senao a lista parece errada.
+    expect(screen.getByText(/filial inativa/i)).toBeTruthy();
   });
 });

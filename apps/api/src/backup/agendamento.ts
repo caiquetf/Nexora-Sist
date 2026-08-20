@@ -15,6 +15,12 @@
  * Brasil teria o backup as 23h, no meio do fechamento do caixa.
  */
 export function proximaExecucao(agora: Date, hora: number, minuto = 0): Date {
+  // Hora invalida vira Invalid Date, `getTime()` vira NaN, a espera vira
+  // `setTimeout(NaN)` - que dispara IMEDIATAMENTE. O resultado seria backup em
+  // rajada continua, enchendo o disco em minutos. Falha fechada no padrao.
+  if (!Number.isInteger(hora) || hora < 0 || hora > 23) {
+    throw new RangeError(`hora invalida para o backup: ${hora}. Use um inteiro de 0 a 23.`);
+  }
   const alvo = new Date(agora);
   alvo.setHours(hora, minuto, 0, 0);
   // Ja passou hoje: fica para amanha. `setDate` com 32 normaliza sozinho o
@@ -36,14 +42,18 @@ export interface ArquivoDeBackup {
  * novo achando que tem. Guardar os N mais RECENTES, e nao os N primeiros: o
  * arquivo mais util e sempre o de ontem.
  *
- * `guardar` abaixo de 1 nao apaga nada. Uma configuracao errada nao pode
- * resultar em zero backups - esse e o unico desfecho pior do que disco cheio.
+ * `guardar` invalido ou abaixo de 1 nao apaga nada. Uma configuracao errada nao
+ * pode resultar em zero backups - esse e o unico desfecho pior do que disco
+ * cheio.
  */
 export function aposentar(
   arquivos: readonly ArquivoDeBackup[],
   guardar: number,
 ): readonly ArquivoDeBackup[] {
-  if (guardar < 1) return [];
+  // `Number.isInteger` e nao `guardar < 1`: `NaN < 1` e falso, e `slice(NaN)`
+  // devolve a lista INTEIRA - a configuracao errada apagaria todos os backups
+  // de uma vez, que e o desfecho que este arquivo existe para impedir.
+  if (!Number.isInteger(guardar) || guardar < 1) return [];
   const doMaisNovo = [...arquivos].sort((a, b) => b.criadoEm.getTime() - a.criadoEm.getTime());
   return doMaisNovo.slice(guardar);
 }
@@ -55,4 +65,33 @@ export function nomeDeArquivo(momento: Date): string {
     `nexora-${momento.getFullYear()}${d(momento.getMonth() + 1)}${d(momento.getDate())}` +
     `-${d(momento.getHours())}${d(momento.getMinutes())}.nxbk`
   );
+}
+
+/**
+ * Um numero de configuracao, com padrao e faixa.
+ *
+ * `Number("dois")` e `NaN`, e `NaN` atravessa comparacao sem reclamar: passa
+ * por `< 1`, por `> 0` e por qualquer outra. Ler direto de `process.env` com
+ * `Number(...)` foi o que deixou `BACKUP_KEEP=dois` capaz de apagar todos os
+ * backups. Aqui o valor invalido cai no padrao e AVISA - silencio seria
+ * trocar um desastre por outro, mais lento.
+ */
+export function numeroDeAmbiente(
+  nome: string,
+  bruto: string | undefined,
+  padrao: number,
+  faixa: { min: number; max: number },
+  avisar: (mensagem: string) => void = console.error,
+): number {
+  if (bruto === undefined || bruto.trim() === "") return padrao;
+
+  const valor = Number(bruto);
+  if (!Number.isInteger(valor) || valor < faixa.min || valor > faixa.max) {
+    avisar(
+      `${nome}="${bruto}" nao e um inteiro entre ${faixa.min} e ${faixa.max}. ` +
+        `Usando ${padrao}.`,
+    );
+    return padrao;
+  }
+  return valor;
 }

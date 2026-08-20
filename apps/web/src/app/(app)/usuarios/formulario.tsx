@@ -126,6 +126,12 @@ export function FormularioDeUsuario({
                 />
                 <span>
                   {filial.code} · {filial.name}
+                  {/* Filial desativada aparece marcada quando ha vinculo: o
+                      formulario reenvia a lista inteira, e esconde-la apagaria
+                      o vinculo sem ninguem pedir. */}
+                  {filial.isActive ? null : (
+                    <span className="ml-2 text-xs text-text-muted">(filial inativa)</span>
+                  )}
                 </span>
               </label>
             ))}

@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import type { Request } from "express";
 import {
+  booleanoDeQueryCom,
   createBranchSchema,
   createCompanySchema,
   updateBranchSchema,
@@ -26,7 +27,9 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { Ctx, type RequestContext } from "../context/request-context";
 import { CompaniesService } from "./companies.service";
 
-const listBranchesQuery = z.object({ includeInactive: z.coerce.boolean().default(false) });
+// `booleanoDeQueryCom` e nao `z.coerce.boolean()`: `Boolean("false")` e `true`,
+// entao `?includeInactive=false` ligava o filtro que pedia para desligar.
+const listBranchesQuery = z.object({ includeInactive: booleanoDeQueryCom(false) });
 
 @Controller("companies")
 export class CompaniesController {

@@ -38,8 +38,23 @@ export class ExportController {
       // o buffer de escrita do socket e o processo cresce ate morrer - com a
       // exportacao pela metade.
       if (!res.write(`${JSON.stringify(registro)}\n`)) {
-        await new Promise<void>((pronto) => res.once("drain", pronto));
+        // `drain` NUNCA chega se quem baixa desistir no meio - e o download de
+        // uma base grande e exatamente onde alguem desiste. Sem `close` e
+        // `error`, a promessa nunca resolveria e este handler ficaria pendurado
+        // para sempre, segurando conexao do pool a cada tentativa abandonada.
+        await new Promise<void>((pronto) => {
+          const seguir = (): void => {
+            res.off("drain", seguir);
+            res.off("close", seguir);
+            res.off("error", seguir);
+            pronto();
+          };
+          res.once("drain", seguir);
+          res.once("close", seguir);
+          res.once("error", seguir);
+        });
       }
+      if (res.writableEnded || res.destroyed) return;
     }
 
     res.end();

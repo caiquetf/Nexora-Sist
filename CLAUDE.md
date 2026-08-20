@@ -92,6 +92,11 @@ As duas existem porque falham de formas diferentes: o `ScopedDb` protege o códi
 que passa por ele, a RLS protege também SQL cru, migration distraída e módulo de
 terceiro.
 
+**Ler dentro de uma transação aberta exige passar o `tx`.** `withTenantTransaction`
+sobre `this.db` pega **outra** conexão do pool, que não enxerga escrita ainda não
+commitada. O `PATCH /users/:id` respondia com a lista de filiais anterior à
+atualização que ele mesmo acabara de fazer.
+
 **A armadilha mais frequente deste repositório:** ler uma tabela protegida **fora**
 de uma transação com escopo devolve **zero linhas em produção** e funciona
 perfeitamente em teste com superusuário. Silencioso dos dois lados. Já aconteceu
@@ -254,6 +259,15 @@ errada mesmo que os testes passem.
   quê, com a alternativa. Concordar automaticamente aqui custa caro depois.
 - **Corrija a função, não o teste.** Quando um teste falha, a hipótese padrão é
   que o código está errado.
+- **Três armadilhas de JavaScript que já custaram defeito real aqui**, todas
+  com o mesmo formato — o valor errado atravessa a comparação sem reclamar:
+  - `Boolean("false")` é `true`. `z.coerce.boolean()` numa query string fazia
+    `?includeInactive=false` **ligar** o filtro. Use `booleanoDeQuery`.
+  - `NaN < 1` é falso e `slice(NaN)` devolve a lista inteira. `BACKUP_KEEP=sete`
+    apagaria **todos** os backups. Valide com `Number.isInteger`, nunca só com
+    comparação.
+  - `setHours(NaN)` produz `Invalid Date`, e `setTimeout(NaN)` dispara na hora.
+    Um agendamento inválido vira laço em rajada, não erro.
 - **Comentário explica _por quê_.** O código já diz o _o quê_. Os comentários
   deste repositório registram a decisão e o defeito que a motivou — mantenha esse
   padrão, em português, sem acento nos comentários de código.

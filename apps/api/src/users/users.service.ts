@@ -175,18 +175,30 @@ export class UsersService {
   private async branchLinks(
     companyId: string,
     userIds: readonly string[],
+    executor?: Executor,
   ): Promise<Map<string, string[]>> {
     if (userIds.length === 0) return new Map();
 
-    const linhas = await withTenantTransaction(this.db, companyId, (tx) =>
+    const consultar = (tx: Executor) =>
       tx
         .select({ userId: userBranchAccess.userId, branchId: userBranchAccess.branchId })
         .from(userBranchAccess)
         .innerJoin(branches, eq(branches.id, userBranchAccess.branchId))
         .where(
           and(inArray(userBranchAccess.userId, [...userIds]), eq(branches.companyId, companyId)),
-        ),
-    );
+        );
+
+    // Dentro de uma transacao aberta, le POR ELA. Abrir a propria pegaria outra
+    // conexao do pool, que nao enxerga escrita ainda nao commitada: o `PATCH`
+    // respondia com a lista de filiais ANTERIOR a atualizacao que ele mesmo
+    // acabara de fazer - e a tela mostrava o estado antigo como se fosse o novo.
+    const linhas = executor
+      ? await (async () => {
+          // `branches` tem RLS; o escopo precisa estar publicado nesta transacao.
+          await executor.execute(sql`SELECT set_config('app.company_id', ${companyId}, true)`);
+          return consultar(executor);
+        })()
+      : await withTenantTransaction(this.db, companyId, consultar);
 
     const mapa = new Map<string, string[]>();
     for (const linha of linhas) {
@@ -203,19 +215,6 @@ export class UsersService {
     input: CreateUserInput,
     meta: { ipAddress?: string | undefined },
   ): Promise<UserSummary> {
-    // O teto da licenca e conferido ANTES de qualquer escrita. Ao exceder, o
-    // sistema impede criar - e NUNCA desativa ninguem para abrir espaco
-    // (LICENSING.md 7): desligar um usuario existente para acomodar um novo
-    // tiraria alguem do trabalho no meio do expediente.
-    const assentos = await this.seats();
-    if (assentos.limit !== null && assentos.used >= assentos.limit) {
-      throw new BadRequestException(
-        `A licenca permite ${assentos.limit} usuario(s) ativo(s), e a instalacao ja tem ` +
-          `${assentos.used}. Desative um usuario que nao usa mais o sistema, ou amplie a licenca. ` +
-          "Nenhum usuario existente sera desativado automaticamente.",
-      );
-    }
-
     await this.assertBranchesBelong(companyId, input.branchIds);
     const passwordHash = await hashPassword(input.password);
 
@@ -228,6 +227,23 @@ export class UsersService {
         .from(users)
         .where(eq(users.email, input.email))
         .limit(1);
+
+      // O teto da licenca conta usuarios ATIVOS da instalacao, e so um cadastro
+      // novo consome assento. Vincular alguem que ja trabalha aqui a uma
+      // segunda empresa nao cria usuario nenhum - conferir o teto antes de
+      // saber disso bloqueava, numa instalacao no limite, o contador que
+      // atende tres lojas da mesma rede. E NUNCA se desativa ninguem para
+      // abrir espaco (LICENSING.md 7).
+      if (!existente) {
+        const assentos = await this.seats();
+        if (assentos.limit !== null && assentos.used >= assentos.limit) {
+          throw new BadRequestException(
+            `A licenca permite ${assentos.limit} usuario(s) ativo(s), e a instalacao ja tem ` +
+              `${assentos.used}. Desative um usuario que nao usa mais o sistema, ou amplie a ` +
+              "licenca. Nenhum usuario existente sera desativado automaticamente.",
+          );
+        }
+      }
 
       let userId: string;
       if (existente) {
@@ -346,7 +362,7 @@ export class UsersService {
         input.isActive !== undefined ||
         input.branchIds !== undefined;
       if (!mudancas) {
-        const semMudanca = await this.branchLinks(companyId, [userId]);
+        const semMudanca = await this.branchLinks(companyId, [userId], tx);
         return {
           id: userId,
           email: antes.email,
@@ -399,7 +415,7 @@ export class UsersService {
         ipAddress: meta.ipAddress,
       });
 
-      const vinculos = await this.branchLinks(companyId, [userId]);
+      const vinculos = await this.branchLinks(companyId, [userId], tx);
       return {
         id: userId,
         email: antes.email,

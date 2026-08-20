@@ -19,7 +19,13 @@ export default async function EditarUsuarioPage({
 
   const [usuario, filiais] = await Promise.all([
     chamarApi<UserSummary>(`/users/${userId}`),
-    chamarApi<readonly BranchSummary[]>("/companies/current/branches"),
+    // Inclui as INATIVAS de proposito. O formulario reenvia a lista inteira de
+    // filiais marcadas, entao uma filial que nao aparecesse aqui teria o
+    // vinculo apagado em silencio ao salvar. E o desfecho e pior do que perder
+    // um vinculo: ficar sem NENHUM vinculo significa acesso a TODAS as filiais
+    // da empresa (`AuthService.branchesFor`) - a pessoa terminaria com mais
+    // acesso do que tinha, por causa de uma tela que escondeu um dado.
+    chamarApi<readonly BranchSummary[]>("/companies/current/branches?includeInactive=true"),
   ]);
 
   // A API ja devolve 404 para quem nao tem vinculo com esta empresa - dizer

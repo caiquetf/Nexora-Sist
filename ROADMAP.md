@@ -226,6 +226,43 @@ todo mundo.
 
 ---
 
+### Revisão antes da Fase 5
+
+Uma revisão sistemática das fases 3, 4 e 4.5 — 25 commits — encontrou **treze
+defeitos**, todos corrigidos com teste antes de a Fase 5 começar. Os que valem
+memória:
+
+- **Dois caminhos errados no `compose.prod.yml`** deixavam a API sem chaves e o
+  Nginx sem configuração nem TLS. Caminho relativo em `volumes:` resolve a
+  partir do **arquivo** do compose; o Docker cria um diretório vazio no lugar do
+  que faltou, então o serviço sobe e nada acusa. O arquivo tinha um caminho
+  certo e dois errados ao mesmo tempo — daí o teste, e não a releitura atenta.
+- **A tela de edição de usuário carregava só as filiais ativas**, e o formulário
+  reenvia a lista inteira: um vínculo com filial desativada sumia ao salvar. E
+  ficar sem **nenhum** vínculo significa acesso a **todas** as filiais — a pessoa
+  terminaria com mais acesso do que tinha, por causa de uma tela que escondeu um
+  dado.
+- **Três armadilhas de coerção**, todas com o mesmo formato — o valor errado
+  atravessa a comparação sem reclamar. `Boolean("false")` é `true`, e
+  `?includeInactive=false` **ligava** o filtro. `NaN < 1` é falso e `slice(NaN)`
+  devolve a lista inteira: `BACKUP_KEEP=sete` apagaria **todos** os backups.
+  `setTimeout(NaN)` dispara na hora: `BACKUP_HOUR` inválido viraria backup em
+  rajada até encher o disco.
+- **`adoptFromFile` não conferia a instalação**, ao contrário de `apply`: uma
+  licença de outro cliente copiada para o caminho do arquivo seria adotada e
+  gravada.
+- **Ler dentro de uma transação aberta sem passar o `tx`** pega outra conexão do
+  pool e não enxerga a escrita pendente: o `PATCH /users/:id` respondia com a
+  lista de filiais anterior à alteração que ele mesmo acabara de fazer.
+
+Um detalhe do processo vale registro: o primeiro teste escrito para a licença de
+arquivo **passava sem testar nada** — o banco de teste é compartilhado e já tinha
+licença gravada, então o caminho do arquivo nunca era percorrido. Só a sabotagem
+deliberada revelou isso. Verificar que o teste reprova quando a proteção é
+removida não é zelo extra; é o que separa um teste de uma decoração.
+
+---
+
 ## Fase 5 — Cadastros (`registry`) (4–5 semanas)
 
 Primeiro módulo de negócio real, e prova do sistema de módulos.

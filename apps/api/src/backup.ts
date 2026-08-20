@@ -24,6 +24,7 @@ import {
   createDatabase,
   createPool,
   criarBackup,
+  readInstallation,
   lerMetadados,
   migracoesAplicadas,
   restaurarBackup,
@@ -35,7 +36,7 @@ import {
 } from "@nexora/core";
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { aposentar, nomeDeArquivo, proximaExecucao } from "./backup/agendamento";
+import { aposentar, nomeDeArquivo, numeroDeAmbiente, proximaExecucao } from "./backup/agendamento";
 import { migrationSources } from "./config/paths";
 import { ENGINE_VERSION, INSTALLED_MODULES } from "./modules/installed";
 
@@ -127,13 +128,20 @@ function origensDeMigration() {
 async function tirarEVerificar(databaseUrl: string, destino: string): Promise<void> {
   const pool = createPool(databaseUrl, 1);
   try {
+    const db = createDatabase(pool);
+    // O codigo da instalacao vem do BANCO, que e onde ele nasce - e nao de uma
+    // variavel de ambiente que alguem precisa lembrar de definir. A versao
+    // anterior lia `NEXORA_INSTALLATION`, que o instalador nunca escrevia:
+    // todo cabecalho dizia "desconhecida", justamente o campo que existe para
+    // responder "de qual instalacao e este arquivo?".
+    const identidade = await readInstallation(db);
     const resultado = await criarBackup({
       databaseUrl,
       destino,
       senha: senha(),
-      instalacao: process.env.NEXORA_INSTALLATION ?? "desconhecida",
+      instalacao: identidade?.code ?? process.env.NEXORA_INSTALLATION ?? "desconhecida",
       versaoApp: ENGINE_VERSION,
-      migrations: await migracoesAplicadas(createDatabase(pool)),
+      migrations: await migracoesAplicadas(db),
     });
     console.log(`Backup criado: ${resultado.arquivo} (${resultado.bytes} bytes).`);
   } finally {
@@ -159,8 +167,11 @@ async function tirarEVerificar(databaseUrl: string, destino: string): Promise<vo
  * backup amanha, quando o disco tiver sido liberado.
  */
 async function agendar(databaseUrl: string, pasta: string): Promise<void> {
-  const hora = Number(process.env.BACKUP_HOUR ?? "2");
-  const guardar = Number(process.env.BACKUP_KEEP ?? "7");
+  const hora = numeroDeAmbiente("BACKUP_HOUR", process.env.BACKUP_HOUR, 2, { min: 0, max: 23 });
+  const guardar = numeroDeAmbiente("BACKUP_KEEP", process.env.BACKUP_KEEP, 7, {
+    min: 1,
+    max: 3650,
+  });
   await mkdir(pasta, { recursive: true });
   console.log(`Backup automatico as ${hora}h, mantendo ${guardar} arquivos em ${pasta}.`);
 

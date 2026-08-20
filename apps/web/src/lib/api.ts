@@ -51,6 +51,24 @@ function erroDeTransporte(message: string): ApiError {
  */
 export async function apiRequest(path: string, options: ApiOptions = {}): Promise<Response> {
   const { method = "GET", body, token, headers = {} } = options;
+  try {
+    return await pedir(path, method, body, token, headers);
+  } catch {
+    // Rede fora, API caida, DNS: quem chama recebe uma resposta com `ok:
+    // false` em vez de uma excecao. Sem isto, a rota de exportacao estourava
+    // no meio do handler - e o tratamento que ela ja tinha para o caso era
+    // codigo morto, porque a excecao nunca chegava la.
+    return new Response(null, { status: 502, statusText: "Bad Gateway" });
+  }
+}
+
+function pedir(
+  path: string,
+  method: string,
+  body: unknown,
+  token: string | undefined,
+  headers: Record<string, string>,
+): Promise<Response> {
   return fetch(`${API_URL}/api/v1${path}`, {
     method,
     headers: {

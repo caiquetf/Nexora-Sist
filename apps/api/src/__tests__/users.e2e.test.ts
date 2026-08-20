@@ -191,6 +191,24 @@ describe("usuarios", () => {
       expect(res.body.message).toContain("excederia o limite");
     });
 
+    it("vincular quem JA existe a outra empresa nao paga assento", async () => {
+      // O teto conta usuarios ATIVOS da INSTALACAO, e um vinculo novo nao cria
+      // usuario. Conferir o teto antes de saber disso bloqueava, numa
+      // instalacao no limite, o contador que atende tres lojas da mesma rede -
+      // uma recusa que nenhuma regra comercial pedia.
+      const a = await entrar("owner");
+      const b = await seedUser(h.db); // pessoa de OUTRA empresa, ja ativa
+
+      // Teto 2, e a instalacao ja tem 2 usuarios ativos.
+      await aplicar(a.auth, licenca());
+      await criar(a.auth, novoUsuario()).expect(400);
+
+      // Dar a essa pessoa acesso a esta empresa nao cria usuario nenhum: e um
+      // vinculo, e o assento dela ja esta contado.
+      const res = await criar(a.auth, novoUsuario({ email: b.email, name: "Mesma Pessoa" }));
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+    });
+
     it("edicao ilimitada nao tem teto", async () => {
       const { auth } = await entrar("owner");
       await aplicar(
@@ -208,6 +226,72 @@ describe("usuarios", () => {
       expect(assentos.body.limit).toBeNull();
 
       for (let i = 0; i < 3; i++) await criar(auth, novoUsuario()).expect(201);
+    });
+  });
+
+  describe("a resposta do PATCH", () => {
+    it("devolve as filiais DEPOIS da mudanca, e nao antes", async () => {
+      const a = await entrar();
+      const [f1, f2] = await withTenantTransaction(h.db, a.user.companyId, (tx) =>
+        tx
+          .insert(branches)
+          .values([
+            { companyId: a.user.companyId, code: "F1", name: "Matriz" },
+            { companyId: a.user.companyId, code: "F2", name: "Loja" },
+          ])
+          .returning(),
+      );
+      const criado = await criar(a.auth, novoUsuario({ branchIds: [f1!.id] })).expect(201);
+
+      const { body } = await request(h.app.getHttpServer())
+        .patch(`${api}/users/${criado.body.id}`)
+        .set("Authorization", a.auth)
+        .send({ branchIds: [f2!.id] })
+        .expect(200);
+
+      // A leitura acontece DENTRO da transacao que acabou de escrever. Numa
+      // segunda conexao do pool ela nao enxerga a escrita pendente e devolve o
+      // estado anterior - a tela mostraria o vinculo antigo como se fosse o
+      // novo, e quem conferisse acharia que o salvamento nao funcionou.
+      expect(body.branchIds).toEqual([f2!.id]);
+
+      const relido = await request(h.app.getHttpServer())
+        .get(`${api}/users/${criado.body.id}`)
+        .set("Authorization", a.auth)
+        .expect(200);
+      expect(relido.body.branchIds).toEqual([f2!.id]);
+    });
+  });
+
+  describe("filtro de inativos na query", () => {
+    it("`includeInactive=false` NAO traz os inativos", async () => {
+      const a = await entrar();
+      const criado = await criar(a.auth, novoUsuario()).expect(201);
+      await request(h.app.getHttpServer())
+        .patch(`${api}/users/${criado.body.id}`)
+        .set("Authorization", a.auth)
+        .send({ isActive: false })
+        .expect(200);
+
+      // `z.coerce.boolean()` aplica `Boolean("false")`, que e `true`: o filtro
+      // fazia o oposto do pedido. A interface deste produto omite o parametro,
+      // o que escondia o defeito - mas a API e produto, e um integrador que
+      // escreva `false` por clareza receberia o contrario.
+      const { body } = await request(h.app.getHttpServer())
+        .get(`${api}/users?includeInactive=false`)
+        .set("Authorization", a.auth)
+        .expect(200);
+
+      const ids = body.items.map((u: { id: string }) => u.id);
+      expect(ids).not.toContain(criado.body.id);
+    });
+
+    it("recusa valor que nao e booleano, em vez de adivinhar", async () => {
+      const a = await entrar();
+      await request(h.app.getHttpServer())
+        .get(`${api}/users?includeInactive=talvez`)
+        .set("Authorization", a.auth)
+        .expect(400);
     });
   });
 

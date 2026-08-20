@@ -153,14 +153,20 @@ fi
 passo "Subindo os servicos"
 docker compose -f "$COMPOSE" --env-file "$ENV_ARQUIVO" up -d
 
-passo "Esperando ficarem saudaveis"
+passo "Esperando a aplicacao responder"
+# Espera a API, e nao "algum contentor saudavel": so o postgres tem
+# healthcheck, entao a condicao antiga era satisfeita assim que o BANCO subia -
+# antes das migrations e antes da API existir. A verificacao seguinte rodava
+# cedo e falhava por um motivo que nao era o real.
+pronta=0
 for _ in $(seq 1 60); do
-  if docker compose -f "$COMPOSE" --env-file "$ENV_ARQUIVO" ps --format json \
-     | grep -q '"Health":"healthy"'; then
+  if curl -fsSk "https://localhost:${PORTA_HTTPS}/api/v1/health" >/dev/null 2>&1; then
+    pronta=1
     break
   fi
   sleep 5
 done
+[ "$pronta" = "1" ] || erro "a API nao respondeu em 5 minutos. Veja: docker compose -f ${COMPOSE} logs"
 
 # --- 5. Verificar -------------------------------------------------------------
 # O passo que transforma "rodou" em "esta certo". Sem ele, o instalador entrega

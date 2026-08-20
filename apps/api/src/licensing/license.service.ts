@@ -118,6 +118,20 @@ export class LicenseService {
       return;
     }
 
+    // A MESMA conferencia que `apply` e `applyFromHeartbeat` fazem. Assinatura
+    // valida diz apenas que o fabricante emitiu aquele envelope - nao que ele
+    // pertence a ESTA instalacao. Sem isto, uma licenca de outro cliente
+    // copiada para o caminho do arquivo seria adotada e GRAVADA no banco: a
+    // instalacao ficaria com uma licenca que nao vale para ela, e o canal do
+    // arquivo se fecharia carregando o registro errado.
+    if (resultado.license.installation_id !== this.installationCode) {
+      this.logger.warn(
+        `Licenca em ${caminho} recusada: foi emitida para a instalacao ` +
+          `${resultado.license.installation_id}, e esta e a ${this.installationCode}.`,
+      );
+      return;
+    }
+
     // Registra no banco para que o arquivo deixe de ser necessario daqui em
     // diante: a licenca passa a acompanhar o backup do cliente.
     await storeLicense(this.db, {
