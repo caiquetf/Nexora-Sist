@@ -1,6 +1,7 @@
 import { defineModule, type ModuleManifest } from "@nexora/core";
 import { manifest as registry } from "@nexora/module-registry";
 import { manifest as inventory } from "@nexora/module-inventory";
+import { manifest as sales } from "@nexora/module-sales";
 
 /**
  * Modulos presentes nesta instalacao.
@@ -105,6 +106,9 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
   // Estoque depende de Cadastros - o resolvedor topologico cuida da ordem, e o
   // ciclo de vida impede ativar um sem o outro.
   inventory,
+
+  // Vendas depende dos dois: cliente vem de Cadastros, a baixa vem de Estoque.
+  sales,
 ]);
 
 /** Versao do kernel, conferida contra a faixa `engine` de cada modulo. */

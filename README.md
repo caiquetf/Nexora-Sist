@@ -22,7 +22,7 @@ contrata.
 
 ## Estado atual
 
-**Fases 0 a 6 concluídas.** Dois módulos de negócio de pé, sobre a fundação
+**Fases 0 a 7 concluídas.** Três módulos de negócio de pé, sobre a fundação
 abaixo:
 
 - **Cadastros (`registry`)** — clientes e fornecedores (PF/PJ/estrangeiro, com
@@ -38,6 +38,12 @@ abaixo:
   transação; política de saldo negativo por depósito; inventário com contagem,
   divergência e ajuste pelo livro; mínimo e máximo com alerta de reposição; e a
   rotina de reconciliação que compara saldo e livro.
+
+- **Vendas (`sales`)** — orçamento, pedido e venda no mesmo documento, com
+  máquina de estados explícita e transições auditadas; duas numerações sem
+  lacuna; preço congelado no documento; desconto, acréscimo, frete e comissão;
+  reserva derivada dos pedidos confirmados; baixa e devolução de estoque pela
+  porta do módulo de Estoque.
 
 A fundação:
 

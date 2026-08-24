@@ -1,0 +1,114 @@
+import { index, pgTable, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import {
+  auditColumns,
+  branches,
+  companies,
+  idRef,
+  instant,
+  money,
+  primaryId,
+  quantity,
+} from "@nexora/core";
+
+/**
+ * O documento de venda: orcamento, pedido e venda, com STATUS.
+ *
+ * Um documento, e nao tres tabelas. Separa-los obrigaria a copiar itens a cada
+ * avanco, e e na copia que os dados divergem - o preco muda sozinho, e alguem
+ * descobre meses depois que o pedido nao bate com o orcamento aprovado.
+ */
+export const orders = pgTable(
+  "sales_orders",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    branchId: idRef("branch_id")
+      .notNull()
+      .references(() => branches.id),
+    /** Numero de orcamento: emitido ao nascer. */
+    quoteNumber: text("quote_number"),
+    /** Numero de PEDIDO: so quando ele vira pedido. Ver a nota na migration. */
+    orderNumber: text("order_number"),
+    /** Cliente, do modulo Cadastros. */
+    customerId: idRef("customer_id").notNull(),
+    salespersonId: idRef("salesperson_id"),
+    status: varchar("status", { length: 12 }).notNull().default("quote"),
+    /** De onde a mercadoria sai, escolhido no documento. */
+    warehouseId: idRef("warehouse_id"),
+
+    itemsTotal: money("items_total").notNull(),
+    discount: money("discount").notNull(),
+    addition: money("addition").notNull(),
+    freight: money("freight").notNull(),
+    total: money("total").notNull(),
+
+    /** Congelados no fechamento: mudar a regra amanha nao reescreve o que foi pago. */
+    commissionRate: money("commission_rate"),
+    commissionValue: money("commission_value"),
+
+    notes: text("notes"),
+    issuedAt: instant("issued_at").notNull(),
+    confirmedAt: instant("confirmed_at"),
+    fulfilledAt: instant("fulfilled_at"),
+    closedAt: instant("closed_at"),
+    ...auditColumns,
+  },
+  (t) => [
+    uniqueIndex("uq_sales_order_numero").on(t.companyId, t.orderNumber),
+    index("ix_sales_orders_cliente").on(t.companyId, t.customerId, t.issuedAt),
+    index("ix_sales_orders_status").on(t.companyId, t.status, t.issuedAt),
+  ],
+);
+
+/**
+ * O item, com o PRECO DO MOMENTO.
+ *
+ * Ler o preco do cadastro na hora de imprimir faria o documento mudar sozinho
+ * num reajuste - e o cliente que aprovou R$ 100 receberia uma nota de R$ 120
+ * sem que ninguem tivesse alterado o pedido.
+ */
+export const orderItems = pgTable(
+  "sales_order_items",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    orderId: idRef("order_id").notNull(),
+    productId: idRef("product_id").notNull(),
+    description: text("description").notNull(),
+    unitCode: varchar("unit_code", { length: 6 }).notNull().default("UN"),
+    quantity: quantity("quantity").notNull(),
+    unitPrice: money("unit_price").notNull(),
+    discount: money("discount").notNull(),
+    total: money("total").notNull(),
+    ...auditColumns,
+  },
+  (t) => [index("ix_sales_order_items_pedido").on(t.companyId, t.orderId)],
+);
+
+/**
+ * As transicoes de status, uma linha por mudanca.
+ *
+ * A auditoria do kernel ja registra quem fez o que; esta tabela existe para a
+ * TELA. "Quem cancelou este pedido, quando, e por que" e pergunta do dia a dia,
+ * e responde-la varrendo a auditoria da empresa inteira e caro - ninguem faz.
+ */
+export const orderEvents = pgTable(
+  "sales_order_events",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    orderId: idRef("order_id").notNull(),
+    fromStatus: varchar("from_status", { length: 12 }),
+    toStatus: varchar("to_status", { length: 12 }).notNull(),
+    reason: text("reason"),
+    occurredAt: instant("occurred_at").notNull(),
+    createdBy: idRef("created_by"),
+  },
+  (t) => [index("ix_sales_order_events_pedido").on(t.companyId, t.orderId, t.occurredAt)],
+);

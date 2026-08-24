@@ -18,6 +18,22 @@ export interface RequestContext extends TenantScope {
   readonly email: string;
   readonly ipAddress?: string;
   readonly userAgent?: string;
+  /**
+   * A pessoa tem ESTA permissao, nesta empresa?
+   *
+   * O decorador `@RequiresPermission` cobre a regra da ROTA, que e a maioria
+   * dos casos. Existe uma minoria que ele nao alcanca: a permissao que depende
+   * do CORPO da requisicao - conceder desconto, aprovar pagamento acima de um
+   * limite, cancelar um documento ja emitido. Sem isto, cada modulo inventaria
+   * a propria conferencia, e a matriz de permissoes da empresa - que pode
+   * diferir do padrao do papel - seria ignorada por todas elas.
+   *
+   * Resolvido pelo mesmo caminho do guard, com a mesma matriz. Numa rota sem
+   * `@RequiresModule` nem `@RequiresPermission` o guard nao busca a matriz, e
+   * chamar isto LANCA em vez de responder `false`: negar em silencio esconderia
+   * a rota mal declarada ate alguem reclamar de acesso negado sem motivo.
+   */
+  readonly pode: (permission: string) => boolean;
 }
 
 /** Chave sob a qual o contexto viaja no objeto da requisicao. */

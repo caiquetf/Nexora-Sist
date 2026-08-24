@@ -14,6 +14,8 @@ import { ExportModule } from "./export/export.module";
 import { RegistryModule } from "@nexora/module-registry";
 import { InventoryModule } from "@nexora/module-inventory";
 import { CatalogoModule } from "./estoque/catalogo.adapter";
+import { SalesModule } from "@nexora/module-sales";
+import { PontesDeVendaModule } from "./vendas/pontes.adapter";
 
 /**
  * Composicao da aplicacao.
@@ -53,11 +55,17 @@ import { CatalogoModule } from "./estoque/catalogo.adapter";
     // guard, nao a existencia da rota (MODULE_SYSTEM.md 5).
     RegistryModule,
     InventoryModule,
+    SalesModule,
 
     // A ponte entre Estoque e Cadastros. Um modulo nunca importa outro: o
     // Estoque declara a porta, e esta aplicacao - que conhece as duas pecas -
     // a implementa. Ver `estoque/catalogo.adapter.ts`.
     CatalogoModule,
+
+    // As pontes de Vendas com Cadastros e Estoque. Mesma regra: o modulo
+    // declara a porta, e esta aplicacao - que conhece as tres pecas - a
+    // implementa. Ver `vendas/pontes.adapter.ts`.
+    PontesDeVendaModule,
   ],
 })
 export class AppModule implements NestModule {

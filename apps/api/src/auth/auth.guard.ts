@@ -115,6 +115,16 @@ export class AuthGuard implements CanActivate {
       }
     }
 
+    // A resolucao da matriz acontece so quando a rota exige modulo ou
+    // permissao - que e o caso de toda rota de modulo de negocio. Ate la, `pode`
+    // LANCA: uma rota que nao declarou nada e uma rota mal declarada, e negar em
+    // silencio esconderia o defeito ate alguem reclamar de acesso negado.
+    let responder: (permission: string) => boolean = () => {
+      throw new Error(
+        "ctx.pode() exige uma rota com @RequiresModule ou @RequiresPermission: sem eles a matriz de permissoes nao e resolvida.",
+      );
+    };
+
     setRequestContext(request, {
       userId: claims.sub,
       companyId: claims.companyId,
@@ -123,6 +133,7 @@ export class AuthGuard implements CanActivate {
       email: session.email,
       ...(request.ip ? { ipAddress: request.ip } : {}),
       ...(request.headers["user-agent"] ? { userAgent: request.headers["user-agent"] } : {}),
+      pode: (permission: string) => responder(permission),
     });
 
     // Ordem do ARCHITECTURE.md 6.3: autenticado -> modulo -> permissao.
@@ -140,8 +151,10 @@ export class AuthGuard implements CanActivate {
 
     if (!requiredModule && !required) return true;
 
-    // Uma leitura com escopo cobre as duas decisoes.
+    // Uma leitura com escopo cobre as duas decisoes - e a terceira, a do
+    // `ctx.pode()` que o handler pode fazer sobre o corpo da requisicao.
     const gate = await this.modules.gateDataFor(claims.companyId);
+    responder = (permission: string) => this.modules.permissions.can(role, permission, gate.grants);
 
     if (requiredModule) {
       // DUAS condicoes, com respostas DIFERENTES, porque sao conversas

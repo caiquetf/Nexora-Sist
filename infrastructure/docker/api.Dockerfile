@@ -21,6 +21,7 @@ COPY packages/api-kit/package.json packages/api-kit/
 # find module".
 COPY modules/registry/package.json modules/registry/
 COPY modules/inventory/package.json modules/inventory/
+COPY modules/sales/package.json modules/sales/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 

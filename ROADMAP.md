@@ -318,6 +318,11 @@ status e transições auditadas; impressão; E2E completo do §37 do briefing.
 
 **Critério de saída:** o fluxo login → cadastrar cliente → cadastrar produto →
 criar venda → baixar estoque → registrar pagamento roda ponta a ponta em CI.
+**Atingido** para o que existe hoje, em `apps/api/src/__tests__/vendas.e2e.test.ts`
+— o pagamento é da Fase 8, e o fluxo termina na baixa de estoque e no valor
+calculado. É o único teste que prova que os três módulos conversam: Vendas não
+importa Cadastros nem Estoque, fala com os dois por portas, e um fio solto ali
+não aparece em teste de módulo nenhum.
 
 ---
 

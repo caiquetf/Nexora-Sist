@@ -22,6 +22,7 @@
     "@nexora/core": "workspace:*",
     "@nexora/module-inventory": "workspace:*",
     "@nexora/module-registry": "workspace:*",
+    "@nexora/module-sales": "workspace:*",
     "@node-rs/argon2": "^2.1.0",
     "drizzle-orm": "^0.44.7",
     "helmet": "^8.1.0",
