@@ -9,7 +9,7 @@ import { Lancamento } from "./lancamento";
 import { ListaDeSaldos } from "./lista";
 import { lancarMovimento, transferir } from "./acoes";
 import { mensagemDeRecusa } from "./recusa";
-import type { DepositoResumo, LinhaDeSaldo } from "./tipos";
+import type { DepositoResumo, PaginaDeSaldos } from "./tipos";
 
 export const metadata: Metadata = { title: "Estoque · NEXORA" };
 
@@ -26,15 +26,16 @@ export default async function EstoquePage({
 }) {
   const params = await searchParams;
   const deposito = primeiro(params.warehouseId) ?? "";
+  const page = Math.max(1, Number.parseInt(primeiro(params.page) ?? "1", 10) || 1);
 
   // Sem deposito escolhido, a tela abre no ALERTA - "o que preciso comprar" -,
   // e nao no estoque inteiro. Numa instalacao com varios depositos, a lista
   // completa e uma consulta que ninguem pediu.
-  const consulta = deposito ? `?warehouseId=${deposito}` : "?belowMinimum=true";
+  const consulta = `${deposito ? `?warehouseId=${deposito}` : "?belowMinimum=true"}&page=${page}`;
 
   const [sessao, saldos, depositos, produtos, empresa] = await Promise.all([
     exigirSessao(),
-    chamarApi<LinhaDeSaldo[]>(`/inventory/balances${consulta}`),
+    chamarApi<PaginaDeSaldos>(`/inventory/balances${consulta}`),
     chamarApi<DepositoResumo[]>("/inventory/warehouses"),
     chamarApi<{ items: ProdutoResumo[] }>("/registry/products?pageSize=200"),
     chamarApi<CompanySummary>("/companies/current"),
@@ -125,7 +126,10 @@ export default async function EstoquePage({
       ) : null}
 
       <ListaDeSaldos
-        saldos={saldos.data}
+        saldos={saldos.data.items}
+        total={saldos.data.total}
+        page={saldos.data.page}
+        pageSize={saldos.data.pageSize}
         moeda={empresa.ok ? empresa.data.baseCurrency : "BRL"}
         vazio={
           deposito
@@ -134,7 +138,7 @@ export default async function EstoquePage({
         }
       />
 
-      {saldos.data.some((l) => Number.parseFloat(l.quantity) < 0) ? (
+      {saldos.data.items.some((l) => Number.parseFloat(l.quantity) < 0) ? (
         <p className="text-sm text-text-muted">
           <Badge tone="danger">Negativo</Badge> quase sempre é lançamento faltando — procure a
           entrada que não foi dada, e não o produto na prateleira.

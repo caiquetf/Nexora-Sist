@@ -17,7 +17,7 @@ import {
 } from "../domain/movimento.js";
 import { cabeNaUnidade } from "../domain/quantidade.js";
 import { balances, moves, warehouses } from "../schema/inventory.js";
-import { conflitoDeSaldo } from "./erros.js";
+import { conflitoDeSaldo, violouUnicidade } from "./erros.js";
 import { CATALOGO_DE_PRODUTOS, type CatalogoDeProdutos } from "./ports.js";
 
 /** Quem age. O escopo vem do token, nunca do corpo da requisicao. */
@@ -200,6 +200,24 @@ export class MovimentosService {
 
         const transferId = uuidv7();
         const quando = entrada.occurredAt ?? new Date();
+
+        // O custo VIAJA com a mercadoria.
+        //
+        // A perna de entrada leva o custo medio da ORIGEM. Sem isso, transferir
+        // para um deposito que ainda nao tem o produto criava a linha de saldo
+        // com custo zero - e o custo da mercadoria era destruido pela
+        // transferencia, nao movido. O estoque continuava certo em quantidade e
+        // errado em dinheiro, que e a divergencia mais dificil de encontrar.
+        //
+        // Lido ANTES das duas pernas: a saida nao altera a media da origem, mas
+        // ler depois seria depender disso continuar verdade.
+        const custoDaOrigem = await this.custoMedioDe(
+          tx,
+          ator.companyId,
+          entrada.origemId,
+          entrada.productId,
+        );
+
         const comum = {
           productId: entrada.productId,
           quantity: entrada.quantity,
@@ -229,6 +247,9 @@ export class MovimentosService {
           id: entradaId,
           warehouseId: entrada.destinoId,
           kind: "transfer_in",
+          // Custo zero nao entra: um custo em branco e melhor do que um custo
+          // falso, porque a media so ignora o primeiro.
+          unitCost: custoDaOrigem === "0" ? null : custoDaOrigem,
         });
 
         const saldoOrigem = await this.saldoDe(
@@ -355,7 +376,7 @@ export class MovimentosService {
         };
       },
       ator.userId,
-    );
+    ).catch((erro) => this.conflitoDeEstornoOuSaldo(erro));
   }
 
   /** O historico de um produto, do mais recente para o mais antigo. */
@@ -394,6 +415,21 @@ export class MovimentosService {
     );
   }
 
+  /**
+   * A corrida que a consulta previa nao pega.
+   *
+   * Dois cliques no botao de estornar - ou dois operadores ao mesmo tempo -
+   * passariam os dois pela conferencia, e o movimento de 10 voltaria 20. Quem
+   * garante de verdade e o indice unico em `reverses_id` (migration 0004); aqui
+   * a violacao dele vira a mesma mensagem da conferencia, em vez de um 500.
+   */
+  private conflitoDeEstornoOuSaldo(erro: unknown): never {
+    if (violouUnicidade(erro)) {
+      throw new BadRequestException("Este movimento já foi estornado.");
+    }
+    return conflitoDeSaldo(erro);
+  }
+
   /** As duas pernas de uma transferencia, estornadas juntas. */
   private async estornarTransferencia(
     tx: Executor,
@@ -413,7 +449,14 @@ export class MovimentosService {
     // A ENTRADA do destino sai primeiro, pelo mesmo motivo da transferencia: se
     // o destino nao tiver a mercadoria, a transacao inteira cai antes de a
     // origem receber de volta.
-    const ordenadas = [...pernas].sort((a) => (a.kind === "transfer_in" ? -1 : 1));
+    //
+    // Particao explicita, e nao `sort`: um comparador que so olha o primeiro
+    // argumento devolve uma ordem indefinida, e aqui a ordem decide o que
+    // acontece quando falta saldo - ela nao pode depender de sorte.
+    const ordenadas = [
+      ...pernas.filter((p) => p.kind === "transfer_in"),
+      ...pernas.filter((p) => p.kind !== "transfer_in"),
+    ];
     for (const perna of ordenadas) {
       ultimo = uuidv7();
       await escopo.insertInto(moves, {
@@ -461,6 +504,28 @@ export class MovimentosService {
     if (!(deposito as typeof warehouses.$inferSelect).isActive) {
       throw new BadRequestException("Depósito inativo não recebe movimento.");
     }
+  }
+
+  /** O custo medio de um produto num deposito, ou "0" se ele ainda nao tem saldo. */
+  private async custoMedioDe(
+    tx: Executor,
+    companyId: string,
+    warehouseId: string,
+    productId: string,
+  ): Promise<string> {
+    const [linha] = await tx
+      .select({ averageCost: balances.averageCost })
+      .from(balances)
+      .where(
+        and(
+          eq(balances.companyId, companyId),
+          eq(balances.warehouseId, warehouseId),
+          eq(balances.productId, productId),
+        ),
+      )
+      .limit(1);
+    const custo = linha?.averageCost ?? "0";
+    return Number.parseFloat(custo) > 0 ? custo : "0";
   }
 
   /** O saldo depois do movimento, lido de volta do banco - nunca calculado aqui. */

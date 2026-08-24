@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useTransition } from "react";
 import { Badge, Tabela, type BadgeTone, type Coluna } from "../../../ui";
 import { quantidadeLegivel, type LinhaDeSaldo } from "./tipos";
 
@@ -15,11 +17,30 @@ export function ListaDeSaldos({
   saldos,
   vazio,
   moeda,
+  total,
+  page,
+  pageSize,
 }: {
   readonly saldos: readonly LinhaDeSaldo[];
   readonly vazio: string;
   readonly moeda: string;
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
 }) {
+  const router = useRouter();
+  const caminho = usePathname();
+  const parametros = useSearchParams();
+  const [carregando, iniciar] = useTransition();
+
+  // A pagina vai na URL: o deposito de um cliente grande nao cabe numa resposta,
+  // e a navegacao precisa sobreviver a um recarregar e a um link colado.
+  function irParaPagina(proxima: number): void {
+    const busca = new URLSearchParams(parametros.toString());
+    busca.set("page", String(proxima));
+    iniciar(() => router.push(`${caminho}?${busca.toString()}`));
+  }
+
   const colunas: readonly Coluna<LinhaDeSaldo>[] = [
     {
       key: "sku",
@@ -79,6 +100,8 @@ export function ListaDeSaldos({
       linhas={saldos}
       chave={(l) => `${l.warehouseId}:${l.productId}`}
       vazio={vazio}
+      ocupado={carregando}
+      paginacao={{ page, pageSize, total, aoMudarPagina: irParaPagina }}
     />
   );
 }

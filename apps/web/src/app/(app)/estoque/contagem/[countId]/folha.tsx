@@ -50,14 +50,20 @@ export function FolhaDeContagem({
   // fechar deixaria na tela a mensagem do fechamento.
   const estado = useUltimaResposta(estadoAnotar, estadoFechar, estadoCancelar);
 
-  const nomeDoProduto = new Map(produtos.map((p) => [p.id, `${p.sku} — ${p.name}`]));
   const aberta = contagem.status === "open";
 
   const colunas: readonly Coluna<LinhaDaContagem>[] = [
     {
       key: "produto",
       header: "Produto",
-      celula: (l) => nomeDoProduto.get(l.productId) ?? l.productId,
+      // O nome vem da API, pela porta do catalogo: a folha nao depende de a
+      // tela ter carregado o catalogo inteiro para nao mostrar identificador.
+      celula: (l) => (
+        <span className="flex flex-col">
+          <span>{l.productName}</span>
+          <span className="font-mono text-xs text-text-muted">{l.sku}</span>
+        </span>
+      ),
     },
     {
       key: "expected",
@@ -123,25 +129,27 @@ export function FolhaDeContagem({
               Contar o mesmo produto de novo substitui a anotação anterior.
             </p>
             <input type="hidden" name="countId" value={contagem.id} />
+            <datalist id="produtos-da-contagem">
+              {produtos.map((p) => (
+                <option key={p.id} value={p.sku}>
+                  {p.name}
+                </option>
+              ))}
+            </datalist>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="Produto" required error={estadoAnotar.campos?.productId}>
-                {(controle) => (
-                  <select
-                    {...controle}
-                    name="productId"
-                    required
-                    className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
-                  >
-                    <option value="">Escolha</option>
-                    {produtos.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.sku} — {p.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </Field>
+              {/* Codigo digitado - ou bipado. Contagem de inventario acontece
+                  de pe, no corredor, com o leitor na mao: escolher numa lista
+                  seria o passo mais lento da tarefa inteira. */}
+              <Field
+                label="Produto"
+                name="productCode"
+                required
+                mono
+                list="produtos-da-contagem"
+                hint="Código do produto ou código de barras."
+                error={estadoAnotar.campos?.productCode ?? estadoAnotar.campos?.productId}
+              />
               <Field
                 label="Contado"
                 name="countedQuantity"

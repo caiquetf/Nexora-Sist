@@ -17,6 +17,11 @@ vi.mock("../../../lib/acoes", async (original) => ({
   chamarApi: (...a: unknown[]) => chamarApi(...a),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePath(...a) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/estoque",
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("next/link", () => ({
   default: ({ children, ...props }: { children: React.ReactNode }) => <a {...props}>{children}</a>,
 }));
@@ -61,16 +66,33 @@ function saldo(parcial: Partial<LinhaDeSaldo> = {}): LinhaDeSaldo {
   };
 }
 
+/** A lista com a paginacao que a tela passa; os casos falam do conteudo. */
+function renderLista(saldos: LinhaDeSaldo[], moeda = "BRL") {
+  return render(
+    <ListaDeSaldos
+      saldos={saldos}
+      moeda={moeda}
+      vazio="vazio"
+      total={saldos.length}
+      page={1}
+      pageSize={50}
+    />,
+  );
+}
+
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  // `reset`, e nao `clear`: os casos abaixo encadeiam respostas com
+  // `mockResolvedValueOnce`, e uma fila que sobrevive ao caso seguinte faz um
+  // teste passar por causa do anterior.
+  vi.resetAllMocks();
 });
 
 describe("a lista de saldo", () => {
   it("mostra a quantidade com a unidade, e sem os zeros do banco", () => {
     // "10.000000" e o que o `numeric(18,6)` devolve; ninguem conta estoque
     // assim, e a coluna precisa ser lida de relance.
-    render(<ListaDeSaldos saldos={[saldo()]} moeda="BRL" vazio="vazio" />);
+    renderLista([saldo()]);
     expect(screen.getByText("10")).toBeInTheDocument();
     expect(screen.getByText("UN")).toBeInTheDocument();
   });
@@ -79,22 +101,11 @@ describe("a lista de saldo", () => {
     // Negativo e lancamento faltando - procura-se a entrada que ninguem deu.
     // Abaixo do minimo e reposicao - compra-se mais. A mesma cor para os dois
     // manda a pessoa fazer a coisa errada.
-    render(
-      <ListaDeSaldos
-        saldos={[
-          saldo({ quantity: "-3.000000", productId: "p1", warehouseId: "w1" }),
-          saldo({ quantity: "2.000000", minimum: "10.000000", productId: "p2", warehouseId: "w2" }),
-          saldo({
-            quantity: "50.000000",
-            minimum: "10.000000",
-            productId: "p3",
-            warehouseId: "w3",
-          }),
-        ]}
-        moeda="BRL"
-        vazio="vazio"
-      />,
-    );
+    renderLista([
+      saldo({ quantity: "-3.000000", productId: "p1", warehouseId: "w1" }),
+      saldo({ quantity: "2.000000", minimum: "10.000000", productId: "p2", warehouseId: "w2" }),
+      saldo({ quantity: "50.000000", minimum: "10.000000", productId: "p3", warehouseId: "w3" }),
+    ]);
     expect(screen.getByText("Negativo")).toBeInTheDocument();
     expect(screen.getByText("Abaixo do mínimo")).toBeInTheDocument();
     expect(screen.getByText("Normal")).toBeInTheDocument();
@@ -103,20 +114,14 @@ describe("a lista de saldo", () => {
   it("usa a moeda da empresa, e nao BRL fixo", () => {
     // O produto atende mais de um cliente, e o mesmo codigo pode rodar numa
     // empresa que fatura noutra moeda.
-    render(<ListaDeSaldos saldos={[saldo({ averageCost: "21.100000" })]} moeda="USD" vazio="v" />);
+    renderLista([saldo({ averageCost: "21.100000" })], "USD");
     expect(screen.getByText(/US\$|\$/)).toBeInTheDocument();
   });
 
   it("produto sem cadastro visivel nao some da tela", () => {
     // O saldo dele existe. Esconde-lo faria a soma da tela discordar do banco
     // sem explicacao nenhuma.
-    render(
-      <ListaDeSaldos
-        saldos={[saldo({ productName: "(produto removido do cadastro)", sku: "" })]}
-        moeda="BRL"
-        vazio="v"
-      />,
-    );
+    renderLista([saldo({ productName: "(produto removido do cadastro)", sku: "" })]);
     expect(screen.getByText(/removido do cadastro/)).toBeInTheDocument();
   });
 });
@@ -218,6 +223,75 @@ describe("as acoes", () => {
 
     expect(chamarApi).not.toHaveBeenCalled();
     expect(estado.campos?.maximum).toMatch(/menor que o mínimo/);
+  });
+
+  it("acha o produto pelo CODIGO digitado, sem lista com o catalogo inteiro", async () => {
+    // Numa instalacao com 200 mil produtos, uma lista com os 200 primeiros
+    // esconde o resto - e a pessoa conclui que o produto nao existe.
+    chamarApi
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          items: [
+            {
+              id: "01a03333-3333-7333-8333-333333333333",
+              sku: "ARR-005",
+              barcode: "7891234567895",
+            },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({ ok: true, data: { saldoDepois: "12.000000" } });
+
+    const dados = new FormData();
+    dados.set("warehouseId", "01a01111-1111-7111-8111-111111111111");
+    dados.set("productCode", "arr-005");
+    dados.set("kind", "in");
+    dados.set("quantity", "12");
+
+    const estado = await lancarMovimento({ ok: true }, dados);
+
+    expect(estado.ok).toBe(true);
+    expect(chamarApi).toHaveBeenLastCalledWith(
+      "/inventory/moves",
+      expect.objectContaining({
+        body: expect.objectContaining({ productId: "01a03333-3333-7333-8333-333333333333" }),
+      }),
+    );
+  });
+
+  it("codigo que nao existe volta como erro NO CAMPO, e nao vira movimento", async () => {
+    chamarApi.mockResolvedValueOnce({ ok: true, data: { items: [] } });
+
+    const dados = new FormData();
+    dados.set("warehouseId", "01a01111-1111-7111-8111-111111111111");
+    dados.set("productCode", "NAO-EXISTE");
+    dados.set("kind", "in");
+    dados.set("quantity", "1");
+
+    const estado = await lancarMovimento({ ok: true }, dados);
+
+    expect(estado.ok).toBe(false);
+    expect(estado.campos?.productCode).toMatch(/Nenhum produto/);
+    expect(chamarApi).toHaveBeenCalledTimes(1);
+  });
+
+  it("busca por aproximacao NAO lanca: exige codigo exato", async () => {
+    // Lancar movimento no produto errado e o pior desfecho possivel aqui.
+    chamarApi.mockResolvedValueOnce({
+      ok: true,
+      data: { items: [{ id: "a", sku: "ARR-0051", barcode: null }] },
+    });
+
+    const dados = new FormData();
+    dados.set("warehouseId", "01a01111-1111-7111-8111-111111111111");
+    dados.set("productCode", "ARR-005");
+    dados.set("kind", "in");
+    dados.set("quantity", "1");
+
+    const estado = await lancarMovimento({ ok: true }, dados);
+    expect(estado.ok).toBe(false);
+    expect(chamarApi).toHaveBeenCalledTimes(1);
   });
 
   it("o saldo resultante volta na mensagem: e o que a pessoa confere", async () => {

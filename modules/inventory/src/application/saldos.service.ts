@@ -1,7 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import { withTenantTransaction, type Database } from "@nexora/core";
-import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { saoIguais } from "../domain/quantidade.js";
 import { balances, warehouses } from "../schema/inventory.js";
 import type { Ator } from "./movimentos.service.js";
 import { CATALOGO_DE_PRODUTOS, type CatalogoDeProdutos } from "./ports.js";
@@ -18,6 +19,19 @@ export interface LinhaDeSaldo {
   readonly averageCost: string;
   readonly minimum: string | null;
   readonly maximum: string | null;
+}
+
+/** Pagina pedida pela borda. O limite maximo e do servico, e nao do cliente. */
+export interface Paginacao {
+  readonly page?: number;
+  readonly pageSize?: number;
+}
+
+export interface PaginaDeSaldos {
+  readonly items: readonly LinhaDeSaldo[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly total: number;
 }
 
 export interface DivergenciaDeSaldo {
@@ -52,18 +66,20 @@ export class SaldosService {
   ) {}
 
   /** Saldo de um produto, em todos os depositos. */
-  async doProduto(ator: Ator, productId: string): Promise<readonly LinhaDeSaldo[]> {
+  async doProduto(ator: Ator, productId: string, pagina?: Paginacao): Promise<PaginaDeSaldos> {
     return this.consultar(
       ator,
       and(eq(balances.companyId, ator.companyId), eq(balances.productId, productId))!,
+      pagina,
     );
   }
 
   /** O saldo de um deposito inteiro - a tela de estoque. */
-  async doDeposito(ator: Ator, warehouseId: string): Promise<readonly LinhaDeSaldo[]> {
+  async doDeposito(ator: Ator, warehouseId: string, pagina?: Paginacao): Promise<PaginaDeSaldos> {
     return this.consultar(
       ator,
       and(eq(balances.companyId, ator.companyId), eq(balances.warehouseId, warehouseId))!,
+      pagina,
     );
   }
 
@@ -74,7 +90,7 @@ export class SaldosService {
    * mas "o que preciso comprar". Sem ela, o minimo cadastrado e um numero que
    * ninguem olha.
    */
-  async abaixoDoMinimo(ator: Ator): Promise<readonly LinhaDeSaldo[]> {
+  async abaixoDoMinimo(ator: Ator, pagina?: Paginacao): Promise<PaginaDeSaldos> {
     return this.consultar(
       ator,
       and(
@@ -82,23 +98,39 @@ export class SaldosService {
         isNotNull(balances.minimum),
         sql`${balances.quantity} < ${balances.minimum}`,
       )!,
+      pagina,
     );
   }
 
   /**
-   * A consulta, e o enriquecimento com o que vem do Cadastros.
+   * A consulta, paginada, e o enriquecimento com o que vem do Cadastros.
    *
-   * O nome do produto e pedido em LOTE pela porta, depois da consulta: uma
-   * pergunta por linha seriam duzentas idas ao banco numa tela de duzentas
-   * linhas. E o `INNER JOIN` com a tabela do outro modulo, que seria o caminho
-   * curto, e justamente o que a fronteira entre modulos proibe.
+   * PAGINADA porque o deposito de um cliente com 200 mil produtos nao cabe numa
+   * resposta - e a versao sem limite ainda mandava a lista inteira de uma vez
+   * para a porta do catalogo, transformando uma tela lenta em duas.
+   *
+   * O nome do produto e pedido em LOTE, depois da consulta: uma pergunta por
+   * linha seriam duzentas idas ao banco numa pagina de duzentas linhas. E o
+   * `INNER JOIN` com a tabela do outro modulo, que seria o caminho curto, e
+   * justamente o que a fronteira entre modulos proibe.
    */
-  private async consultar(ator: Ator, filtro: SQL): Promise<readonly LinhaDeSaldo[]> {
-    const linhas = await withTenantTransaction(
+  private async consultar(
+    ator: Ator,
+    filtro: SQL,
+    pagina: Paginacao = {},
+  ): Promise<PaginaDeSaldos> {
+    const page = Math.max(1, pagina.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, pagina.pageSize ?? 50));
+
+    const { linhas, total } = await withTenantTransaction(
       this.db,
       ator.companyId,
-      (tx) =>
-        tx
+      async (tx) => {
+        // Contagem e pagina na MESMA transacao e com o MESMO filtro: contar
+        // fora dela devolveria um total que nao corresponde a lista quando
+        // alguem lanca no meio, e a paginacao passaria a pular ou repetir.
+        const [contagem] = await tx.select({ total: count() }).from(balances).where(filtro);
+        const linhas = await tx
           .select({
             warehouseId: balances.warehouseId,
             warehouseName: warehouses.name,
@@ -111,7 +143,11 @@ export class SaldosService {
           .from(balances)
           .innerJoin(warehouses, eq(warehouses.id, balances.warehouseId))
           .where(filtro)
-          .orderBy(asc(warehouses.name)),
+          .orderBy(asc(warehouses.name), asc(balances.productId))
+          .limit(pageSize)
+          .offset((page - 1) * pageSize);
+        return { linhas, total: Number(contagem?.total ?? 0) };
+      },
       ator.userId,
     );
 
@@ -120,39 +156,38 @@ export class SaldosService {
       linhas.map((l) => l.productId),
     );
 
-    return linhas.map((l) => {
-      const produto = produtos.get(l.productId);
-      return {
-        ...l,
-        sku: produto?.sku ?? "",
-        // Produto sem cadastro visivel nao pode sumir da tela de estoque: o
-        // saldo dele existe, e esconde-lo faria a soma da tela discordar do
-        // banco sem explicacao.
-        productName: produto?.name ?? "(produto removido do cadastro)",
-        unitCode: produto?.unitCode ?? "",
-      };
-    });
+    return {
+      page,
+      pageSize,
+      total,
+      items: linhas.map((l) => {
+        const produto = produtos.get(l.productId);
+        return {
+          ...l,
+          sku: produto?.sku ?? "",
+          // Produto sem cadastro visivel nao pode sumir da tela de estoque: o
+          // saldo dele existe, e esconde-lo faria a soma da tela discordar do
+          // banco sem explicacao.
+          productName: produto?.name ?? "(produto removido do cadastro)",
+          unitCode: produto?.unitCode ?? "",
+        };
+      }),
+    };
   }
 
-  /**
-   * Define minimo e maximo do produto NESTE deposito.
-   *
-   * Gravar direto na linha de saldo, e nao numa tabela a parte: o limite e uma
-   * propriedade do par produto-deposito, e uma tabela separada obrigaria a
-   * juntar as duas em toda consulta de alerta - que e justamente a consulta que
-   * precisa ser barata para rodar sozinha.
-   *
-   * A linha pode nem existir ainda: define-se o minimo de um produto que nunca
-   * teve movimento, e e assim que se prepara a reposicao antes da primeira
-   * compra.
-   */
   async definirLimites(
     ator: Ator,
     warehouseId: string,
     productId: string,
-    minimo: string | null,
-    maximo: string | null,
+    limites: { readonly minimo?: string | null; readonly maximo?: string | null },
   ): Promise<void> {
+    // Campo AUSENTE e "nao mexa"; campo vazio e "apague". Gravar os dois
+    // sempre - o que estava aqui - fazia salvar o minimo apagar o maximo em
+    // silencio, que e exatamente o defeito que a Fase 5 corrigiu no PATCH.
+    const mexeNoMinimo = limites.minimo !== undefined;
+    const mexeNoMaximo = limites.maximo !== undefined;
+    if (!mexeNoMinimo && !mexeNoMaximo) return;
+
     await withTenantTransaction(
       this.db,
       ator.companyId,
@@ -160,9 +195,12 @@ export class SaldosService {
         await tx.execute(sql`
           INSERT INTO inventory_balances
             (company_id, warehouse_id, product_id, quantity, average_cost, minimum, maximum, updated_at)
-          VALUES (${ator.companyId}, ${warehouseId}, ${productId}, 0, 0, ${minimo}, ${maximo}, now())
+          VALUES (${ator.companyId}, ${warehouseId}, ${productId}, 0, 0,
+                  ${limites.minimo ?? null}, ${limites.maximo ?? null}, now())
           ON CONFLICT (company_id, warehouse_id, product_id) DO UPDATE
-          SET minimum = ${minimo}, maximum = ${maximo}, updated_at = now()
+          SET minimum = ${mexeNoMinimo ? sql`${limites.minimo ?? null}` : sql`inventory_balances.minimum`},
+              maximum = ${mexeNoMaximo ? sql`${limites.maximo ?? null}` : sql`inventory_balances.maximum`},
+              updated_at = now()
         `);
       },
       ator.userId,
@@ -213,7 +251,11 @@ export class SaldosService {
 
         const divergentes: DivergenciaDeSaldo[] = [];
         for (const linha of rows) {
-          if (Number(linha.saldo) === Number(linha.soma)) continue;
+          // `saoIguais`, e nao `Number(...)`: `numeric(18,6)` guarda mais
+          // precisao do que o ponto flutuante binario representa, e uma
+          // divergencia de um milionesimo - justamente a que ninguem acha -
+          // seria arredondada para "igual" e a rotina diria que esta tudo bem.
+          if (saoIguais(linha.saldo, linha.soma)) continue;
           divergentes.push({
             warehouseId: linha.warehouse_id,
             productId: linha.product_id,

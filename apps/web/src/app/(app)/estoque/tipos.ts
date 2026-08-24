@@ -28,6 +28,13 @@ export interface LinhaDeSaldo {
   readonly maximum: string | null;
 }
 
+export interface PaginaDeSaldos {
+  readonly items: readonly LinhaDeSaldo[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly total: number;
+}
+
 export interface LinhaDoHistorico {
   readonly id: string;
   readonly kind: string;
@@ -54,6 +61,8 @@ export interface ContagemResumo {
 export interface LinhaDaContagem {
   readonly id: string;
   readonly productId: string;
+  readonly sku: string;
+  readonly productName: string;
   readonly expectedQuantity: string;
   readonly countedQuantity: string;
   readonly difference: string;

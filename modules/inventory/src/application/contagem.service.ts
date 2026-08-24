@@ -9,9 +9,10 @@ import {
 } from "@nexora/core";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
-import { comparar, subtrair } from "../domain/quantidade.js";
+import { cabeNaUnidade, comparar, subtrair } from "../domain/quantidade.js";
 import { balances, countItems, counts, moves } from "../schema/inventory.js";
 import { conflitoDeSaldo } from "./erros.js";
+import { CATALOGO_DE_PRODUTOS, type CatalogoDeProdutos } from "./ports.js";
 import type { Ator } from "./movimentos.service.js";
 
 export interface ContagemResumo {
@@ -26,6 +27,9 @@ export interface ContagemResumo {
 export interface LinhaDaContagem {
   readonly id: string;
   readonly productId: string;
+  /** Vem do Cadastros pela porta: a folha mostra nome, e nao identificador. */
+  readonly sku: string;
+  readonly productName: string;
   readonly expectedQuantity: string;
   readonly countedQuantity: string;
   /** `contado - esperado`. Positivo sobrou; negativo faltou. */
@@ -56,7 +60,10 @@ export interface ResultadoDoFechamento {
  */
 @Injectable()
 export class ContagemService {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(CATALOGO_DE_PRODUTOS) private readonly catalogo: CatalogoDeProdutos,
+  ) {}
 
   /** Abre a contagem de um deposito. Uma por deposito, no maximo. */
   async abrir(ator: Ator, warehouseId: string, notes?: string | null): Promise<ContagemResumo> {
@@ -124,6 +131,20 @@ export class ContagemService {
     contado: string,
     notes?: string | null,
   ): Promise<LinhaDaContagem> {
+    // A mesma regra do lancamento: peca vendida em "UN" nao tem meia peca.
+    // Sem esta conferencia, a fracao entrava pela contagem e o FECHAMENTO
+    // gerava um ajuste fracionado - passando por baixo da regra que o
+    // lancamento faz valer.
+    const produto = await this.catalogo.produto(ator.companyId, productId);
+    if (!produto) throw new NotFoundException("Produto não encontrado nesta empresa.");
+    if (!cabeNaUnidade(contado, produto.casasDaUnidade)) {
+      throw new BadRequestException(
+        produto.casasDaUnidade === 0
+          ? "A unidade deste produto não aceita fração."
+          : `A unidade deste produto aceita no máximo ${produto.casasDaUnidade} casa(s) decimal(is).`,
+      );
+    }
+
     return withTenantTransaction(
       this.db,
       ator.companyId,
@@ -172,9 +193,13 @@ export class ContagemService {
           });
         }
 
+        const paraExibir = await this.catalogo.paraExibir(ator.companyId, [productId]);
+        const exibicao = paraExibir.get(productId);
         return {
           id,
           productId,
+          sku: exibicao?.sku ?? "",
+          productName: exibicao?.name ?? "",
           expectedQuantity: esperado,
           countedQuantity: contado,
           difference: subtrair(contado, esperado),
@@ -204,14 +229,26 @@ export class ContagemService {
           .where(and(eq(countItems.companyId, ator.companyId), eq(countItems.countId, countId)))
           .orderBy(asc(countItems.createdAt));
 
-        const itens = linhas.map((l) => ({
-          id: l.id,
-          productId: l.productId,
-          expectedQuantity: l.expectedQuantity,
-          countedQuantity: l.countedQuantity,
-          difference: subtrair(l.countedQuantity, l.expectedQuantity),
-          notes: l.notes,
-        }));
+        const produtos = await this.catalogo.paraExibir(
+          ator.companyId,
+          linhas.map((l) => l.productId),
+        );
+
+        const itens = linhas.map((l) => {
+          const produto = produtos.get(l.productId);
+          return {
+            id: l.id,
+            productId: l.productId,
+            sku: produto?.sku ?? "",
+            // Produto removido do cadastro nao vira identificador cru na folha:
+            // ele foi contado, e a linha precisa continuar legivel.
+            productName: produto?.name ?? "(produto removido do cadastro)",
+            expectedQuantity: l.expectedQuantity,
+            countedQuantity: l.countedQuantity,
+            difference: subtrair(l.countedQuantity, l.expectedQuantity),
+            notes: l.notes,
+          };
+        });
 
         return {
           ...this.resumo(contagem),
@@ -258,7 +295,7 @@ export class ContagemService {
       ator.companyId,
       async (tx) => {
         const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
-        const contagem = await this.exigirAberta(tx, ator, countId);
+        const contagem = await this.exigirAberta(tx, ator, countId, true);
 
         const linhas = await tx
           .select()
@@ -349,12 +386,19 @@ export class ContagemService {
     tx: Executor,
     ator: Ator,
     countId: string,
+    travar = false,
   ): Promise<typeof counts.$inferSelect> {
-    const [contagem] = await tx
+    // `FOR UPDATE` no fechamento: dois fechamentos simultaneos passariam os
+    // dois pela conferencia de status e emitiriam o conjunto INTEIRO de
+    // ajustes duas vezes - dobrando cada divergencia, com dois documentos que
+    // parecem corretos. Com a linha travada, o segundo espera, ve `closed` e
+    // recusa.
+    const consulta = tx
       .select()
       .from(counts)
       .where(and(eq(counts.companyId, ator.companyId), eq(counts.id, countId)))
       .limit(1);
+    const [contagem] = await (travar ? consulta.for("update") : consulta);
     if (!contagem) throw new NotFoundException("Contagem não encontrada nesta empresa.");
     if (contagem.status !== "open") {
       // Fechada, ela ja virou ajuste no livro. Reabrir seria gerar o ajuste

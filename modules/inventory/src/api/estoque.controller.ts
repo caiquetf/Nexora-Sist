@@ -14,6 +14,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Req,
@@ -24,24 +25,30 @@ import { DepositosService } from "../application/depositos.service.js";
 import { MovimentosService, type Ator } from "../application/movimentos.service.js";
 import { SaldosService } from "../application/saldos.service.js";
 import {
+  adjustmentSchema,
   countItemSchema,
   createMoveSchema,
   createWarehouseSchema,
   listBalancesSchema,
+  listCountsSchema,
   openCountSchema,
   reconcileSchema,
   reverseMoveSchema,
   setLimitsSchema,
   transferSchema,
+  updateWarehouseSchema,
+  type AdjustmentInput,
   type CountItemInput,
   type CreateMoveInput,
   type CreateWarehouseInput,
   type ListBalancesQuery,
+  type ListCountsQuery,
   type OpenCountInput,
   type ReconcileInput,
   type ReverseMoveInput,
   type SetLimitsInput,
   type TransferInput,
+  type UpdateWarehouseInput,
 } from "./estoque.dto.js";
 
 /**
@@ -78,6 +85,17 @@ export class EstoqueController {
     @Req() req: Request,
   ) {
     return this.depositos.criar(this.ator(ctx, req), corpo);
+  }
+
+  @Patch("warehouses/:warehouseId")
+  @RequiresPermission("inventory.warehouse.manage")
+  atualizarDeposito(
+    @Ctx() ctx: RequestContext,
+    @Param("warehouseId", ParseUUIDPipe) warehouseId: string,
+    @Body(new ZodValidationPipe(updateWarehouseSchema)) corpo: UpdateWarehouseInput,
+    @Req() req: Request,
+  ) {
+    return this.depositos.atualizar(this.ator(ctx, req), warehouseId, corpo);
   }
 
   /**
@@ -122,14 +140,13 @@ export class EstoqueController {
   @RequiresPermission("inventory.move.adjust")
   ajustar(
     @Ctx() ctx: RequestContext,
-    @Body(new ZodValidationPipe(createMoveSchema)) corpo: CreateMoveInput,
+    @Body(new ZodValidationPipe(adjustmentSchema)) corpo: AdjustmentInput,
     @Req() req: Request,
   ) {
-    return this.movimentos.registrar(this.ator(ctx, req), {
-      ...corpo,
-      kind: corpo.kind === "adjust_out" ? "adjust_out" : "adjust_in",
-      origin: "count",
-    });
+    // O tipo ja vem restrito a `adjust_in` ou `adjust_out` pelo schema. O
+    // remapeamento que estava aqui - "o que nao for `adjust_out` vira
+    // `adjust_in`" - transformava um `kind: "out"` em ENTRADA de estoque.
+    return this.movimentos.registrar(this.ator(ctx, req), { ...corpo, origin: "count" });
   }
 
   /**
@@ -170,8 +187,11 @@ export class EstoqueController {
 
   @Get("counts")
   @RequiresPermission("inventory.balance.view")
-  listarContagens(@Ctx() ctx: RequestContext, @Query("warehouseId") warehouseId?: string) {
-    return this.contagem.listar(this.ator(ctx), warehouseId);
+  listarContagens(
+    @Ctx() ctx: RequestContext,
+    @Query(new ZodValidationPipe(listCountsSchema)) consulta: ListCountsQuery,
+  ) {
+    return this.contagem.listar(this.ator(ctx), consulta.warehouseId);
   }
 
   @Get("counts/:countId")
@@ -238,14 +258,15 @@ export class EstoqueController {
     @Query(new ZodValidationPipe(listBalancesSchema)) consulta: ListBalancesQuery,
   ) {
     const ator = this.ator(ctx);
-    if (consulta.belowMinimum) return this.saldos.abaixoDoMinimo(ator);
-    if (consulta.productId) return this.saldos.doProduto(ator, consulta.productId);
-    if (consulta.warehouseId) return this.saldos.doDeposito(ator, consulta.warehouseId);
+    const pagina = { page: consulta.page, pageSize: consulta.pageSize };
+    if (consulta.belowMinimum) return this.saldos.abaixoDoMinimo(ator, pagina);
+    if (consulta.productId) return this.saldos.doProduto(ator, consulta.productId, pagina);
+    if (consulta.warehouseId) return this.saldos.doDeposito(ator, consulta.warehouseId, pagina);
     // Sem filtro nenhum, a resposta seria o estoque inteiro numa pagina so - e
     // numa instalacao com varios depositos isso e uma consulta que ninguem
     // pediu. O alerta e o recorte util por padrao: e a pergunta que a tela de
     // estoque faz primeiro.
-    return this.saldos.abaixoDoMinimo(ator);
+    return this.saldos.abaixoDoMinimo(ator, pagina);
   }
 
   /** Minimo e maximo do produto neste deposito: e o que liga o alerta. */
@@ -256,13 +277,12 @@ export class EstoqueController {
     @Ctx() ctx: RequestContext,
     @Body(new ZodValidationPipe(setLimitsSchema)) corpo: SetLimitsInput,
   ): Promise<void> {
-    await this.saldos.definirLimites(
-      this.ator(ctx),
-      corpo.warehouseId,
-      corpo.productId,
-      corpo.minimum ?? null,
-      corpo.maximum ?? null,
-    );
+    await this.saldos.definirLimites(this.ator(ctx), corpo.warehouseId, corpo.productId, {
+      // O `??` que estava aqui apagava a diferenca entre "nao mandou" e
+      // "mandou vazio" antes mesmo de o servico ver o corpo.
+      ...(corpo.minimum !== undefined ? { minimo: corpo.minimum } : {}),
+      ...(corpo.maximum !== undefined ? { maximo: corpo.maximum } : {}),
+    });
   }
 
   /**

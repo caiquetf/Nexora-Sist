@@ -5,7 +5,7 @@ import { exigirSessao, pode } from "../../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../../shell/sem-acesso";
 import { definirLimites } from "../../acoes";
 import { mensagemDeRecusa } from "../../recusa";
-import type { LinhaDeSaldo, LinhaDoHistorico } from "../../tipos";
+import type { LinhaDoHistorico, PaginaDeSaldos } from "../../tipos";
 import { Historico } from "./historico";
 
 export const metadata: Metadata = { title: "Estoque do produto · NEXORA" };
@@ -19,7 +19,7 @@ export default async function EstoqueDoProdutoPage({
 
   const [sessao, saldos, historico] = await Promise.all([
     exigirSessao(),
-    chamarApi<LinhaDeSaldo[]>(`/inventory/balances?productId=${productId}`),
+    chamarApi<PaginaDeSaldos>(`/inventory/balances?productId=${productId}`),
     chamarApi<LinhaDoHistorico[]>(`/inventory/products/${productId}/history`),
   ]);
 
@@ -33,7 +33,7 @@ export default async function EstoqueDoProdutoPage({
     );
   }
 
-  const nome = saldos.data[0]?.productName ?? "Produto";
+  const nome = saldos.data.items[0]?.productName ?? "Produto";
 
   return (
     <div className="flex flex-col gap-4">
@@ -59,7 +59,7 @@ export default async function EstoqueDoProdutoPage({
 
       <Historico
         productId={productId}
-        saldos={saldos.data}
+        saldos={saldos.data.items}
         movimentos={historico.ok ? historico.data : []}
         podeGerenciar={pode(sessao, "inventory.warehouse.manage")}
         definirLimites={definirLimites}

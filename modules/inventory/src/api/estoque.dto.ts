@@ -100,6 +100,24 @@ export const createMoveSchema = z
   });
 export type CreateMoveInput = z.infer<typeof createMoveSchema>;
 
+/**
+ * Ajuste tem schema PROPRIO, com o tipo restrito.
+ *
+ * O controller antes remapeava "o que nao for `adjust_out` vira `adjust_in`", e
+ * isso transformava um `kind: "out"` - valido no schema geral - em ENTRADA de
+ * estoque. Restringir aqui recusa o corpo errado na borda, com a mensagem no
+ * campo, em vez de aceitar e fazer o contrario do pedido.
+ */
+export const adjustmentSchema = z.object({
+  warehouseId: z.uuid(),
+  productId: z.uuid(),
+  kind: z.enum(["adjust_in", "adjust_out"]),
+  quantity: quantidade,
+  notes: opcional(500),
+  occurredAt: z.coerce.date().optional(),
+});
+export type AdjustmentInput = z.infer<typeof adjustmentSchema>;
+
 export const reverseMoveSchema = z.object({ reason: opcional(500) });
 export type ReverseMoveInput = z.infer<typeof reverseMoveSchema>;
 
@@ -128,6 +146,7 @@ export const setLimitsSchema = z
   .object({
     warehouseId: z.uuid(),
     productId: z.uuid(),
+    // Ausente e "nao mexa"; vazio e "apague". Ver ARCHITECTURE.md 6.1.
     minimum: decimalOpcional("estoque mínimo"),
     maximum: decimalOpcional("estoque máximo"),
   })
@@ -168,8 +187,14 @@ export const listBalancesSchema = z.object({
   productId: z.uuid().optional(),
   warehouseId: z.uuid().optional(),
   belowMinimum: booleanoDeQueryCom(false),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(50),
 });
 export type ListBalancesQuery = z.infer<typeof listBalancesSchema>;
+
+/** A consulta de contagens: o filtro precisa ser um id, e nao qualquer texto. */
+export const listCountsSchema = z.object({ warehouseId: z.uuid().optional() });
+export type ListCountsQuery = z.infer<typeof listCountsSchema>;
 
 export const reconcileSchema = z.object({
   /** `false` apenas RELATA; `true` reescreve o saldo divergente a partir do livro. */

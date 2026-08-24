@@ -138,7 +138,9 @@ test("lancar entrada e ver o saldo, pela tela", async ({ page }) => {
   // essa ambiguidade e real: o teste precisa dizer de qual esta falando, como
   // uma pessoa diria.
   const lancamento = page.locator("form").filter({ hasText: "Lançar movimento" });
-  await lancamento.getByLabel(/^Produto/).selectOption({ label: `${sku} — Sabão em Pó 1,6kg` });
+  // O produto e digitado, e nao escolhido numa lista: a tela precisa alcancar
+  // um catalogo de 200 mil, e no deposito o caminho natural e bipar o codigo.
+  await lancamento.getByLabel(/^Produto/).fill(sku);
   await lancamento.getByLabel(/^Depósito/).selectOption({ index: 1 });
   await lancamento.getByLabel(/^Quantidade/).fill("12");
   await lancamento.getByRole("button", { name: "Lançar" }).click();

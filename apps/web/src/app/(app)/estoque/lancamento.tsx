@@ -73,23 +73,20 @@ export function Lancamento({
           )}
         </Field>
 
-        <Field label="Produto" required error={estado.campos?.productId}>
-          {(controle) => (
-            <select
-              {...controle}
-              name="productId"
-              required
-              className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
-            >
-              <option value="">Escolha</option>
-              {produtos.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.sku} — {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        {/* CODIGO digitado, e nao uma lista com o catalogo inteiro: numa
+            instalacao com 200 mil produtos, uma lista com os 200 primeiros
+            esconde o resto e a pessoa conclui que o produto nao existe. E no
+            deposito o caminho natural e o mesmo - bipar o codigo de barras.
+            As sugestoes ajudam quem tem catalogo pequeno, sem impedir o resto. */}
+        <Field
+          label="Produto"
+          name="productCode"
+          required
+          mono
+          list="produtos-conhecidos"
+          hint="Código do produto ou código de barras."
+          error={estado.campos?.productCode ?? estado.campos?.productId}
+        />
       </div>
 
       {ehTransferencia ? (
@@ -122,6 +119,14 @@ export function Lancamento({
           </div>
         </>
       )}
+
+      <datalist id="produtos-conhecidos">
+        {produtos.map((p) => (
+          <option key={p.id} value={p.sku}>
+            {p.name}
+          </option>
+        ))}
+      </datalist>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Field

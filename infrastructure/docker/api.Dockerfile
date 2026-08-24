@@ -20,6 +20,7 @@ COPY packages/api-kit/package.json packages/api-kit/
 # quebrado -, e o erro so aparece la na frente, na compilacao, como "cannot
 # find module".
 COPY modules/registry/package.json modules/registry/
+COPY modules/inventory/package.json modules/inventory/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 

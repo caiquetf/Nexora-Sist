@@ -90,6 +90,68 @@ export class DepositosService {
   }
 
   /**
+   * Edita o deposito: nome, padrao, politica de negativo, e reativacao.
+   *
+   * Sem esta rota, desativar era IRREVERSIVEL pela API e a politica de saldo
+   * negativo ficava congelada na criacao - e a decisao entre "o balcao para" e
+   * "o estoque fica negativo" e justamente a que muda com a rotina da loja.
+   */
+  async atualizar(
+    ator: Ator,
+    id: string,
+    entrada: Partial<EntradaDeDeposito>,
+  ): Promise<DepositoResumo> {
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        const [antes] = await escopo.selectFrom(warehouses, eq(warehouses.id, id)).limit(1);
+        if (!antes) throw new BadRequestException("Depósito não encontrado nesta empresa.");
+        const atual = antes as typeof warehouses.$inferSelect;
+
+        if (entrada.isDefault) await this.tirarPadrao(escopo, entrada.branchId ?? atual.branchId);
+
+        await escopo
+          .update(
+            warehouses,
+            {
+              // `updatedBy` no SET porque um PATCH que so troca o padrao pode
+              // nao ter nenhum outro campo - e UPDATE sem SET e recusado pelo
+              // driver. Ja custou um 500 na Fase 5.
+              updatedBy: ator.userId,
+              ...(entrada.code !== undefined ? { code: entrada.code } : {}),
+              ...(entrada.name !== undefined ? { name: entrada.name } : {}),
+              ...(entrada.branchId !== undefined ? { branchId: entrada.branchId } : {}),
+              ...(entrada.isDefault !== undefined ? { isDefault: entrada.isDefault } : {}),
+              ...(entrada.isActive !== undefined ? { isActive: entrada.isActive } : {}),
+              ...(entrada.allowNegative !== undefined
+                ? { allowNegative: entrada.allowNegative }
+                : {}),
+            },
+            eq(warehouses.id, id),
+          )
+          .catch(conflitoDeCodigo);
+
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: "inventory.warehouse.update",
+          entityType: "inventory_warehouse",
+          entityId: id,
+          before: { isActive: atual.isActive, allowNegative: atual.allowNegative },
+          after: { isActive: entrada.isActive, allowNegative: entrada.allowNegative },
+          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+        });
+
+        const [depois] = await escopo.selectFrom(warehouses, eq(warehouses.id, id)).limit(1);
+        return this.resumo(depois as typeof warehouses.$inferSelect);
+      },
+      ator.userId,
+    );
+  }
+
+  /**
    * Desativar um deposito NAO apaga o que ha nele.
    *
    * O saldo continua, o historico continua, e a consulta continua respondendo.

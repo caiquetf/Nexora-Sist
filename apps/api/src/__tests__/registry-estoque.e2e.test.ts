@@ -86,7 +86,9 @@ describe("estoque", () => {
       .get(`${api}/inventory/balances?productId=${produto}`)
       .set("Authorization", auth)
       .expect(200);
-    return res.body[0]?.quantity ?? "0";
+    // A rota devolve uma PAGINA - `{items, page, pageSize, total}` -, porque o
+    // deposito de um cliente grande nao cabe numa resposta so.
+    return res.body.items[0]?.quantity ?? "0";
   };
 
   describe("o gate de modulo age no backend", () => {
@@ -258,7 +260,7 @@ describe("estoque", () => {
         .set("Authorization", auth)
         .expect(200);
       // Nem a entrada ficou: a transacao caiu inteira.
-      expect(destino.body).toHaveLength(0);
+      expect(destino.body.items).toHaveLength(0);
     });
 
     it("estornar uma perna estorna as DUAS", async () => {
@@ -285,13 +287,109 @@ describe("estoque", () => {
         .set("Authorization", auth)
         .expect(200);
       const porDeposito = Object.fromEntries(
-        saldos.body.map((l: { warehouseId: string; quantity: string }) => [
+        saldos.body.items.map((l: { warehouseId: string; quantity: string }) => [
           l.warehouseId,
           l.quantity,
         ]),
       );
       expect(porDeposito[deposito]).toBe("10.000000");
       expect(porDeposito[loja.body.id]).toBe("0.000000");
+    });
+  });
+
+  describe("o custo viaja com a mercadoria", () => {
+    it("a transferencia leva o custo medio da origem para o destino", async () => {
+      // Sem isso, transferir para um deposito que ainda nao tem o produto
+      // criava a linha de saldo com custo ZERO: o custo da mercadoria era
+      // destruido pela transferencia, nao movido. O estoque continuava certo em
+      // quantidade e errado em dinheiro - a divergencia mais dificil de achar.
+      const loja = await request(h.app.getHttpServer())
+        .post(`${api}/inventory/warehouses`)
+        .set("Authorization", auth)
+        .send({ branchId, code: "LOJA-C", name: "Loja custo" })
+        .expect(201);
+
+      await lancar({ kind: "in", quantity: "10", unitCost: "7.50" }).expect(201);
+      await request(h.app.getHttpServer())
+        .post(`${api}/inventory/transfers`)
+        .set("Authorization", auth)
+        .send({ origemId: deposito, destinoId: loja.body.id, productId: produto, quantity: "4" })
+        .expect(201);
+
+      const saldos = await request(h.app.getHttpServer())
+        .get(`${api}/inventory/balances?productId=${produto}`)
+        .set("Authorization", auth)
+        .expect(200);
+      const destino = saldos.body.items.find(
+        (l: { warehouseId: string }) => l.warehouseId === loja.body.id,
+      );
+      expect(Number(destino.averageCost)).toBeCloseTo(7.5, 6);
+    });
+  });
+
+  describe("ajuste", () => {
+    it("a rota de ajuste NAO aceita tipo de entrada ou saida comum", async () => {
+      // O remapeamento que existia aqui - "o que nao for `adjust_out` vira
+      // `adjust_in`" - transformava um `kind: "out"` em ENTRADA de estoque.
+      const res = await request(h.app.getHttpServer())
+        .post(`${api}/inventory/adjustments`)
+        .set("Authorization", auth)
+        .send({ warehouseId: deposito, productId: produto, kind: "out", quantity: "1" })
+        .expect(400);
+      expect(JSON.stringify(res.body)).toMatch(/kind/);
+    });
+
+    it("ajuste para baixo SUBTRAI, e nao soma", async () => {
+      await lancar({ kind: "in", quantity: "10" }).expect(201);
+      await request(h.app.getHttpServer())
+        .post(`${api}/inventory/adjustments`)
+        .set("Authorization", auth)
+        .send({ warehouseId: deposito, productId: produto, kind: "adjust_out", quantity: "3" })
+        .expect(201);
+      expect(await saldoDoProduto()).toBe("7.000000");
+    });
+  });
+
+  describe("estorno concorrente", () => {
+    it("dois estornos do mesmo movimento nao dobram a volta", async () => {
+      // A conferencia previa nao pega dois cliques ao mesmo tempo; quem garante
+      // e o indice unico em `reverses_id`.
+      const entrada = await lancar({ kind: "in", quantity: "10" }).expect(201);
+      const rota = `${api}/inventory/moves/${entrada.body.id}/reverse`;
+
+      const respostas = await Promise.all([
+        request(h.app.getHttpServer()).post(rota).set("Authorization", auth).send({}),
+        request(h.app.getHttpServer()).post(rota).set("Authorization", auth).send({}),
+      ]);
+
+      expect(respostas.filter((r) => r.status === 201)).toHaveLength(1);
+      expect(await saldoDoProduto()).toBe("0.000000");
+    });
+  });
+
+  describe("deposito", () => {
+    it("desativar deixou de ser irreversivel: da para religar", async () => {
+      const temporario = await request(h.app.getHttpServer())
+        .post(`${api}/inventory/warehouses`)
+        .set("Authorization", auth)
+        .send({ branchId, code: "TMP", name: "Temporário" })
+        .expect(201);
+
+      await request(h.app.getHttpServer())
+        .delete(`${api}/inventory/warehouses/${temporario.body.id}`)
+        .set("Authorization", auth)
+        .expect(204);
+
+      const religado = await request(h.app.getHttpServer())
+        .patch(`${api}/inventory/warehouses/${temporario.body.id}`)
+        .set("Authorization", auth)
+        .send({ isActive: true, allowNegative: true })
+        .expect(200);
+
+      expect(religado.body.isActive).toBe(true);
+      // A politica de saldo negativo deixou de ser congelada na criacao: e ela
+      // que muda com a rotina da loja.
+      expect(religado.body.allowNegative).toBe(true);
     });
   });
 
@@ -358,6 +456,24 @@ describe("estoque", () => {
         .expect(200);
       expect(historico.body[0].kind).toBe("adjust_out");
       expect(historico.body[0].origin).toBe("count");
+    });
+
+    it("a contagem respeita a unidade: fracao em UN nao entra", async () => {
+      // Sem esta conferencia, a fracao entrava pela contagem e o FECHAMENTO
+      // gerava um ajuste fracionado, passando por baixo da regra que o
+      // lancamento faz valer.
+      const contagem = await request(h.app.getHttpServer())
+        .post(`${api}/inventory/counts`)
+        .set("Authorization", auth)
+        .send({ warehouseId: deposito })
+        .expect(201);
+
+      const res = await request(h.app.getHttpServer())
+        .post(`${api}/inventory/counts/${contagem.body.id}/items`)
+        .set("Authorization", auth)
+        .send({ productId: produto, countedQuantity: "8.5" })
+        .expect(400);
+      expect(res.body.message).toMatch(/fração/i);
     });
 
     it("recontar o mesmo produto SUBSTITUI a anotacao", async () => {
@@ -465,15 +581,60 @@ describe("estoque", () => {
         .get(`${api}/inventory/balances?belowMinimum=true`)
         .set("Authorization", auth)
         .expect(200);
-      expect(abaixo.body).toHaveLength(1);
-      expect(abaixo.body[0].minimum).toBe("10.000000");
+      expect(abaixo.body.items).toHaveLength(1);
+      expect(abaixo.body.items[0].minimum).toBe("10.000000");
 
       await lancar({ kind: "in", quantity: "20" }).expect(201);
       const depois = await request(h.app.getHttpServer())
         .get(`${api}/inventory/balances?belowMinimum=true`)
         .set("Authorization", auth)
         .expect(200);
-      expect(depois.body).toHaveLength(0);
+      expect(depois.body.items).toHaveLength(0);
+    });
+
+    it("salvar so o minimo NAO apaga o maximo", async () => {
+      // O mesmo defeito que a Fase 5 corrigiu no PATCH: gravar os dois sempre
+      // fazia salvar um apagar o outro em silencio.
+      const limites = `${api}/inventory/limits`;
+      await request(h.app.getHttpServer())
+        .post(limites)
+        .set("Authorization", auth)
+        .send({ warehouseId: deposito, productId: produto, minimum: "10", maximum: "100" })
+        .expect(204);
+
+      await request(h.app.getHttpServer())
+        .post(limites)
+        .set("Authorization", auth)
+        .send({ warehouseId: deposito, productId: produto, minimum: "20" })
+        .expect(204);
+
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/inventory/balances?productId=${produto}`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(res.body.items[0].minimum).toBe("20.000000");
+      expect(res.body.items[0].maximum).toBe("100.000000");
+    });
+
+    it("mandar o campo VAZIO apaga o limite - ausente e vazio sao coisas diferentes", async () => {
+      const limites = `${api}/inventory/limits`;
+      await request(h.app.getHttpServer())
+        .post(limites)
+        .set("Authorization", auth)
+        .send({ warehouseId: deposito, productId: produto, minimum: "10", maximum: "100" })
+        .expect(204);
+      await request(h.app.getHttpServer())
+        .post(limites)
+        .set("Authorization", auth)
+        .send({ warehouseId: deposito, productId: produto, maximum: "" })
+        .expect(204);
+
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/inventory/balances?productId=${produto}`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(res.body.items[0].minimum).toBe("10.000000");
+      expect(res.body.items[0].maximum).toBeNull();
     });
 
     it("maximo abaixo do minimo e recusado: seria alerta que nunca desliga", async () => {

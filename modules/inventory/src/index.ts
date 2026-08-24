@@ -18,6 +18,7 @@ export {
   SaldosService,
   type DivergenciaDeSaldo,
   type LinhaDeSaldo,
+  type PaginaDeSaldos,
   type RelatorioDaReconciliacao,
 } from "./application/saldos.service.js";
 export {
