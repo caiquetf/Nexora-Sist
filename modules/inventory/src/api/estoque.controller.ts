@@ -240,8 +240,11 @@ export class EstoqueController {
     const ator = this.ator(ctx);
     if (consulta.belowMinimum) return this.saldos.abaixoDoMinimo(ator);
     if (consulta.productId) return this.saldos.doProduto(ator, consulta.productId);
-    // Sem filtro nenhum a resposta seria o estoque inteiro numa unica pagina.
-    // Pedir um dos dois e mais honesto do que devolver um recorte arbitrario.
+    if (consulta.warehouseId) return this.saldos.doDeposito(ator, consulta.warehouseId);
+    // Sem filtro nenhum, a resposta seria o estoque inteiro numa pagina so - e
+    // numa instalacao com varios depositos isso e uma consulta que ninguem
+    // pediu. O alerta e o recorte util por padrao: e a pergunta que a tela de
+    // estoque faz primeiro.
     return this.saldos.abaixoDoMinimo(ator);
   }
 

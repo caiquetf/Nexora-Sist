@@ -1,14 +1,19 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import { withTenantTransaction, type Database } from "@nexora/core";
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { balances, warehouses } from "../schema/inventory.js";
 import type { Ator } from "./movimentos.service.js";
+import { CATALOGO_DE_PRODUTOS, type CatalogoDeProdutos } from "./ports.js";
 
 export interface LinhaDeSaldo {
   readonly warehouseId: string;
   readonly warehouseName: string;
   readonly productId: string;
+  /** Vem do Cadastros pela porta: a tela mostra nome, e nao identificador. */
+  readonly sku: string;
+  readonly productName: string;
+  readonly unitCode: string;
   readonly quantity: string;
   readonly averageCost: string;
   readonly minimum: string | null;
@@ -41,30 +46,24 @@ export interface RelatorioDaReconciliacao {
  */
 @Injectable()
 export class SaldosService {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(CATALOGO_DE_PRODUTOS) private readonly catalogo: CatalogoDeProdutos,
+  ) {}
 
-  /** Saldo de um deposito, ou de todos, para um produto. */
+  /** Saldo de um produto, em todos os depositos. */
   async doProduto(ator: Ator, productId: string): Promise<readonly LinhaDeSaldo[]> {
-    return withTenantTransaction(
-      this.db,
-      ator.companyId,
-      async (tx) => {
-        return tx
-          .select({
-            warehouseId: balances.warehouseId,
-            warehouseName: warehouses.name,
-            productId: balances.productId,
-            quantity: balances.quantity,
-            averageCost: balances.averageCost,
-            minimum: balances.minimum,
-            maximum: balances.maximum,
-          })
-          .from(balances)
-          .innerJoin(warehouses, eq(warehouses.id, balances.warehouseId))
-          .where(and(eq(balances.companyId, ator.companyId), eq(balances.productId, productId)))
-          .orderBy(asc(warehouses.name));
-      },
-      ator.userId,
+    return this.consultar(
+      ator,
+      and(eq(balances.companyId, ator.companyId), eq(balances.productId, productId))!,
+    );
+  }
+
+  /** O saldo de um deposito inteiro - a tela de estoque. */
+  async doDeposito(ator: Ator, warehouseId: string): Promise<readonly LinhaDeSaldo[]> {
+    return this.consultar(
+      ator,
+      and(eq(balances.companyId, ator.companyId), eq(balances.warehouseId, warehouseId))!,
     );
   }
 
@@ -76,11 +75,30 @@ export class SaldosService {
    * ninguem olha.
    */
   async abaixoDoMinimo(ator: Ator): Promise<readonly LinhaDeSaldo[]> {
-    return withTenantTransaction(
+    return this.consultar(
+      ator,
+      and(
+        eq(balances.companyId, ator.companyId),
+        isNotNull(balances.minimum),
+        sql`${balances.quantity} < ${balances.minimum}`,
+      )!,
+    );
+  }
+
+  /**
+   * A consulta, e o enriquecimento com o que vem do Cadastros.
+   *
+   * O nome do produto e pedido em LOTE pela porta, depois da consulta: uma
+   * pergunta por linha seriam duzentas idas ao banco numa tela de duzentas
+   * linhas. E o `INNER JOIN` com a tabela do outro modulo, que seria o caminho
+   * curto, e justamente o que a fronteira entre modulos proibe.
+   */
+  private async consultar(ator: Ator, filtro: SQL): Promise<readonly LinhaDeSaldo[]> {
+    const linhas = await withTenantTransaction(
       this.db,
       ator.companyId,
-      async (tx) => {
-        return tx
+      (tx) =>
+        tx
           .select({
             warehouseId: balances.warehouseId,
             warehouseName: warehouses.name,
@@ -92,17 +110,28 @@ export class SaldosService {
           })
           .from(balances)
           .innerJoin(warehouses, eq(warehouses.id, balances.warehouseId))
-          .where(
-            and(
-              eq(balances.companyId, ator.companyId),
-              isNotNull(balances.minimum),
-              sql`${balances.quantity} < ${balances.minimum}`,
-            ),
-          )
-          .orderBy(asc(warehouses.name));
-      },
+          .where(filtro)
+          .orderBy(asc(warehouses.name)),
       ator.userId,
     );
+
+    const produtos = await this.catalogo.paraExibir(
+      ator.companyId,
+      linhas.map((l) => l.productId),
+    );
+
+    return linhas.map((l) => {
+      const produto = produtos.get(l.productId);
+      return {
+        ...l,
+        sku: produto?.sku ?? "",
+        // Produto sem cadastro visivel nao pode sumir da tela de estoque: o
+        // saldo dele existe, e esconde-lo faria a soma da tela discordar do
+        // banco sem explicacao.
+        productName: produto?.name ?? "(produto removido do cadastro)",
+        unitCode: produto?.unitCode ?? "",
+      };
+    });
   }
 
   /**

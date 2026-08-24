@@ -56,6 +56,47 @@ produto existe nesta empresa, e quantas casas decimais a unidade dele aceita —
 está declarado em `src/application/ports.ts`, e a aplicação liga as pontas.
 Assim o módulo compila, testa e roda com um dublê no lugar do Cadastros.
 
+## Transferência: duas pernas, uma transação
+
+Transferir é tirar de um depósito e pôr no outro — **duas linhas no livro**, e
+não uma. Uma linha só ("mudou de depósito") deixaria o histórico de cada
+depósito incompleto, e o saldo de cada um deixaria de ser a soma dos movimentos
+_dele_.
+
+A saída vai primeiro: se a origem não tiver a mercadoria, a transação inteira cai
+antes de a entrada existir. Na ordem inversa, um banco que caísse no meio criaria
+mercadoria do nada. E estornar uma perna estorna **as duas** — meia transferência
+estornada poria a mesma unidade nos dois depósitos ao mesmo tempo.
+
+## Saldo negativo é política, e é por depósito
+
+As duas escolhas são legítimas, e o produto não decide pelo cliente:
+
+- **Bloquear** (padrão) mantém o estoque confiável. Saldo negativo é quase sempre
+  lançamento faltando — a compra que ninguém deu entrada.
+- **Permitir** mantém o balcão andando: numa loja movimentada a nota de entrada
+  chega depois da venda, e recusar a saída faria a fila parar por um problema
+  administrativo.
+
+Feita valer no **gatilho**, junto com a soma. Na aplicação seria uma conferência
+_antes_ do lançamento, e entre a conferência e a gravação cabe outro lançamento:
+dois pedidos simultâneos de 6 unidades sobre um saldo de 10 passariam os dois, e
+o estoque terminaria em −2 com a regra ligada.
+
+## Inventário: contar não escreve saldo
+
+A contagem guarda o **esperado e o contado**, lado a lado — não apenas a
+diferença. Meses depois, "por que este produto foi ajustado em 12 unidades" só
+tem resposta se os dois números estiverem lá.
+
+O esperado é capturado na **anotação**, e não no fechamento: recalcular depois
+faria a divergência mudar sozinha entre uma coisa e outra, e quem contou seria
+contestado por um número que nunca viu.
+
+Fechar gera **um movimento de ajuste por divergência**, com a contagem como
+documento de origem. O critério de saída da fase não abre exceção para o
+inventário.
+
 ## Critério de saída da fase
 
 > O saldo materializado é sempre igual à soma dos movimentos — provado por teste

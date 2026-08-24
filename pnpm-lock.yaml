@@ -129,6 +129,9 @@ importers:
       '@nexora/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@nexora/module-inventory':
+        specifier: workspace:*
+        version: link:../../modules/inventory
       '@nexora/module-registry':
         specifier: workspace:*
         version: link:../../modules/registry

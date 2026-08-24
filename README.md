@@ -22,8 +22,8 @@ contrata.
 
 ## Estado atual
 
-**Fases 0 a 5 concluídas.** O primeiro módulo de negócio está de pé, sobre a
-fundação abaixo:
+**Fases 0 a 6 concluídas.** Dois módulos de negócio de pé, sobre a fundação
+abaixo:
 
 - **Cadastros (`registry`)** — clientes e fornecedores (PF/PJ/estrangeiro, com
   validação de CPF e do CNPJ alfanumérico), produtos com código de barras,
@@ -31,6 +31,13 @@ fundação abaixo:
   CSV com mapeamento de colunas, ensaio, idempotência por código e relatório de
   erro por linha. Listagem filtrada em poucos milissegundos com 200 mil
   produtos, com a Row Level Security de pé.
+
+- **Estoque (`inventory`)** — depósitos por filial; livro de movimentos
+  append-only garantido pelo banco; saldo derivado e materializado por gatilho,
+  com custo médio ponderado; transferência entre depósitos em duas pernas e uma
+  transação; política de saldo negativo por depósito; inventário com contagem,
+  divergência e ajuste pelo livro; mínimo e máximo com alerta de reposição; e a
+  rotina de reconciliação que compara saldo e livro.
 
 A fundação:
 

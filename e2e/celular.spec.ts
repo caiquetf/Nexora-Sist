@@ -32,6 +32,11 @@ const TELAS = [
   { nome: "novo produto", caminho: "/produtos/novo", precisaDeSessao: true },
   { nome: "categorias", caminho: "/categorias", precisaDeSessao: true },
   { nome: "importar produtos", caminho: "/produtos/importar", precisaDeSessao: true },
+  // Fase 6. O deposito e o balcao sao onde o aparelho e um Android de 360px -
+  // e onde a contagem de inventario acontece de pe, com o telefone na mao.
+  { nome: "estoque", caminho: "/estoque", precisaDeSessao: true },
+  { nome: "depositos", caminho: "/estoque/depositos", precisaDeSessao: true },
+  { nome: "inventario", caminho: "/estoque/contagem", precisaDeSessao: true },
 ] as const;
 
 for (const tela of TELAS) {

@@ -28,17 +28,19 @@ preparar("instalacao inicial", async ({ request }) => {
   const depois = await request.get(`${API}/bootstrap/status`);
   expect((await depois.json()).pending).toBe(false);
 
-  // Cadastros LIGADO. As telas do modulo so existem para uma empresa que o
-  // ativou - e o criterio de 360px precisa alcancar as telas que a Fase 5
-  // acrescentou, nao so as do nucleo.
+  // Cadastros e Estoque LIGADOS. As telas de um modulo so existem para a
+  // empresa que o ativou - e o criterio de 360px precisa alcancar as telas que
+  // as fases de negocio acrescentaram, nao so as do nucleo.
   const entrada = await request.post(`${API}/auth/login`, {
     data: { email: PROPRIETARIO.email, password: PROPRIETARIO.password },
   });
   expect(entrada.status(), await entrada.text()).toBe(200);
   const { accessToken } = await entrada.json();
 
-  const ativacao = await request.post(`${API}/modules/registry/activate`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  expect(ativacao.status(), await ativacao.text()).toBeLessThan(300);
+  for (const moduleId of ["registry", "inventory"]) {
+    const ativacao = await request.post(`${API}/modules/${moduleId}/activate`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    expect(ativacao.status(), await ativacao.text()).toBeLessThan(300);
+  }
 });

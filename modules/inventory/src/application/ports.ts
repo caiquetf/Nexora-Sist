@@ -18,9 +18,37 @@ export interface ProdutoDoCatalogo {
   readonly casasDaUnidade: number;
 }
 
+/**
+ * O minimo para EXIBIR uma linha de saldo.
+ *
+ * A tela de estoque mostra "Arroz 5kg", e nao um identificador. O saldo guarda
+ * apenas o `product_id` - o nome mora no Cadastros -, entao ou o Estoque
+ * importa o outro modulo (proibido, e com razao) ou pergunta pela porta. Pedir
+ * so codigo, nome e unidade mantem a pergunta pequena: pedir o produto inteiro
+ * transformaria a porta num acoplamento disfarcado.
+ */
+export interface ProdutoParaExibir {
+  readonly id: string;
+  readonly sku: string;
+  readonly name: string;
+  readonly unitCode: string;
+}
+
 export interface CatalogoDeProdutos {
   /** `null` quando o produto nao existe NESTA empresa, ou foi removido. */
   produto(companyId: string, productId: string): Promise<ProdutoDoCatalogo | null>;
+
+  /**
+   * Os dados de exibicao de VARIOS produtos, numa consulta so.
+   *
+   * Em lote de proposito: uma pergunta por linha de saldo seriam duzentas idas
+   * ao banco numa tela de duzentas linhas, e a tela ficaria lenta por um
+   * detalhe de composicao que ninguem ve.
+   */
+  paraExibir(
+    companyId: string,
+    productIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ProdutoParaExibir>>;
 }
 
 /** Token de injecao. A aplicacao registra quem implementa. */

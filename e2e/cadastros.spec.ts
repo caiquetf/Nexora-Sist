@@ -108,3 +108,50 @@ test("cadastrar um produto pela tela, e acha-lo pela busca", async ({ page }) =>
   await page.goto("/produtos?q=manteiga");
   await expect(page.getByText(sku)).toBeVisible();
 });
+
+test("lancar entrada e ver o saldo, pela tela", async ({ page }) => {
+  // O caminho inteiro do Estoque: criar deposito, lancar entrada, e o saldo
+  // aparecendo na lista. So aqui a ponte entre Estoque e Cadastros - a unidade
+  // que decide se meia peca entra - e exercitada pelo navegador.
+  const sku = `EST${Date.now().toString().slice(-6)}`;
+  await entrar(page);
+  await garantirUnidade(page);
+
+  await page.goto("/produtos/novo");
+  await page.getByLabel("Código (SKU)").fill(sku);
+  await page.getByLabel("Nome").first().fill("Sabão em Pó 1,6kg");
+  await page.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(page.getByRole("heading", { name: "Sabão em Pó 1,6kg" })).toBeVisible();
+
+  // Um deposito, se ainda nao houver.
+  await page.goto("/estoque/depositos");
+  if (!(await page.getByText("CD — Central").count())) {
+    await page.getByLabel(/^Filial/).selectOption({ index: 1 });
+    await page.getByLabel(/^Código/).fill("CD");
+    await page.getByLabel(/^Nome/).fill("Central");
+    await page.getByRole("button", { name: "Criar depósito" }).click();
+    await expect(page.getByRole("status")).toContainText("Depósito criado");
+  }
+
+  await page.goto("/estoque");
+  // A tela tem DOIS seletores de deposito - o filtro e o do lancamento -, e
+  // essa ambiguidade e real: o teste precisa dizer de qual esta falando, como
+  // uma pessoa diria.
+  const lancamento = page.locator("form").filter({ hasText: "Lançar movimento" });
+  await lancamento.getByLabel(/^Produto/).selectOption({ label: `${sku} — Sabão em Pó 1,6kg` });
+  await lancamento.getByLabel(/^Depósito/).selectOption({ index: 1 });
+  await lancamento.getByLabel(/^Quantidade/).fill("12");
+  await lancamento.getByRole("button", { name: "Lançar" }).click();
+  await expect(page.getByRole("status")).toContainText("Saldo agora");
+
+  // E o saldo esta na lista do deposito - nao apenas na mensagem.
+  const filtro = page.locator("form").filter({ hasText: "Ver" }).first();
+  await filtro.getByLabel(/^Depósito/).selectOption({ index: 1 });
+  await filtro.getByRole("button", { name: "Ver" }).click();
+  // Dentro da TABELA: o nome tambem aparece na lista do seletor de produto do
+  // formulario, e a pergunta aqui e sobre o saldo.
+  const tabela = page.getByRole("table");
+  await expect(tabela.getByRole("link", { name: "Sabão em Pó 1,6kg" })).toBeVisible();
+  await expect(tabela.getByText(sku)).toBeVisible();
+  await expect(tabela.getByText("12", { exact: true })).toBeVisible();
+});

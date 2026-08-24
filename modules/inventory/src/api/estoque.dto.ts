@@ -166,6 +166,7 @@ export type CountItemInput = z.infer<typeof countItemSchema>;
 
 export const listBalancesSchema = z.object({
   productId: z.uuid().optional(),
+  warehouseId: z.uuid().optional(),
   belowMinimum: booleanoDeQueryCom(false),
 });
 export type ListBalancesQuery = z.infer<typeof listBalancesSchema>;

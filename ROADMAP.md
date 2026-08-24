@@ -296,7 +296,17 @@ divergência; histórico por produto; **rotina de reconciliação** (o `doctor` 
 Nexora, ideia aproveitada do Celerp).
 
 **Critério de saída:** saldo materializado sempre igual à soma dos movimentos —
-provado por teste de propriedade com movimentação concorrente.
+provado por teste de propriedade com movimentação concorrente. **Atingido**, em
+`modules/inventory/src/__tests__/saldo.test.ts`: sequências sorteadas de
+movimentos, cem lançamentos simultâneos por conexões diferentes — que é o que
+exercita o bloqueio de linha do PostgreSQL — e entradas e saídas concorrentes no
+mesmo produto. Verificado por sabotagem: trocando o `INSERT ... ON CONFLICT` por
+ler-somar-gravar, o teste reprova.
+
+O que sustenta isso é uma decisão só: **o movimento é o fato, o saldo é uma conta
+sobre os fatos, e quem faz a conta é o banco**. Não existe caminho na aplicação
+que escreva saldo — nem o fechamento do inventário, que gera ajuste como qualquer
+outro movimento.
 
 ---
 

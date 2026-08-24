@@ -5,9 +5,10 @@ import {
   CATALOGO_DE_PRODUTOS,
   type CatalogoDeProdutos,
   type ProdutoDoCatalogo,
+  type ProdutoParaExibir,
 } from "@nexora/module-inventory";
 import { products, units } from "@nexora/module-registry";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 /**
  * A ponte entre Estoque e Cadastros.
@@ -45,6 +46,35 @@ export class CatalogoDoRegistry implements CatalogoDeProdutos {
         .limit(1);
 
       return linha ? { id: linha.id, casasDaUnidade: linha.decimals } : null;
+    });
+  }
+
+  async paraExibir(
+    companyId: string,
+    productIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ProdutoParaExibir>> {
+    if (productIds.length === 0) return new Map();
+
+    return withTenantTransaction(this.db, companyId, async (tx) => {
+      const linhas = await tx
+        .select({
+          id: products.id,
+          sku: products.sku,
+          name: products.name,
+          unitCode: units.code,
+        })
+        .from(products)
+        .innerJoin(units, eq(units.id, products.unitId))
+        .where(
+          and(
+            eq(products.companyId, companyId),
+            // Uma consulta so para a lista inteira: uma por linha seriam
+            // duzentas idas ao banco numa tela de duzentas linhas.
+            inArray(products.id, [...new Set(productIds)]),
+          ),
+        );
+
+      return new Map(linhas.map((l) => [l.id, l]));
     });
   }
 }
