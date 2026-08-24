@@ -41,6 +41,16 @@ export const warehouses = pgTable(
     /** O deposito que a operacao usa quando ninguem escolhe. Um por filial. */
     isDefault: boolean("is_default").notNull().default(false),
     isActive: boolean("is_active").notNull().default(true),
+    /**
+     * O saldo deste deposito pode ficar negativo?
+     *
+     * Politica, e por deposito: bloquear mantem o estoque confiavel; permitir
+     * mantem o balcao andando quando a nota de entrada chega depois da venda.
+     * O padrao e bloquear - um estoque que aceita ficar negativo em silencio so
+     * revela o problema no inventario, e ai sao meses de movimento para
+     * reconstituir.
+     */
+    allowNegative: boolean("allow_negative").notNull().default(false),
     ...auditColumns,
     ...softDelete,
   },
@@ -77,6 +87,8 @@ export const moves = pgTable(
     /** Documento de origem. Sem FK: o modulo que emitiu pode nem estar instalado. */
     referenceId: idRef("reference_id"),
     reversesId: idRef("reverses_id"),
+    /** As duas pernas de UMA transferencia carregam o mesmo identificador. */
+    transferId: idRef("transfer_id"),
     notes: text("notes"),
     /** Quando o fato ACONTECEU, que nao e quando foi digitado. */
     occurredAt: instant("occurred_at").notNull(),
@@ -113,4 +125,50 @@ export const balances = pgTable(
     updatedAt: instant("updated_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.companyId, t.warehouseId, t.productId] })],
+);
+
+/**
+ * A contagem de inventario.
+ *
+ * Guarda o esperado e o contado lado a lado, e nao apenas a diferenca: meses
+ * depois, "por que este produto foi ajustado em 12 unidades" so tem resposta se
+ * os dois numeros estiverem la.
+ */
+export const counts = pgTable(
+  "inventory_counts",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    warehouseId: idRef("warehouse_id").notNull(),
+    /** `open`, `closed` ou `cancelled`. */
+    status: varchar("status", { length: 12 }).notNull().default("open"),
+    notes: text("notes"),
+    startedAt: instant("started_at").notNull(),
+    closedAt: instant("closed_at"),
+    ...auditColumns,
+    closedBy: idRef("closed_by"),
+  },
+  (t) => [index("ix_inventory_counts_deposito").on(t.companyId, t.warehouseId)],
+);
+
+export const countItems = pgTable(
+  "inventory_count_items",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    countId: idRef("count_id")
+      .notNull()
+      .references(() => counts.id),
+    productId: idRef("product_id").notNull(),
+    /** O saldo do sistema no instante em que a linha foi anotada. */
+    expectedQuantity: quantity("expected_quantity").notNull(),
+    countedQuantity: quantity("counted_quantity").notNull(),
+    notes: text("notes"),
+    ...auditColumns,
+  },
+  (t) => [uniqueIndex("uq_inventory_count_item").on(t.countId, t.productId)],
 );

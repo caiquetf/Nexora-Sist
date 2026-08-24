@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { EstoqueController } from "./api/estoque.controller.js";
+import { ContagemService } from "./application/contagem.service.js";
 import { DepositosService } from "./application/depositos.service.js";
 import { MovimentosService } from "./application/movimentos.service.js";
 import { SaldosService } from "./application/saldos.service.js";
@@ -15,7 +16,7 @@ import { SaldosService } from "./application/saldos.service.js";
  */
 @Module({
   controllers: [EstoqueController],
-  providers: [DepositosService, MovimentosService, SaldosService],
-  exports: [DepositosService, MovimentosService, SaldosService],
+  providers: [DepositosService, MovimentosService, SaldosService, ContagemService],
+  exports: [DepositosService, MovimentosService, SaldosService, ContagemService],
 })
 export class InventoryModule {}

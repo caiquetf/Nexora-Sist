@@ -19,20 +19,29 @@ import {
   Req,
 } from "@nestjs/common";
 import type { Request } from "express";
+import { ContagemService } from "../application/contagem.service.js";
 import { DepositosService } from "../application/depositos.service.js";
 import { MovimentosService, type Ator } from "../application/movimentos.service.js";
 import { SaldosService } from "../application/saldos.service.js";
 import {
+  countItemSchema,
   createMoveSchema,
   createWarehouseSchema,
   listBalancesSchema,
+  openCountSchema,
   reconcileSchema,
   reverseMoveSchema,
+  setLimitsSchema,
+  transferSchema,
+  type CountItemInput,
   type CreateMoveInput,
   type CreateWarehouseInput,
   type ListBalancesQuery,
+  type OpenCountInput,
   type ReconcileInput,
   type ReverseMoveInput,
+  type SetLimitsInput,
+  type TransferInput,
 } from "./estoque.dto.js";
 
 /**
@@ -50,6 +59,7 @@ export class EstoqueController {
     private readonly depositos: DepositosService,
     private readonly movimentos: MovimentosService,
     private readonly saldos: SaldosService,
+    private readonly contagem: ContagemService,
   ) {}
 
   // --- Depositos ------------------------------------------------------------
@@ -122,6 +132,23 @@ export class EstoqueController {
     });
   }
 
+  /**
+   * Transferencia: DUAS pernas, numa transacao so.
+   *
+   * Rota propria, e nao dois `POST /moves` seguidos: dois pedidos separados
+   * podem ter o segundo falhando, e a mercadoria sairia de um deposito sem
+   * entrar no outro - desaparecendo do sistema enquanto esta num caminhao.
+   */
+  @Post("transfers")
+  @RequiresPermission("inventory.move.create")
+  transferir(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(transferSchema)) corpo: TransferInput,
+    @Req() req: Request,
+  ) {
+    return this.movimentos.transferir(this.ator(ctx, req), corpo);
+  }
+
   @Post("moves/:moveId/reverse")
   @RequiresPermission("inventory.move.reverse")
   estornar(
@@ -139,6 +166,69 @@ export class EstoqueController {
     return this.movimentos.historico(this.ator(ctx), productId);
   }
 
+  // --- Inventario -----------------------------------------------------------
+
+  @Get("counts")
+  @RequiresPermission("inventory.balance.view")
+  listarContagens(@Ctx() ctx: RequestContext, @Query("warehouseId") warehouseId?: string) {
+    return this.contagem.listar(this.ator(ctx), warehouseId);
+  }
+
+  @Get("counts/:countId")
+  @RequiresPermission("inventory.balance.view")
+  contagemDetalhe(@Ctx() ctx: RequestContext, @Param("countId", ParseUUIDPipe) countId: string) {
+    return this.contagem.detalhe(this.ator(ctx), countId);
+  }
+
+  @Post("counts")
+  @RequiresPermission("inventory.move.adjust")
+  abrirContagem(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(openCountSchema)) corpo: OpenCountInput,
+    @Req() req: Request,
+  ) {
+    return this.contagem.abrir(this.ator(ctx, req), corpo.warehouseId, corpo.notes);
+  }
+
+  @Post("counts/:countId/items")
+  @RequiresPermission("inventory.move.adjust")
+  anotar(
+    @Ctx() ctx: RequestContext,
+    @Param("countId", ParseUUIDPipe) countId: string,
+    @Body(new ZodValidationPipe(countItemSchema)) corpo: CountItemInput,
+    @Req() req: Request,
+  ) {
+    return this.contagem.anotar(
+      this.ator(ctx, req),
+      countId,
+      corpo.productId,
+      corpo.countedQuantity,
+      corpo.notes,
+    );
+  }
+
+  /** Fechar GERA os ajustes: um movimento por divergencia, e o saldo e consequencia. */
+  @Post("counts/:countId/close")
+  @RequiresPermission("inventory.move.adjust")
+  fecharContagem(
+    @Ctx() ctx: RequestContext,
+    @Param("countId", ParseUUIDPipe) countId: string,
+    @Req() req: Request,
+  ) {
+    return this.contagem.fechar(this.ator(ctx, req), countId);
+  }
+
+  @Post("counts/:countId/cancel")
+  @RequiresPermission("inventory.move.adjust")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async cancelarContagem(
+    @Ctx() ctx: RequestContext,
+    @Param("countId", ParseUUIDPipe) countId: string,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.contagem.cancelar(this.ator(ctx, req), countId);
+  }
+
   // --- Saldo ----------------------------------------------------------------
 
   @Get("balances")
@@ -153,6 +243,23 @@ export class EstoqueController {
     // Sem filtro nenhum a resposta seria o estoque inteiro numa unica pagina.
     // Pedir um dos dois e mais honesto do que devolver um recorte arbitrario.
     return this.saldos.abaixoDoMinimo(ator);
+  }
+
+  /** Minimo e maximo do produto neste deposito: e o que liga o alerta. */
+  @Post("limits")
+  @RequiresPermission("inventory.warehouse.manage")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async definirLimites(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(setLimitsSchema)) corpo: SetLimitsInput,
+  ): Promise<void> {
+    await this.saldos.definirLimites(
+      this.ator(ctx),
+      corpo.warehouseId,
+      corpo.productId,
+      corpo.minimum ?? null,
+      corpo.maximum ?? null,
+    );
   }
 
   /**

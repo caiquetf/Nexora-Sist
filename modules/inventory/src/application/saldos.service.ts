@@ -106,6 +106,41 @@ export class SaldosService {
   }
 
   /**
+   * Define minimo e maximo do produto NESTE deposito.
+   *
+   * Gravar direto na linha de saldo, e nao numa tabela a parte: o limite e uma
+   * propriedade do par produto-deposito, e uma tabela separada obrigaria a
+   * juntar as duas em toda consulta de alerta - que e justamente a consulta que
+   * precisa ser barata para rodar sozinha.
+   *
+   * A linha pode nem existir ainda: define-se o minimo de um produto que nunca
+   * teve movimento, e e assim que se prepara a reposicao antes da primeira
+   * compra.
+   */
+  async definirLimites(
+    ator: Ator,
+    warehouseId: string,
+    productId: string,
+    minimo: string | null,
+    maximo: string | null,
+  ): Promise<void> {
+    await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        await tx.execute(sql`
+          INSERT INTO inventory_balances
+            (company_id, warehouse_id, product_id, quantity, average_cost, minimum, maximum, updated_at)
+          VALUES (${ator.companyId}, ${warehouseId}, ${productId}, 0, 0, ${minimo}, ${maximo}, now())
+          ON CONFLICT (company_id, warehouse_id, product_id) DO UPDATE
+          SET minimum = ${minimo}, maximum = ${maximo}, updated_at = now()
+        `);
+      },
+      ator.userId,
+    );
+  }
+
+  /**
    * Compara o saldo materializado com a SOMA DO LIVRO, linha a linha.
    *
    * A soma do livro e a verdade; o saldo e uma conta sobre ela. Com

@@ -17,6 +17,7 @@ import {
 } from "../domain/movimento.js";
 import { cabeNaUnidade } from "../domain/quantidade.js";
 import { balances, moves, warehouses } from "../schema/inventory.js";
+import { conflitoDeSaldo } from "./erros.js";
 import { CATALOGO_DE_PRODUTOS, type CatalogoDeProdutos } from "./ports.js";
 
 /** Quem age. O escopo vem do token, nunca do corpo da requisicao. */
@@ -46,6 +47,21 @@ export interface EntradaDeMovimento {
   readonly occurredAt?: Date;
 }
 
+export interface EntradaDeTransferencia {
+  readonly origemId: string;
+  readonly destinoId: string;
+  readonly productId: string;
+  readonly quantity: string;
+  readonly notes?: string | null;
+  readonly occurredAt?: Date;
+}
+
+export interface TransferenciaRegistrada {
+  readonly transferId: string;
+  readonly saida: MovimentoRegistrado;
+  readonly entrada: MovimentoRegistrado;
+}
+
 export interface LinhaDoHistorico {
   readonly id: string;
   readonly kind: TipoDeMovimento;
@@ -54,6 +70,7 @@ export interface LinhaDoHistorico {
   readonly origin: string;
   readonly notes: string | null;
   readonly reversesId: string | null;
+  readonly transferId: string | null;
   readonly occurredAt: Date;
   readonly warehouseId: string;
   readonly warehouseName: string;
@@ -146,7 +163,120 @@ export class MovimentosService {
         return { id, kind: entrada.kind, quantity: entrada.quantity, saldoDepois: saldo };
       },
       ator.userId,
-    );
+    ).catch(conflitoDeSaldo);
+  }
+
+  /**
+   * Transfere entre depositos: DUAS pernas, numa transacao so.
+   *
+   * Uma linha so - "mudou de deposito" - deixaria o historico de cada deposito
+   * incompleto, e o saldo de cada um deixaria de ser a soma dos movimentos DELE.
+   * Duas pernas na MESMA transacao e o que impede o pior desfecho: sair de um
+   * lado e nao entrar no outro, com a mercadoria desaparecendo do sistema
+   * enquanto esta num caminhao.
+   */
+  async transferir(ator: Ator, entrada: EntradaDeTransferencia): Promise<TransferenciaRegistrada> {
+    if (entrada.origemId === entrada.destinoId) {
+      throw new BadRequestException("A origem e o destino da transferência são o mesmo depósito.");
+    }
+
+    const produto = await this.catalogo.produto(ator.companyId, entrada.productId);
+    if (!produto) throw new NotFoundException("Produto não encontrado nesta empresa.");
+    if (!cabeNaUnidade(entrada.quantity, produto.casasDaUnidade)) {
+      throw new BadRequestException(
+        produto.casasDaUnidade === 0
+          ? "A unidade deste produto não aceita fração."
+          : `A unidade deste produto aceita no máximo ${produto.casasDaUnidade} casa(s) decimal(is).`,
+      );
+    }
+
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        await this.exigirDeposito(escopo, entrada.origemId);
+        await this.exigirDeposito(escopo, entrada.destinoId);
+
+        const transferId = uuidv7();
+        const quando = entrada.occurredAt ?? new Date();
+        const comum = {
+          productId: entrada.productId,
+          quantity: entrada.quantity,
+          origin: "transfer" as const,
+          transferId,
+          notes: entrada.notes ?? null,
+          occurredAt: quando,
+          createdAt: new Date(),
+          createdBy: ator.userId,
+        };
+
+        // A SAIDA primeiro: se o saldo da origem nao permitir, a transacao
+        // inteira cai antes de a entrada existir. Na ordem inversa, a entrada
+        // ficaria gravada por um instante - e num banco que caisse no meio,
+        // gravada de vez, criando mercadoria do nada.
+        const saidaId = uuidv7();
+        await escopo.insertInto(moves, {
+          ...comum,
+          id: saidaId,
+          warehouseId: entrada.origemId,
+          kind: "transfer_out",
+        });
+
+        const entradaId = uuidv7();
+        await escopo.insertInto(moves, {
+          ...comum,
+          id: entradaId,
+          warehouseId: entrada.destinoId,
+          kind: "transfer_in",
+        });
+
+        const saldoOrigem = await this.saldoDe(
+          tx,
+          ator.companyId,
+          entrada.origemId,
+          entrada.productId,
+        );
+        const saldoDestino = await this.saldoDe(
+          tx,
+          ator.companyId,
+          entrada.destinoId,
+          entrada.productId,
+        );
+
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: "inventory.transfer",
+          entityType: "inventory_transfer",
+          entityId: transferId,
+          after: {
+            productId: entrada.productId,
+            origem: entrada.origemId,
+            destino: entrada.destinoId,
+            quantidade: entrada.quantity,
+          },
+          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+        });
+
+        return {
+          transferId,
+          saida: {
+            id: saidaId,
+            kind: "transfer_out" as const,
+            quantity: entrada.quantity,
+            saldoDepois: saldoOrigem,
+          },
+          entrada: {
+            id: entradaId,
+            kind: "transfer_in" as const,
+            quantity: entrada.quantity,
+            saldoDepois: saldoDestino,
+          },
+        };
+      },
+      ator.userId,
+    ).catch(conflitoDeSaldo);
   }
 
   /**
@@ -176,6 +306,14 @@ export class MovimentosService {
           .limit(1);
         if (jaEstornado) {
           throw new BadRequestException("Este movimento já foi estornado.");
+        }
+
+        // Estornar UMA perna de transferencia estornaria meia transferencia: a
+        // mercadoria voltaria para a origem sem sair do destino, e os dois
+        // depositos passariam a ter a mesma unidade. As duas pernas voltam
+        // juntas, na mesma transacao, como foram.
+        if (linha.transferId) {
+          return this.estornarTransferencia(tx, ator, linha.transferId, motivo);
         }
 
         const id = uuidv7();
@@ -239,6 +377,7 @@ export class MovimentosService {
             origin: moves.origin,
             notes: moves.notes,
             reversesId: moves.reversesId,
+            transferId: moves.transferId,
             occurredAt: moves.occurredAt,
             warehouseId: moves.warehouseId,
             warehouseName: warehouses.name,
@@ -253,6 +392,64 @@ export class MovimentosService {
       },
       ator.userId,
     );
+  }
+
+  /** As duas pernas de uma transferencia, estornadas juntas. */
+  private async estornarTransferencia(
+    tx: Executor,
+    ator: Ator,
+    transferId: string,
+    motivo?: string,
+  ): Promise<MovimentoRegistrado> {
+    const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+    const pernas = await tx
+      .select()
+      .from(moves)
+      .where(and(eq(moves.companyId, ator.companyId), eq(moves.transferId, transferId)));
+
+    const novoGrupo = uuidv7();
+    let ultimo = "";
+    let saldo = "0";
+    // A ENTRADA do destino sai primeiro, pelo mesmo motivo da transferencia: se
+    // o destino nao tiver a mercadoria, a transacao inteira cai antes de a
+    // origem receber de volta.
+    const ordenadas = [...pernas].sort((a) => (a.kind === "transfer_in" ? -1 : 1));
+    for (const perna of ordenadas) {
+      ultimo = uuidv7();
+      await escopo.insertInto(moves, {
+        id: ultimo,
+        warehouseId: perna.warehouseId,
+        productId: perna.productId,
+        kind: tipoDoEstorno(perna.kind as TipoDeMovimento),
+        quantity: perna.quantity,
+        unitCost: null,
+        origin: "reversal",
+        reversesId: perna.id,
+        transferId: novoGrupo,
+        notes: motivo ?? null,
+        occurredAt: new Date(),
+        createdAt: new Date(),
+        createdBy: ator.userId,
+      });
+      saldo = await this.saldoDe(tx, ator.companyId, perna.warehouseId, perna.productId);
+    }
+
+    await recordAudit(tx, {
+      companyId: ator.companyId,
+      userId: ator.userId,
+      action: "inventory.transfer.reverse",
+      entityType: "inventory_transfer",
+      entityId: transferId,
+      after: { estornoDe: transferId, pernas: pernas.length },
+      ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+    });
+
+    return {
+      id: ultimo,
+      kind: "transfer_out",
+      quantity: pernas[0]?.quantity ?? "0",
+      saldoDepois: saldo,
+    };
   }
 
   /** O deposito existe, esta ativo e e desta empresa? */

@@ -63,6 +63,13 @@ describe("criterio de saida: o saldo nunca discorda do livro", () => {
       name: "Centro de distribuição",
       isDefault: true,
       isActive: true,
+      // Politica de saldo negativo LIGADA de proposito: o que este arquivo
+      // prova e a identidade aritmetica - saldo igual a soma do livro -, e ela
+      // vale para qualquer sequencia de movimentos, inclusive as que passam
+      // pelo zero. Com a politica bloqueando, o teste sortearia sequencias que
+      // o banco recusa e passaria a medir a politica, e nao a identidade.
+      // Que a politica bloqueia esta provado em `politica.test.ts`.
+      allowNegative: true,
     });
 
     // Unidade e produto direto nas tabelas do Cadastros: aqui o que se prova e

@@ -11,6 +11,8 @@ export {
   type EntradaDeMovimento,
   type LinhaDoHistorico,
   type MovimentoRegistrado,
+  type EntradaDeTransferencia,
+  type TransferenciaRegistrada,
 } from "./application/movimentos.service.js";
 export {
   SaldosService,
@@ -18,6 +20,13 @@ export {
   type LinhaDeSaldo,
   type RelatorioDaReconciliacao,
 } from "./application/saldos.service.js";
+export {
+  ContagemService,
+  type ContagemDetalhe,
+  type ContagemResumo,
+  type LinhaDaContagem,
+  type ResultadoDoFechamento,
+} from "./application/contagem.service.js";
 export {
   DepositosService,
   type DepositoResumo,

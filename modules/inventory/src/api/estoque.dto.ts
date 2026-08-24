@@ -57,6 +57,14 @@ const baseDeposito = z.object({
   name: texto(120),
   isDefault: z.boolean().default(false),
   isActive: z.boolean().default(true),
+  /**
+   * O saldo deste deposito pode ficar negativo?
+   *
+   * Bloquear (padrao) mantem o estoque confiavel; permitir mantem o balcao
+   * andando quando a nota de entrada chega depois da venda. As duas escolhas
+   * sao legitimas, e o produto nao decide pelo cliente.
+   */
+  allowNegative: z.boolean().default(false),
 });
 
 export const createWarehouseSchema = baseDeposito;
@@ -94,6 +102,67 @@ export type CreateMoveInput = z.infer<typeof createMoveSchema>;
 
 export const reverseMoveSchema = z.object({ reason: opcional(500) });
 export type ReverseMoveInput = z.infer<typeof reverseMoveSchema>;
+
+export const transferSchema = z
+  .object({
+    origemId: z.uuid(),
+    destinoId: z.uuid(),
+    productId: z.uuid(),
+    quantity: quantidade,
+    notes: opcional(500),
+    occurredAt: z.coerce.date().optional(),
+  })
+  .superRefine((dados, ctx) => {
+    if (dados.origemId === dados.destinoId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["destinoId"],
+        message: "a origem e o destino são o mesmo depósito",
+      });
+    }
+  });
+export type TransferInput = z.infer<typeof transferSchema>;
+
+/** Minimo e maximo do produto NESTE deposito. Vazio limpa o limite. */
+export const setLimitsSchema = z
+  .object({
+    warehouseId: z.uuid(),
+    productId: z.uuid(),
+    minimum: decimalOpcional("estoque mínimo"),
+    maximum: decimalOpcional("estoque máximo"),
+  })
+  .superRefine((dados, ctx) => {
+    // Maximo abaixo do minimo nao e um limite: e um alerta que nunca desliga.
+    if (
+      dados.minimum &&
+      dados.maximum &&
+      Number.parseFloat(dados.maximum) < Number.parseFloat(dados.minimum)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["maximum"],
+        message: "o máximo não pode ser menor que o mínimo",
+      });
+    }
+  });
+export type SetLimitsInput = z.infer<typeof setLimitsSchema>;
+
+export const openCountSchema = z.object({
+  warehouseId: z.uuid(),
+  notes: opcional(500),
+});
+export type OpenCountInput = z.infer<typeof openCountSchema>;
+
+export const countItemSchema = z.object({
+  productId: z.uuid(),
+  /** Contado pode ser ZERO: "não achei nenhum" é uma contagem legítima. */
+  countedQuantity: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,6})?$/, "quantidade: use ponto e no máximo 6 casas"),
+  notes: opcional(500),
+});
+export type CountItemInput = z.infer<typeof countItemSchema>;
 
 export const listBalancesSchema = z.object({
   productId: z.uuid().optional(),

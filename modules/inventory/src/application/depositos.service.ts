@@ -13,6 +13,7 @@ export interface DepositoResumo {
   readonly name: string;
   readonly isDefault: boolean;
   readonly isActive: boolean;
+  readonly allowNegative: boolean;
 }
 
 export interface EntradaDeDeposito {
@@ -21,6 +22,7 @@ export interface EntradaDeDeposito {
   readonly name: string;
   readonly isDefault?: boolean;
   readonly isActive?: boolean;
+  readonly allowNegative?: boolean;
 }
 
 /** Depositos da empresa. */
@@ -65,6 +67,7 @@ export class DepositosService {
             name: entrada.name,
             isDefault: entrada.isDefault ?? false,
             isActive: entrada.isActive ?? true,
+            allowNegative: entrada.allowNegative ?? false,
             createdBy: ator.userId,
           })
           .catch(conflitoDeCodigo);
@@ -137,6 +140,7 @@ export class DepositosService {
       name: linha.name,
       isDefault: linha.isDefault,
       isActive: linha.isActive,
+      allowNegative: linha.allowNegative,
     };
   }
 }
