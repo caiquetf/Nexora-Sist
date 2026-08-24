@@ -1,0 +1,289 @@
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { DATABASE } from "@nexora/api-kit";
+import {
+  ScopedDb,
+  recordAudit,
+  withTenantTransaction,
+  type Database,
+  type Executor,
+} from "@nexora/core";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { uuidv7 } from "uuidv7";
+import {
+  ehEntrada,
+  tipoDoEstorno,
+  type OrigemDeMovimento,
+  type TipoDeMovimento,
+} from "../domain/movimento.js";
+import { cabeNaUnidade } from "../domain/quantidade.js";
+import { balances, moves, warehouses } from "../schema/inventory.js";
+import { CATALOGO_DE_PRODUTOS, type CatalogoDeProdutos } from "./ports.js";
+
+/** Quem age. O escopo vem do token, nunca do corpo da requisicao. */
+export interface Ator {
+  readonly companyId: string;
+  readonly userId: string;
+  readonly ipAddress?: string;
+  readonly userAgent?: string;
+}
+
+export interface MovimentoRegistrado {
+  readonly id: string;
+  readonly kind: TipoDeMovimento;
+  readonly quantity: string;
+  readonly saldoDepois: string;
+}
+
+export interface EntradaDeMovimento {
+  readonly warehouseId: string;
+  readonly productId: string;
+  readonly kind: TipoDeMovimento;
+  readonly quantity: string;
+  readonly unitCost?: string | null;
+  readonly origin?: OrigemDeMovimento;
+  readonly referenceId?: string | null;
+  readonly notes?: string | null;
+  readonly occurredAt?: Date;
+}
+
+export interface LinhaDoHistorico {
+  readonly id: string;
+  readonly kind: TipoDeMovimento;
+  readonly quantity: string;
+  readonly unitCost: string | null;
+  readonly origin: string;
+  readonly notes: string | null;
+  readonly reversesId: string | null;
+  readonly occurredAt: Date;
+  readonly warehouseId: string;
+  readonly warehouseName: string;
+}
+
+/**
+ * Lancamento no livro de estoque.
+ *
+ * O servico NAO calcula saldo. Ele grava o movimento e le o saldo de volta; o
+ * calculo e do gatilho do banco (migration 0001). Essa separacao e o que faz o
+ * criterio de saida da fase ser verdade sob concorrencia: dois lancamentos
+ * simultaneos serializam no bloqueio da linha de saldo, e nenhum caminho da
+ * aplicacao consegue gravar um saldo que discorde do livro.
+ */
+@Injectable()
+export class MovimentosService {
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(CATALOGO_DE_PRODUTOS) private readonly catalogo: CatalogoDeProdutos,
+  ) {}
+
+  /** Lanca um movimento e devolve o saldo resultante. */
+  async registrar(ator: Ator, entrada: EntradaDeMovimento): Promise<MovimentoRegistrado> {
+    const produto = await this.catalogo.produto(ator.companyId, entrada.productId);
+    if (!produto) {
+      throw new NotFoundException("Produto não encontrado nesta empresa.");
+    }
+    // A unidade decide o que e uma quantidade legitima. Sem esta conferencia,
+    // 0,5 peca entra por uma importacao e a contagem nunca mais fecha.
+    if (!cabeNaUnidade(entrada.quantity, produto.casasDaUnidade)) {
+      throw new BadRequestException(
+        produto.casasDaUnidade === 0
+          ? "A unidade deste produto não aceita fração."
+          : `A unidade deste produto aceita no máximo ${produto.casasDaUnidade} casa(s) decimal(is).`,
+      );
+    }
+    if (!ehEntrada(entrada.kind) && entrada.unitCost) {
+      // Custo em saida seria um numero que ninguem usa: o que sai vale o custo
+      // medio. Aceita-lo em silencio faria alguem acreditar que ele foi
+      // considerado em algum lugar.
+      throw new BadRequestException("Saída não leva custo unitário: ela consome o custo médio.");
+    }
+
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        await this.exigirDeposito(escopo, entrada.warehouseId);
+
+        const id = uuidv7();
+        await escopo.insertInto(moves, {
+          id,
+          warehouseId: entrada.warehouseId,
+          productId: entrada.productId,
+          kind: entrada.kind,
+          quantity: entrada.quantity,
+          unitCost: entrada.unitCost ?? null,
+          origin: entrada.origin ?? "manual",
+          referenceId: entrada.referenceId ?? null,
+          notes: entrada.notes ?? null,
+          occurredAt: entrada.occurredAt ?? new Date(),
+          createdAt: new Date(),
+          createdBy: ator.userId,
+        });
+
+        const saldo = await this.saldoDe(
+          tx,
+          ator.companyId,
+          entrada.warehouseId,
+          entrada.productId,
+        );
+
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: `inventory.move.${entrada.kind}`,
+          entityType: "inventory_move",
+          entityId: id,
+          after: {
+            productId: entrada.productId,
+            warehouseId: entrada.warehouseId,
+            quantity: entrada.quantity,
+            saldoDepois: saldo,
+          },
+          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+          ...(ator.userAgent ? { userAgent: ator.userAgent } : {}),
+        });
+
+        return { id, kind: entrada.kind, quantity: entrada.quantity, saldoDepois: saldo };
+      },
+      ator.userId,
+    );
+  }
+
+  /**
+   * Estorna um movimento com OUTRO movimento.
+   *
+   * Nunca apagando nem editando o original - o banco recusaria os dois, e e de
+   * proposito. O estorno aponta para quem ele desfaz, e os dois aparecem no
+   * historico: a pergunta "por que este saldo mudou duas vezes" tem resposta.
+   */
+  async estornar(ator: Ator, movimentoId: string, motivo?: string): Promise<MovimentoRegistrado> {
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        const [original] = await escopo.selectFrom(moves, eq(moves.id, movimentoId)).limit(1);
+        if (!original) throw new NotFoundException("Movimento não encontrado nesta empresa.");
+
+        const linha = original as typeof moves.$inferSelect;
+
+        // Estornar um estorno duas vezes desfaria o desfazer, e o historico
+        // viraria um vaivem que ninguem consegue ler. Uma vez basta.
+        const [jaEstornado] = await tx
+          .select({ id: moves.id })
+          .from(moves)
+          .where(and(eq(moves.companyId, ator.companyId), eq(moves.reversesId, movimentoId)))
+          .limit(1);
+        if (jaEstornado) {
+          throw new BadRequestException("Este movimento já foi estornado.");
+        }
+
+        const id = uuidv7();
+        await escopo.insertInto(moves, {
+          id,
+          warehouseId: linha.warehouseId,
+          productId: linha.productId,
+          kind: tipoDoEstorno(linha.kind as TipoDeMovimento),
+          quantity: linha.quantity,
+          // O estorno de uma ENTRADA e uma saida, e saida nao leva custo: ela
+          // consome a media. Repetir o custo aqui a distorceria.
+          unitCost: null,
+          origin: "reversal",
+          reversesId: movimentoId,
+          notes: motivo ?? null,
+          occurredAt: new Date(),
+          createdAt: new Date(),
+          createdBy: ator.userId,
+        });
+
+        const saldo = await this.saldoDe(tx, ator.companyId, linha.warehouseId, linha.productId);
+
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: "inventory.move.reverse",
+          entityType: "inventory_move",
+          entityId: id,
+          before: { movimento: movimentoId, quantidade: linha.quantity },
+          after: { saldoDepois: saldo },
+          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+        });
+
+        return {
+          id,
+          kind: tipoDoEstorno(linha.kind as TipoDeMovimento),
+          quantity: linha.quantity,
+          saldoDepois: saldo,
+        };
+      },
+      ator.userId,
+    );
+  }
+
+  /** O historico de um produto, do mais recente para o mais antigo. */
+  async historico(
+    ator: Ator,
+    productId: string,
+    limite = 100,
+  ): Promise<readonly LinhaDoHistorico[]> {
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const linhas = await tx
+          .select({
+            id: moves.id,
+            kind: moves.kind,
+            quantity: moves.quantity,
+            unitCost: moves.unitCost,
+            origin: moves.origin,
+            notes: moves.notes,
+            reversesId: moves.reversesId,
+            occurredAt: moves.occurredAt,
+            warehouseId: moves.warehouseId,
+            warehouseName: warehouses.name,
+          })
+          .from(moves)
+          .innerJoin(warehouses, eq(warehouses.id, moves.warehouseId))
+          .where(and(eq(moves.companyId, ator.companyId), eq(moves.productId, productId)))
+          .orderBy(desc(moves.occurredAt), desc(moves.id))
+          .limit(limite);
+
+        return linhas.map((l) => ({ ...l, kind: l.kind as TipoDeMovimento }));
+      },
+      ator.userId,
+    );
+  }
+
+  /** O deposito existe, esta ativo e e desta empresa? */
+  private async exigirDeposito(escopo: ScopedDb, warehouseId: string): Promise<void> {
+    const [deposito] = await escopo
+      .selectFrom(warehouses, and(eq(warehouses.id, warehouseId), isNull(warehouses.deletedAt))!)
+      .limit(1);
+    if (!deposito) throw new NotFoundException("Depósito não encontrado nesta empresa.");
+    if (!(deposito as typeof warehouses.$inferSelect).isActive) {
+      throw new BadRequestException("Depósito inativo não recebe movimento.");
+    }
+  }
+
+  /** O saldo depois do movimento, lido de volta do banco - nunca calculado aqui. */
+  private async saldoDe(
+    tx: Executor,
+    companyId: string,
+    warehouseId: string,
+    productId: string,
+  ): Promise<string> {
+    const [saldo] = await tx
+      .select({ quantity: balances.quantity })
+      .from(balances)
+      .where(
+        and(
+          eq(balances.companyId, companyId),
+          eq(balances.warehouseId, warehouseId),
+          eq(balances.productId, productId),
+        ),
+      )
+      .limit(1);
+    return saldo?.quantity ?? "0";
+  }
+}

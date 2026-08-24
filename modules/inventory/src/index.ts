@@ -1,0 +1,23 @@
+export { default as manifest } from "./module.manifest.js";
+export * from "./domain/movimento.js";
+export * from "./domain/quantidade.js";
+export * from "./schema/index.js";
+export * from "./application/ports.js";
+export {
+  MovimentosService,
+  type Ator,
+  type EntradaDeMovimento,
+  type LinhaDoHistorico,
+  type MovimentoRegistrado,
+} from "./application/movimentos.service.js";
+export {
+  SaldosService,
+  type DivergenciaDeSaldo,
+  type LinhaDeSaldo,
+  type RelatorioDaReconciliacao,
+} from "./application/saldos.service.js";
+export {
+  DepositosService,
+  type DepositoResumo,
+  type EntradaDeDeposito,
+} from "./application/depositos.service.js";
