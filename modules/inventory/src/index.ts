@@ -3,6 +3,8 @@ export * from "./domain/movimento.js";
 export * from "./domain/quantidade.js";
 export * from "./schema/index.js";
 export * from "./application/ports.js";
+export * from "./api/estoque.dto.js";
+export { InventoryModule } from "./inventory.module.js";
 export {
   MovimentosService,
   type Ator,

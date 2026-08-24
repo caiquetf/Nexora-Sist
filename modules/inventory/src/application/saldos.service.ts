@@ -2,7 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import { withTenantTransaction, type Database } from "@nexora/core";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
-import { balances, moves, warehouses } from "../schema/inventory.js";
+import { balances, warehouses } from "../schema/inventory.js";
 import type { Ator } from "./movimentos.service.js";
 
 export interface LinhaDeSaldo {

@@ -1,0 +1,63 @@
+import { DATABASE } from "@nexora/api-kit";
+import { Global, Inject, Injectable, Module } from "@nestjs/common";
+import { withTenantTransaction, type Database } from "@nexora/core";
+import {
+  CATALOGO_DE_PRODUTOS,
+  type CatalogoDeProdutos,
+  type ProdutoDoCatalogo,
+} from "@nexora/module-inventory";
+import { products, units } from "@nexora/module-registry";
+import { and, eq, isNull } from "drizzle-orm";
+
+/**
+ * A ponte entre Estoque e Cadastros.
+ *
+ * Ela mora AQUI, e nao dentro de nenhum dos dois modulos, e essa e a regra
+ * inteira: um modulo nunca importa outro (MODULE_SYSTEM.md 6). O Estoque
+ * declara o que precisa saber - `CatalogoDeProdutos`, em
+ * `modules/inventory/src/application/ports.ts` - e a APLICACAO, que e o unico
+ * lugar cujo trabalho e saber quais pecas existem nesta instalacao, liga as
+ * duas pontas.
+ *
+ * Consequencia pratica: o Estoque compila, testa e roda com um dublê no lugar
+ * do Cadastros, e o dia em que o catalogo vier de outro modulo - ou de um
+ * sistema externo - troca-se este arquivo, e mais nada.
+ */
+@Injectable()
+export class CatalogoDoRegistry implements CatalogoDeProdutos {
+  constructor(@Inject(DATABASE) private readonly db: Database) {}
+
+  async produto(companyId: string, productId: string): Promise<ProdutoDoCatalogo | null> {
+    return withTenantTransaction(this.db, companyId, async (tx) => {
+      const [linha] = await tx
+        .select({ id: products.id, decimals: units.decimals })
+        .from(products)
+        .innerJoin(units, eq(units.id, products.unitId))
+        .where(
+          and(
+            eq(products.companyId, companyId),
+            eq(products.id, productId),
+            // Produto removido nao recebe movimento: o saldo dele ficaria
+            // pendurado num cadastro que sumiu da tela.
+            isNull(products.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      return linha ? { id: linha.id, casasDaUnidade: linha.decimals } : null;
+    });
+  }
+}
+
+/**
+ * Global porque o Estoque injeta o token sem importar este modulo.
+ *
+ * Se a ponte nao estiver registrada, a injecao falha na PARTIDA, e nao na
+ * primeira requisicao - que e onde se quer descobrir que faltou ligar um fio.
+ */
+@Global()
+@Module({
+  providers: [{ provide: CATALOGO_DE_PRODUTOS, useClass: CatalogoDoRegistry }],
+  exports: [CATALOGO_DE_PRODUTOS],
+})
+export class CatalogoModule {}

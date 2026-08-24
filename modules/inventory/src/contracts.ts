@@ -7,3 +7,4 @@
  */
 export * from "./domain/movimento.js";
 export * from "./domain/quantidade.js";
+export * from "./api/estoque.dto.js";

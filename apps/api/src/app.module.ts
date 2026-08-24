@@ -12,6 +12,8 @@ import { PermissionsModule } from "./permissions/permissions.module";
 import { AuditModule } from "./audit/audit.module";
 import { ExportModule } from "./export/export.module";
 import { RegistryModule } from "@nexora/module-registry";
+import { InventoryModule } from "@nexora/module-inventory";
+import { CatalogoModule } from "./estoque/catalogo.adapter";
 
 /**
  * Composicao da aplicacao.
@@ -50,6 +52,12 @@ import { RegistryModule } from "@nexora/module-registry";
     // registradas na PARTIDA, e a ativacao por empresa muda a resposta do
     // guard, nao a existencia da rota (MODULE_SYSTEM.md 5).
     RegistryModule,
+    InventoryModule,
+
+    // A ponte entre Estoque e Cadastros. Um modulo nunca importa outro: o
+    // Estoque declara a porta, e esta aplicacao - que conhece as duas pecas -
+    // a implementa. Ver `estoque/catalogo.adapter.ts`.
+    CatalogoModule,
   ],
 })
 export class AppModule implements NestModule {
