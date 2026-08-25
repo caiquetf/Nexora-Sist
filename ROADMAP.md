@@ -324,6 +324,11 @@ calculado. É o único teste que prova que os três módulos conversam: Vendas n
 importa Cadastros nem Estoque, fala com os dois por portas, e um fio solto ali
 não aparece em teste de módulo nenhum.
 
+O mesmo caminho roda também pelo NAVEGADOR, em `e2e/vendas.spec.ts`: os itens do
+orçamento viajam como listas paralelas num `<form>`, e nenhuma camada abaixo do
+navegador prova que o formulário real as monta na mesma ordem — foi exatamente
+esse o defeito do assistente de importação na Fase 5.
+
 ---
 
 ## Fase 8 — Financeiro (`finance`) (5–6 semanas)

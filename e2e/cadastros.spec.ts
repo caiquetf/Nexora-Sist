@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { entrar } from "./apoio";
+import { entrar, garantirDeposito, garantirUnidade } from "./apoio";
 
 /**
  * O modulo Cadastros pela tela.
@@ -34,21 +34,6 @@ function arquivoDoSistemaAntigo(prefixo: string): string {
     "utf8",
   );
   return caminho;
-}
-
-/**
- * Produto exige unidade, e a instalacao nasce sem nenhuma.
- *
- * Criada pela TELA, e nao pela API: e o primeiro passo real de quem acabou de
- * instalar, e se ele estiver quebrado nada mais do modulo funciona.
- */
-async function garantirUnidade(page: import("@playwright/test").Page): Promise<void> {
-  await page.goto("/categorias");
-  if (await page.getByText("UN — Unidade", { exact: false }).count()) return;
-  await page.getByLabel("Sigla").fill("UN");
-  await page.getByLabel("Nome", { exact: false }).first().fill("Unidade");
-  await page.getByRole("button", { name: "Criar unidade" }).click();
-  await expect(page.getByText("UN — Unidade", { exact: false })).toBeVisible();
 }
 
 test("importar um catalogo pela tela, do arquivo ate a lista", async ({ page }) => {
@@ -123,15 +108,7 @@ test("lancar entrada e ver o saldo, pela tela", async ({ page }) => {
   await page.getByRole("button", { name: "Cadastrar" }).click();
   await expect(page.getByRole("heading", { name: "Sabão em Pó 1,6kg" })).toBeVisible();
 
-  // Um deposito, se ainda nao houver.
-  await page.goto("/estoque/depositos");
-  if (!(await page.getByText("CD — Central").count())) {
-    await page.getByLabel(/^Filial/).selectOption({ index: 1 });
-    await page.getByLabel(/^Código/).fill("CD");
-    await page.getByLabel(/^Nome/).fill("Central");
-    await page.getByRole("button", { name: "Criar depósito" }).click();
-    await expect(page.getByRole("status")).toContainText("Depósito criado");
-  }
+  await garantirDeposito(page);
 
   await page.goto("/estoque");
   // A tela tem DOIS seletores de deposito - o filtro e o do lancamento -, e

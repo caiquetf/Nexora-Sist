@@ -43,7 +43,9 @@ abaixo:
   máquina de estados explícita e transições auditadas; duas numerações sem
   lacuna; preço congelado no documento; desconto, acréscimo, frete e comissão;
   reserva derivada dos pedidos confirmados; baixa e devolução de estoque pela
-  porta do módulo de Estoque.
+  porta do módulo de Estoque. As telas — lista com filtro por situação, ficha
+  com itens e trilha de transições, e o orçamento com itens — operáveis em
+  360px, com o caminho inteiro coberto no navegador.
 
 A fundação:
 

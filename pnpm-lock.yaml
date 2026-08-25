@@ -138,6 +138,9 @@ importers:
       '@nexora/module-registry':
         specifier: workspace:*
         version: link:../../modules/registry
+      '@nexora/module-sales':
+        specifier: workspace:*
+        version: link:../../modules/sales
       next:
         specifier: ^15.5.4
         version: 15.5.23(@playwright/test@1.62.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)

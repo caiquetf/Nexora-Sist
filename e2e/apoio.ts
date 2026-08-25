@@ -64,3 +64,33 @@ export async function culpadoDoTransbordo(page: Page): Promise<string | null> {
     return pior?.descricao ?? null;
   });
 }
+
+/**
+ * Produto exige unidade, e a instalacao nasce sem nenhuma.
+ *
+ * Criada pela TELA, e nao pela API: e o primeiro passo real de quem acabou de
+ * instalar, e se ele estiver quebrado nada mais dos modulos de negocio funciona.
+ */
+export async function garantirUnidade(page: Page): Promise<void> {
+  await page.goto("/categorias");
+  if (await page.getByText("UN — Unidade", { exact: false }).count()) return;
+  await page.getByLabel("Sigla").fill("UN");
+  await page.getByLabel("Nome", { exact: false }).first().fill("Unidade");
+  await page.getByRole("button", { name: "Criar unidade" }).click();
+  await expect(page.getByText("UN — Unidade", { exact: false })).toBeVisible();
+}
+
+/** Um deposito, se ainda nao houver. Criado pela tela, como o operador faria. */
+export async function garantirDeposito(page: Page): Promise<void> {
+  await page.goto("/estoque/depositos");
+  // A procura e pela LINHA da tabela, e nao pelo texto "CD — Central": codigo e
+  // nome sao celulas separadas, e a busca pela cadeia junta nunca encontrava
+  // nada - o ajudante recriava o deposito toda vez e so nao falhava porque um
+  // unico teste o chamava com o banco recem-limpo.
+  if (await page.getByRole("row").filter({ hasText: "Central" }).count()) return;
+  await page.getByLabel(/^Filial/).selectOption({ index: 1 });
+  await page.getByLabel(/^Código/).fill("CD");
+  await page.getByLabel(/^Nome/).fill("Central");
+  await page.getByRole("button", { name: "Criar depósito" }).click();
+  await expect(page.getByRole("status")).toContainText("Depósito criado");
+}
