@@ -93,8 +93,14 @@ export function ratearProporcional(montante: bigint, pesos: readonly bigint[]): 
     .map((_, i) => i)
     .sort((a, b) => (restos[a]! === restos[b]! ? a - b : restos[b]! > restos[a]! ? 1 : -1));
 
+  // `residuo` e sempre menor que o numero de pesos - e o resto de uma divisao
+  // por `soma` distribuido entre eles -, entao o `%` nunca da a volta na
+  // pratica. Ele fica como cinto de seguranca: se a aritmetica acima mudar e a
+  // sobra passar do tamanho da lista, o pior desfecho e uma unidade a mais na
+  // primeira linha, e nao um `undefined` somado a um BigInt.
   for (let k = 0; residuo > 0n; k += 1, residuo -= 1n) {
-    partes[ordem[k % ordem.length]!] += 1n;
+    const alvo = ordem[k % ordem.length] ?? 0;
+    partes[alvo] = (partes[alvo] ?? 0n) + 1n;
   }
 
   return negativo ? partes.map((p) => -p) : partes;
