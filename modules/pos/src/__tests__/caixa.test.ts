@@ -1,0 +1,744 @@
+import { and, eq, sql } from "drizzle-orm";
+import { uuidv7 } from "uuidv7";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { branches, companies, settings, type Database } from "@nexora/core";
+import { CaixaService, type Ator } from "../application/caixa.service.js";
+import { PreferenciasDoBalcaoService } from "../application/preferencias.service.js";
+import type {
+  CatalogoDoBalcao,
+  EstoqueDoBalcao,
+  FinanceiroDoBalcao,
+  ItemDoCupom,
+  ProdutoNoBalcao,
+  VendaDoBalcao,
+  VendasDoBalcao,
+} from "../application/ports.js";
+import { payments, sessions, terminals } from "../schema/pos.js";
+import { bancoAdmin, bancoApp, fecharBancos, limparTudo, urlDoApp } from "./support.js";
+import { createDatabase, createPool } from "@nexora/core";
+
+/**
+ * O turno de caixa, do fundo de troco ao fechamento.
+ *
+ * Dublês no lugar de Cadastros, Vendas e Financeiro: a regra que se quer
+ * exercitar e DESTE modulo - a ordem dos passos e a conta do fechamento -, e um
+ * teste que subisse os quatro modulos provaria as quatro coisas juntas e nao
+ * diria qual delas quebrou quando quebrasse.
+ *
+ * O banco, porem, e real e com o papel restrito: o indice unico parcial que
+ * impede duas sessoes abertas e os gatilhos que recusam movimento em caixa
+ * fechado sao metade da regra, e um dublê de banco esconderia exatamente a
+ * metade que mais importa.
+ */
+describe("o turno de caixa", () => {
+  let admin: Database;
+  let db: Database;
+  let servico: CaixaService;
+  let vendas: VendasDublê;
+  let financeiro: FinanceiroDublê;
+  let ator: Ator;
+  let filial: string;
+  let deposito: string;
+  let terminal: string;
+  let cliente: string;
+
+  /** O produto do balcao, indexado pelo codigo que o leitor entrega. */
+  const CATALOGO = new Map<string, ProdutoNoBalcao>();
+
+  const catalogo: CatalogoDoBalcao = {
+    async porCodigo(_companyId, codigo) {
+      return CATALOGO.get(codigo.trim().toUpperCase()) ?? null;
+    },
+    async cliente(_companyId, partnerId) {
+      return partnerId === cliente ? { id: cliente, name: "Consumidor" } : null;
+    },
+  };
+
+  const estoque: EstoqueDoBalcao = {
+    async depositoAtivo(_companyId, warehouseId) {
+      return warehouseId === deposito;
+    },
+  };
+
+  /** Registra o que recebeu, para o teste perguntar se a venda chegou a existir. */
+  class VendasDublê implements VendasDoBalcao {
+    vendidas: { id: string; numero: string; total: string; items: readonly ItemDoCupom[] }[] = [];
+    /** Liga para simular a recusa da venda - o caso em que nada vai para a gaveta. */
+    recusar = false;
+
+    async venderNoBalcao(
+      atorDaVenda: { companyId: string; userId: string },
+      venda: { readonly discount?: string | null; readonly items: readonly ItemDoCupom[] },
+    ): Promise<VendaDoBalcao> {
+      if (this.recusar) throw new Error("estoque insuficiente");
+      // O total sai dos precos do CATALOGO, como no modulo de Vendas: um total
+      // que viesse do cupom faria o teste concordar com o proprio erro.
+      const bruto = venda.items.reduce((soma, item) => {
+        const preco = Number(item.unitPrice ?? "0");
+        return soma + preco * Number(item.quantity) - Number(item.discount ?? "0");
+      }, 0);
+      const total = (bruto - Number(venda.discount ?? "0")).toFixed(2);
+      const registro = {
+        id: uuidv7(),
+        numero: `PED-${this.vendidas.length + 1}`,
+        total,
+        items: venda.items,
+      };
+
+      // O documento de verdade em `sales_orders`, e nao so um id devolvido:
+      // `pos_payments.sale_id` tem chave composta para
+      // `sales_orders (company_id, id)`, e um dublê que devolvesse id inventado
+      // faria o teste passar por cima da chave que existe justamente para
+      // impedir um pagamento apontar para venda de outra empresa.
+      await admin.execute(sql`
+        INSERT INTO sales_orders
+          (id, company_id, branch_id, order_number, customer_id, salesperson_id, status,
+           warehouse_id, items_total, total, issued_at, fulfilled_at)
+        VALUES
+          (${registro.id}, ${atorDaVenda.companyId}, ${filial}, ${registro.numero}, ${cliente},
+           ${atorDaVenda.userId}, 'fulfilled', ${deposito}, ${total}, ${total}, now(), now())
+      `);
+
+      this.vendidas.push(registro);
+      return { id: registro.id, numero: registro.numero, total: registro.total };
+    }
+
+    async detalhe(_ator: { companyId: string; userId: string }, saleId: string) {
+      const venda = this.vendidas.find((v) => v.id === saleId);
+      if (!venda) return null;
+      return {
+        numero: venda.numero,
+        total: venda.total,
+        items: venda.items.map((i) => ({
+          description: "Item",
+          unitCode: "UN",
+          quantity: i.quantity,
+          unitPrice: i.unitPrice ?? "0",
+          total: venda.total,
+        })),
+      };
+    }
+  }
+
+  class FinanceiroDublê implements FinanceiroDoBalcao {
+    baixados: { saleId: string; valorPago: string }[] = [];
+    /** Liga para simular Financeiro indisponivel: a venda NAO pode cair por isso. */
+    explodir = false;
+
+    async baixarVendaDoBalcao(
+      _ator: { companyId: string; userId: string },
+      venda: { saleId: string; valorPago: string; pagoEm: string },
+    ): Promise<boolean> {
+      if (this.explodir) throw new Error("financeiro fora do ar");
+      this.baixados.push({ saleId: venda.saleId, valorPago: venda.valorPago });
+      return true;
+    }
+  }
+
+  beforeAll(async () => {
+    admin = await bancoAdmin();
+    db = await bancoApp();
+  });
+  afterAll(fecharBancos);
+
+  beforeEach(async () => {
+    await limparTudo(admin);
+    vendas = new VendasDublê();
+    financeiro = new FinanceiroDublê();
+    servico = new CaixaService(
+      db,
+      catalogo,
+      estoque,
+      vendas,
+      financeiro,
+      new PreferenciasDoBalcaoService(db),
+    );
+
+    const [empresa] = await admin
+      .insert(companies)
+      .values({ legalName: "Acme Ltda", document: "11111111000111" })
+      .returning();
+    ator = { companyId: empresa!.id, userId: uuidv7() };
+
+    const [criada] = await admin
+      .insert(branches)
+      .values({ companyId: empresa!.id, code: "001", name: "Matriz", isHeadquarters: true })
+      .returning();
+    filial = criada!.id;
+
+    // Cenario dos OUTROS modulos em SQL cru, e nao pelos schemas deles: modulo
+    // nao importa modulo, e o teste de arquitetura confere isso tambem nos
+    // arquivos de teste. As chaves compostas sao reais - `pos_terminals`
+    // referencia `inventory_warehouses (company_id, id)`, e `pos_payments`
+    // referencia `sales_orders (company_id, id)` -, entao um id inventado seria
+    // recusado pelo banco. Que e exatamente o que se quer que ele faca.
+    deposito = uuidv7();
+    await admin.execute(sql`
+      INSERT INTO inventory_warehouses (id, company_id, branch_id, code, name, is_active)
+      VALUES (${deposito}, ${empresa!.id}, ${criada!.id}, 'DEP1', 'Depósito do balcão', true)
+    `);
+
+    cliente = uuidv7();
+    await admin.execute(sql`
+      INSERT INTO registry_partners (id, company_id, roles, person_type, legal_name)
+      VALUES (${cliente}, ${empresa!.id}, ARRAY['customer']::text[], 'individual', 'Consumidor')
+    `);
+
+    const { id } = await servico.criarTerminal(ator, {
+      branchId: filial,
+      code: "CX1",
+      name: "Caixa 1",
+      warehouseId: deposito,
+    });
+    terminal = id;
+
+    await servico.definirPreferencias(ator, cliente);
+
+    CATALOGO.clear();
+    CATALOGO.set("7891000100103", {
+      id: uuidv7(),
+      sku: "AGUA-500",
+      name: "Água 500ml",
+      unitCode: "UN",
+      casasDaUnidade: 0,
+      salePrice: "3.50",
+    });
+    CATALOGO.set("KG-BANANA", {
+      id: uuidv7(),
+      sku: "KG-BANANA",
+      name: "Banana",
+      unitCode: "KG",
+      casasDaUnidade: 3,
+      salePrice: "6.00",
+    });
+    CATALOGO.set("SEM-PRECO", {
+      id: uuidv7(),
+      sku: "SEM-PRECO",
+      name: "Produto sem preço",
+      unitCode: "UN",
+      casasDaUnidade: 0,
+      salePrice: null,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Abertura
+  // ---------------------------------------------------------------------------
+
+  it("abre o turno com o fundo de troco contado", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "150.00" });
+
+    expect(sessao.status).toBe("open");
+    expect(sessao.number).toBe("CX000001");
+    expect(sessao.openingAmount).toBe("150.000000");
+    // Aberta: o esperado ja e a conta, e o contado ainda nao existe.
+    expect(sessao.conferencia.esperado).toBe("150.000000");
+    expect(sessao.conferencia.contado).toBeNull();
+    // `null`, e nao zero: zero significaria "bateu", e nada foi contado ainda.
+    expect(sessao.conferencia.diferenca).toBeNull();
+  });
+
+  it("recusa a segunda abertura no mesmo terminal, com a mensagem que diz o que fazer", async () => {
+    await servico.abrir(ator, { terminalId: terminal, openingAmount: "100" });
+
+    await expect(
+      servico.abrir(ator, { terminalId: terminal, openingAmount: "100" }),
+    ).rejects.toThrow(/já tem um caixa aberto/i);
+
+    const abertas = await admin
+      .select()
+      .from(sessions)
+      .where(and(eq(sessions.companyId, ator.companyId), eq(sessions.status, "open")));
+    expect(abertas).toHaveLength(1);
+  });
+
+  it("dois cliques simultâneos abrem UM caixa só", async () => {
+    // Conexoes SEPARADAS de proposito: duas transacoes na mesma conexao apenas
+    // se enfileiram, e o que precisa ser exercitado e o indice unico parcial
+    // entre conexoes diferentes - que e o que acontece quando o operador clica
+    // duas vezes, ou quando dois terminais compartilham o mesmo login.
+    //
+    // Sem o indice, as duas leituras de "nao ha sessao aberta" passariam e o
+    // terminal ficaria com duas gavetas - nenhuma das quais fecharia.
+    const pools = [createPool(urlDoApp(), 2), createPool(urlDoApp(), 2)];
+    try {
+      const servicos = pools.map(
+        (pool) =>
+          new CaixaService(
+            createDatabase(pool),
+            catalogo,
+            estoque,
+            vendas,
+            financeiro,
+            new PreferenciasDoBalcaoService(createDatabase(pool)),
+          ),
+      );
+
+      const resultados = await Promise.allSettled(
+        servicos.map((s) => s.abrir(ator, { terminalId: terminal, openingAmount: "100" })),
+      );
+      expect(resultados.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(resultados.filter((r) => r.status === "rejected")).toHaveLength(1);
+
+      const abertas = await admin
+        .select()
+        .from(sessions)
+        .where(and(eq(sessions.companyId, ator.companyId), eq(sessions.status, "open")));
+      expect(abertas).toHaveLength(1);
+    } finally {
+      await Promise.all(pools.map((p) => p.end()));
+    }
+  });
+
+  it("aceita abrir de novo depois de fechar", async () => {
+    const primeira = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100" });
+    await servico.fechar(ator, primeira.id, { countedAmount: "100" });
+
+    const segunda = await servico.abrir(ator, { terminalId: terminal, openingAmount: "200" });
+    expect(segunda.id).not.toBe(primeira.id);
+    expect(segunda.status).toBe("open");
+  });
+
+  // ---------------------------------------------------------------------------
+  // Venda
+  // ---------------------------------------------------------------------------
+
+  it("vende no balcão, devolve o troco e leva o dinheiro para a gaveta", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50.00" });
+
+    const cupom = await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "2" }],
+      payments: [{ method: "cash", amount: "10.00" }],
+    });
+
+    // 2 x 3,50 = 7,00; pagou 10,00; troco 3,00.
+    expect(cupom.total).toBe("7.00");
+    expect(cupom.troco).toBe("3.000000");
+    expect(vendas.vendidas).toHaveLength(1);
+
+    const detalhe = await servico.detalhe(ator, sessao.id);
+    expect(detalhe.conferencia.vendasEmEspecie).toBe("10.000000");
+    expect(detalhe.conferencia.trocos).toBe("3.000000");
+    // 50 + 10 - 3 = 57: o que efetivamente ficou na gaveta.
+    expect(detalhe.conferencia.esperado).toBe("57.000000");
+  });
+
+  it("o pagamento eletrônico não entra na gaveta", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50.00" });
+
+    await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "2" }],
+      payments: [{ method: "debit", amount: "7.00", authorization: "AUT-9" }],
+    });
+
+    const detalhe = await servico.detalhe(ator, sessao.id);
+    expect(detalhe.conferencia.vendasEletronicas).toBe("7.000000");
+    expect(detalhe.conferencia.vendasEmEspecie).toBe("0.000000");
+    // A gaveta nao mudou: contar as vendas eletronicas faria toda sessao fechar
+    // com sobra do valor exato delas.
+    expect(detalhe.conferencia.esperado).toBe("50.000000");
+  });
+
+  it("no pagamento misto, o troco sai de uma linha só", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50.00" });
+
+    // 2 x 3,50 = 7,00: 4,00 no cartao e 5,00 em dinheiro; troco de 2,00.
+    const cupom = await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "2" }],
+      payments: [
+        { method: "credit", amount: "4.00" },
+        { method: "cash", amount: "5.00" },
+      ],
+    });
+    expect(cupom.troco).toBe("2.000000");
+
+    const linhas = await admin
+      .select()
+      .from(payments)
+      .where(eq(payments.sessionId, sessao.id))
+      .orderBy(payments.method);
+    const comTroco = linhas.filter((l) => Number(l.changeAmount) > 0);
+    // Reparti-lo entre as linhas faria a soma bater e a leitura de cada
+    // pagamento mentir sobre quanto voltou ao cliente.
+    expect(comTroco).toHaveLength(1);
+    expect(comTroco[0]!.method).toBe("cash");
+    expect(comTroco[0]!.changeAmount).toBe("2.000000");
+  });
+
+  it("recusa o cupom que o pagamento não cobre, e diz que a venda ficou sem pagamento", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50.00" });
+
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "2" }],
+        payments: [{ method: "cash", amount: "5.00" }],
+      }),
+    ).rejects.toThrow(/faltam 2\.000000/);
+
+    // A venda EXISTE - e a mensagem diz isso. Dinheiro na gaveta sem venda
+    // seria a sobra que ninguem explica; venda sem pagamento e uma pendencia
+    // visivel, que a conferencia do turno aponta.
+    expect(vendas.vendidas).toHaveLength(1);
+    const linhas = await admin.select().from(payments).where(eq(payments.sessionId, sessao.id));
+    expect(linhas).toHaveLength(0);
+  });
+
+  it("a venda recusada não põe nada na gaveta", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50.00" });
+    vendas.recusar = true;
+
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [{ method: "cash", amount: "3.50" }],
+      }),
+    ).rejects.toThrow(/estoque insuficiente/);
+
+    const linhas = await admin.select().from(payments).where(eq(payments.sessionId, sessao.id));
+    expect(linhas).toHaveLength(0);
+    const detalhe = await servico.detalhe(ator, sessao.id);
+    expect(detalhe.conferencia.esperado).toBe("50.000000");
+  });
+
+  it("o Financeiro fora do ar não derruba a venda", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50.00" });
+    financeiro.explodir = true;
+
+    // A mercadoria ja saiu com o cliente e o dinheiro ja esta na gaveta:
+    // recusar aqui deixaria o balcao parado por causa de um titulo.
+    const cupom = await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "1" }],
+      payments: [{ method: "cash", amount: "3.50" }],
+    });
+    expect(cupom.total).toBe("3.50");
+
+    const detalhe = await servico.detalhe(ator, sessao.id);
+    expect(detalhe.conferencia.esperado).toBe("53.500000");
+  });
+
+  it("recusa o código que não existe, sem criar venda", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50" });
+
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "NAO-EXISTE", quantity: "1" }],
+        payments: [{ method: "cash", amount: "10" }],
+      }),
+    ).rejects.toThrow(/Nenhum produto com o código "NAO-EXISTE"/);
+    expect(vendas.vendidas).toHaveLength(0);
+  });
+
+  it("recusa fração numa unidade que não aceita, ANTES de a venda existir", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50" });
+
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "1.5" }],
+        payments: [{ method: "cash", amount: "10" }],
+      }),
+    ).rejects.toThrow(/não aceita fração/);
+    // O Estoque tambem recusaria, mas ai a venda ja existiria e o balcao
+    // ficaria com um documento sem baixa.
+    expect(vendas.vendidas).toHaveLength(0);
+  });
+
+  it("aceita fração na unidade que tem casas decimais", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50" });
+
+    const cupom = await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "KG-BANANA", quantity: "1.250" }],
+      payments: [{ method: "cash", amount: "10.00" }],
+    });
+    expect(cupom.total).toBe("7.50");
+  });
+
+  it("recusa vender produto sem preço", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50" });
+
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "SEM-PRECO", quantity: "1" }],
+        payments: [{ method: "cash", amount: "10" }],
+      }),
+    ).rejects.toThrow(/não tem preço de venda/);
+    expect(vendas.vendidas).toHaveLength(0);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Consumidor padrao
+  // ---------------------------------------------------------------------------
+
+  it("sem consumidor padrão configurado, a venda exige o cliente", async () => {
+    await servico.definirPreferencias(ator, null);
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50" });
+
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [{ method: "cash", amount: "10" }],
+      }),
+    ).rejects.toThrow(/não configurou um consumidor padrão/);
+  });
+
+  it("com o consumidor padrão apagado do cadastro, diz o que consertar", async () => {
+    // Simula o parceiro removido depois de configurado: o dublê so reconhece o
+    // id atual, e a preferencia continua apontando para o antigo.
+    const antigo = cliente;
+    cliente = uuidv7();
+    await admin
+      .update(settings)
+      .set({ value: antigo })
+      .where(eq(settings.companyId, ator.companyId));
+
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50" });
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [{ method: "cash", amount: "10" }],
+      }),
+    ).rejects.toThrow(/não é mais um cliente ativo/);
+  });
+
+  it("recusa configurar como consumidor padrão quem não é cliente", async () => {
+    await expect(servico.definirPreferencias(ator, uuidv7())).rejects.toThrow(
+      /não é um cliente ativo/,
+    );
+  });
+
+  // ---------------------------------------------------------------------------
+  // Sangria e suprimento
+  // ---------------------------------------------------------------------------
+
+  it("suprimento soma e sangria subtrai", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+
+    await servico.movimentar(ator, sessao.id, {
+      kind: "supply",
+      amount: "50.00",
+      reason: "Reforço de troco",
+    });
+    const depois = await servico.movimentar(ator, sessao.id, {
+      kind: "withdrawal",
+      amount: "30.00",
+      reason: "Envio ao cofre",
+    });
+
+    expect(depois.conferencia.suprimentos).toBe("50.000000");
+    expect(depois.conferencia.sangrias).toBe("30.000000");
+    expect(depois.conferencia.esperado).toBe("120.000000");
+  });
+
+  it("recusa a sangria maior do que há na gaveta", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "40.00" });
+
+    await expect(
+      servico.movimentar(ator, sessao.id, {
+        kind: "withdrawal",
+        amount: "100.00",
+        reason: "Envio ao cofre",
+      }),
+    ).rejects.toThrow(/A gaveta tem 40\.000000/);
+  });
+
+  it("recusa movimento de valor zero", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "40.00" });
+
+    await expect(
+      servico.movimentar(ator, sessao.id, { kind: "supply", amount: "0", reason: "nada" }),
+    ).rejects.toThrow(/maior que zero/);
+  });
+
+  it("recusa sangria sem motivo", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "40.00" });
+
+    await expect(
+      servico.movimentar(ator, sessao.id, { kind: "withdrawal", amount: "10", reason: "   " }),
+    ).rejects.toThrow(/Informe o motivo/);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Fechamento
+  // ---------------------------------------------------------------------------
+
+  it("fecha gravando o esperado, o contado e a diferença", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+    await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "2" }],
+      payments: [{ method: "cash", amount: "10.00" }],
+    });
+
+    // Esperado: 100 + 10 - 3 = 107. Contou 105: falta de 2.
+    const fechada = await servico.fechar(ator, sessao.id, {
+      countedAmount: "105.00",
+      differenceReason: "Falta de 2,00 sem explicação",
+    });
+
+    expect(fechada.status).toBe("closed");
+    expect(fechada.conferencia.esperado).toBe("107.000000");
+    expect(fechada.conferencia.contado).toBe("105.000000");
+    expect(fechada.conferencia.diferenca).toBe("-2.000000");
+    expect(fechada.closedAt).not.toBeNull();
+  });
+
+  it("a conferência gravada não se recalcula quando um movimento muda depois", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+    await servico.movimentar(ator, sessao.id, {
+      kind: "supply",
+      amount: "20.00",
+      reason: "Reforço",
+    });
+    const fechada = await servico.fechar(ator, sessao.id, { countedAmount: "120.00" });
+    expect(fechada.conferencia.diferenca).toBe("0.000000");
+
+    // O fundo de troco corrigido no banco DEPOIS do fechamento nao pode
+    // reescrever a conferencia que o operador assinou. O esperado da sessao
+    // fechada sai da COLUNA gravada no fechamento; refazer a soma na leitura
+    // daria 999 + 20 = 1019, e a diferenca viraria uma falta de 899 num turno
+    // que fechou certo.
+    await admin.update(sessions).set({ openingAmount: "999.00" }).where(eq(sessions.id, sessao.id));
+
+    const relida = await servico.detalhe(ator, sessao.id);
+    expect(relida.conferencia.esperado).toBe("120.000000");
+    expect(relida.conferencia.diferenca).toBe("0.000000");
+  });
+
+  it("caixa fechado não aceita movimento nem venda", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+    await servico.fechar(ator, sessao.id, { countedAmount: "100.00" });
+
+    await expect(
+      servico.movimentar(ator, sessao.id, { kind: "supply", amount: "10", reason: "x" }),
+    ).rejects.toThrow(/está fechado/);
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [{ method: "cash", amount: "10" }],
+      }),
+    ).rejects.toThrow(/está fechado/);
+    // Nem a venda chegou a ser criada: a conferencia da sessao vem ANTES.
+    expect(vendas.vendidas).toHaveLength(0);
+  });
+
+  it("fechar duas vezes é recusado", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+    await servico.fechar(ator, sessao.id, { countedAmount: "100.00" });
+
+    await expect(servico.fechar(ator, sessao.id, { countedAmount: "999.00" })).rejects.toThrow(
+      /está fechado/,
+    );
+
+    const [linha] = await admin.select().from(sessions).where(eq(sessions.id, sessao.id));
+    expect(linha!.countedAmount).toBe("100.000000");
+  });
+
+  // ---------------------------------------------------------------------------
+  // Listagens
+  // ---------------------------------------------------------------------------
+
+  it("a sessão aberta do terminal é o que a tela do balcão pergunta", async () => {
+    expect(await servico.sessaoAberta(ator, terminal)).toBeNull();
+
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "10" });
+    const aberta = await servico.sessaoAberta(ator, terminal);
+    expect(aberta?.id).toBe(sessao.id);
+
+    await servico.fechar(ator, sessao.id, { countedAmount: "10" });
+    expect(await servico.sessaoAberta(ator, terminal)).toBeNull();
+  });
+
+  it("a lista de terminais diz qual já tem caixa aberto", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "10" });
+    const outro = await servico.criarTerminal(ator, {
+      branchId: filial,
+      code: "CX2",
+      name: "Caixa 2",
+      warehouseId: deposito,
+    });
+
+    const lista = await servico.listarTerminais(ator);
+    expect(lista.find((t) => t.id === terminal)?.sessaoAberta).toBe(sessao.id);
+    expect(lista.find((t) => t.id === outro.id)?.sessaoAberta).toBeNull();
+  });
+
+  it("o terminal sem depósito configurado recusa a venda, e diz por quê", async () => {
+    const [semDeposito] = await admin
+      .insert(terminals)
+      .values({
+        companyId: ator.companyId,
+        branchId: filial,
+        code: "CX9",
+        name: "Caixa sem depósito",
+        warehouseId: null,
+      })
+      .returning();
+
+    const sessao = await servico.abrir(ator, { terminalId: semDeposito!.id, openingAmount: "10" });
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [{ method: "cash", amount: "10" }],
+      }),
+    ).rejects.toThrow(/não tem depósito configurado/);
+    expect(vendas.vendidas).toHaveLength(0);
+  });
+
+  it("recusa cadastrar terminal com depósito que não existe, e diz por quê", async () => {
+    await expect(
+      servico.criarTerminal(ator, {
+        branchId: filial,
+        code: "CX8",
+        name: "Caixa 8",
+        warehouseId: uuidv7(),
+      }),
+    ).rejects.toThrow(/Depósito não encontrado/);
+  });
+
+  it("terminal desativado não abre caixa", async () => {
+    await admin.update(terminals).set({ isActive: false }).where(eq(terminals.id, terminal));
+
+    await expect(
+      servico.abrir(ator, { terminalId: terminal, openingAmount: "10" }),
+    ).rejects.toThrow(/desativado/);
+  });
+
+  // ---------------------------------------------------------------------------
+  // O que o BANCO garante - a metade adversaria
+  // ---------------------------------------------------------------------------
+
+  it("o banco recusa pagamento e movimento numa sessão fechada, mesmo por SQL cru", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+    await servico.fechar(ator, sessao.id, { countedAmount: "100.00" });
+
+    // Por fora do servico, direto na tabela, como uma rota nova distraida ou um
+    // script de correcao fariam. O gatilho e a barreira, e nao a conferencia da
+    // aplicacao.
+    await expect(
+      admin.execute(sql`
+        INSERT INTO pos_cash_movements (id, company_id, session_id, kind, amount, reason, occurred_at, created_at)
+        VALUES (${uuidv7()}, ${ator.companyId}, ${sessao.id}, 'supply', 10, 'por fora', now(), now())
+      `),
+    ).rejects.toThrow();
+
+    await expect(
+      admin.execute(sql`
+        INSERT INTO pos_payments (id, company_id, session_id, sale_id, method, amount, change_amount, occurred_at, created_at)
+        VALUES (${uuidv7()}, ${ator.companyId}, ${sessao.id}, ${uuidv7()}, 'cash', 10, 0, now(), now())
+      `),
+    ).rejects.toThrow();
+  });
+
+  it("o banco recusa alterar e apagar o que já entrou na gaveta", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+    await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "1" }],
+      payments: [{ method: "cash", amount: "3.50" }],
+    });
+
+    await expect(
+      admin.execute(sql`UPDATE pos_payments SET amount = 999 WHERE session_id = ${sessao.id}`),
+    ).rejects.toThrow();
+    await expect(
+      admin.execute(sql`DELETE FROM pos_payments WHERE session_id = ${sessao.id}`),
+    ).rejects.toThrow();
+  });
+});

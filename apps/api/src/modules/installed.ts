@@ -4,6 +4,7 @@ import { manifest as inventory } from "@nexora/module-inventory";
 import { manifest as finance } from "@nexora/module-finance";
 import { manifest as sales } from "@nexora/module-sales";
 import { manifest as purchases } from "@nexora/module-purchases";
+import { manifest as pos } from "@nexora/module-pos";
 
 /**
  * Modulos presentes nesta instalacao.
@@ -116,6 +117,12 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
   // recebimento ENTRA no outro. Uma compra que nao pode dar entrada em lugar
   // nenhum nao e uma compra.
   purchases,
+
+  // O PDV depende dos tres: bipa produto de Cadastros, tira do deposito de
+  // Estoque e registra a venda no documento de Vendas. Ele nao guarda venda
+  // propria - ter documento proprio criaria dois lugares para responder
+  // "quanto vendi hoje".
+  pos,
 
   // Financeiro depende de Cadastros (o titulo e de alguem) e conhece Vendas de
   // forma FRACA: ele funciona sozinho - lancamento manual, balancete - e ganha

@@ -1,0 +1,138 @@
+import { z } from "zod";
+import { ESTADOS_DA_SESSAO, FORMAS_DE_PAGAMENTO, TIPOS_DE_MOVIMENTO } from "../domain/caixa.js";
+
+/**
+ * O que entra pela borda HTTP no PDV.
+ *
+ * Dinheiro e quantidade chegam como STRING e continuam string ate o banco:
+ * `number` em JavaScript e ponto flutuante binario, e num caixa essa diferenca
+ * vira o centavo que nao fecha na conferencia do turno.
+ */
+
+const opcional = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => (v.length === 0 ? null : v))
+    .nullable()
+    .optional();
+
+const decimal = (rotulo: string) =>
+  z
+    .string()
+    .trim()
+    .refine(
+      (v) => v.length === 0 || /^\d+(\.\d{1,6})?$/.test(v),
+      `${rotulo}: use ponto e no máximo 6 casas`,
+    )
+    .transform((v) => (v.length === 0 ? null : v))
+    .nullable()
+    .optional();
+
+/** Valor obrigatorio e positivo: sangria de zero nao e movimento. */
+const valorPositivo = (rotulo: string) =>
+  z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,6})?$/, `${rotulo}: use ponto e no máximo 6 casas`)
+    .refine((v) => Number.parseFloat(v) > 0, `${rotulo} precisa ser maior que zero`);
+
+/** Valor obrigatorio que PODE ser zero: a gaveta pode abrir e fechar vazia. */
+const valorNaoNegativo = (rotulo: string) =>
+  z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,6})?$/, `${rotulo}: use ponto e no máximo 6 casas`);
+
+const quantidade = z
+  .string()
+  .trim()
+  .regex(/^\d+(\.\d{1,6})?$/, "quantidade: use ponto e no máximo 6 casas")
+  .refine((v) => Number.parseFloat(v) > 0, "a quantidade precisa ser maior que zero");
+
+export const ESTADO_DA_SESSAO = z.enum(ESTADOS_DA_SESSAO);
+export const TIPO_DE_MOVIMENTO = z.enum(TIPOS_DE_MOVIMENTO);
+export const FORMA_DE_PAGAMENTO = z.enum(FORMAS_DE_PAGAMENTO);
+
+export const openSessionSchema = z.object({
+  terminalId: z.uuid(),
+  /** O fundo de troco contado na abertura. Zero é legítimo. */
+  openingAmount: valorNaoNegativo("fundo de troco").optional().default("0"),
+  notes: opcional(2000),
+});
+export type OpenSessionInput = z.infer<typeof openSessionSchema>;
+
+export const cashMovementSchema = z.object({
+  kind: TIPO_DE_MOVIMENTO,
+  amount: valorPositivo("valor"),
+  // Obrigatorio, e nao opcional: uma sangria sem motivo e dinheiro que saiu com
+  // autorizacao e sem explicacao, e a conferencia nao distingue isso de desvio.
+  reason: z.string().trim().min(3, "informe o motivo").max(500),
+});
+export type CashMovementInput = z.infer<typeof cashMovementSchema>;
+
+export const closeSessionSchema = z.object({
+  countedAmount: valorNaoNegativo("valor contado"),
+  differenceReason: opcional(500),
+});
+export type CloseSessionInput = z.infer<typeof closeSessionSchema>;
+
+/**
+ * O item do cupom vem pelo CODIGO, e nao pelo id.
+ *
+ * E o que o leitor de codigo de barras entrega, e e o que o operador digita
+ * quando a etiqueta esta rasgada. Exigir um uuid aqui obrigaria a tela a
+ * resolver o produto antes de somar ao cupom - uma ida ao servidor por bipada,
+ * com a fila esperando.
+ */
+export const itemDoCupomSchema = z.object({
+  codigo: z.string().trim().min(1, "bipe ou digite o código").max(60),
+  quantity: quantidade,
+  discount: decimal("desconto"),
+});
+export type ItemDoCupomInput = z.infer<typeof itemDoCupomSchema>;
+
+export const pagamentoSchema = z.object({
+  method: FORMA_DE_PAGAMENTO,
+  amount: valorPositivo("valor"),
+  /** Autorização do cartão, id do pix: o que se cita quando a operadora contesta. */
+  authorization: opcional(120),
+});
+export type PagamentoInput = z.infer<typeof pagamentoSchema>;
+
+export const quickSaleSchema = z.object({
+  /** Em branco, usa o consumidor padrão da empresa. */
+  customerId: z.uuid().optional(),
+  discount: decimal("desconto"),
+  items: z.array(itemDoCupomSchema).min(1, "o cupom precisa de ao menos um item").max(500),
+  payments: z.array(pagamentoSchema).min(1, "informe como o cliente pagou").max(10),
+});
+export type QuickSaleInput = z.infer<typeof quickSaleSchema>;
+
+export const createTerminalSchema = z.object({
+  branchId: z.uuid(),
+  code: z.string().trim().min(1).max(20),
+  name: z.string().trim().min(1).max(120),
+  warehouseId: z.uuid().optional(),
+});
+export type CreateTerminalInput = z.infer<typeof createTerminalSchema>;
+
+export const listSessionsSchema = z.object({
+  terminalId: z.uuid().optional(),
+  status: ESTADO_DA_SESSAO.optional(),
+  limite: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type ListSessionsQuery = z.infer<typeof listSessionsSchema>;
+
+/**
+ * O consumidor padrao do balcao.
+ *
+ * `null` explicito e apagar a preferencia - e nao "nao mexa": a diferenca
+ * importa porque uma empresa que passa a identificar todo cliente precisa
+ * conseguir desligar o padrao, e um campo omitido nao expressa isso.
+ */
+export const posSettingsSchema = z.object({
+  defaultCustomerId: z.uuid().nullable(),
+});
+export type PosSettingsInput = z.infer<typeof posSettingsSchema>;

@@ -237,6 +237,157 @@ export class VendasService {
   }
 
   /**
+   * A venda de BALCAO: nasce concluida, num passo so.
+   *
+   * Existe para o PDV, e a razao e a mesma que faz um caixa ser um caixa: o
+   * cliente esta na frente, e o documento nao passa por orcamento nem por
+   * pedido - ele ja e a venda. Fazer o balcao chamar `criar` e depois duas
+   * transicoes seriam tres transacoes: uma queda de rede entre elas deixaria
+   * um orcamento pendurado no meio do movimento, e o operador nao tem como
+   * saber disso com a fila esperando.
+   *
+   * A ORDEM dos efeitos e a mesma de `mudarEstado`, e pelo mesmo motivo: o
+   * documento numa transacao, e o estoque e o titulo FORA dela, cada um no
+   * livro do seu modulo. Aninhá-los faria uma recusa de saldo desfazer a venda
+   * que ja aconteceu no balcao.
+   *
+   * Quem chama e a ponte do PDV, e nao a borda HTTP de Vendas: uma rota que
+   * criasse venda concluida sem passar pelo caixa seria um caminho de baixar
+   * estoque sem conferencia nenhuma.
+   */
+  async venderNoBalcao(ator: Ator, entrada: EntradaDeVenda): Promise<VendaDetalhe> {
+    const cliente = await this.catalogo.cliente(ator.companyId, entrada.customerId);
+    if (!cliente) throw new NotFoundException("Cliente não encontrado nesta empresa.");
+    if (entrada.items.length === 0) {
+      throw new BadRequestException("Uma venda sem itens não é uma venda.");
+    }
+    if (!entrada.warehouseId) {
+      throw new BadRequestException("O balcão precisa saber de qual depósito a mercadoria sai.");
+    }
+
+    const linhas = await this.montarItens(ator, entrada.items);
+    const totais = totaisDoDocumento(linhas, {
+      discount: entrada.discount ?? "0",
+      addition: entrada.addition ?? "0",
+      freight: entrada.freight ?? "0",
+    });
+    // Porta ANTES da transacao, sempre (CLAUDE.md, defeito 2).
+    await this.exigirDeposito(ator, entrada.warehouseId);
+
+    const id = await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        await this.exigirFilial(tx, ator, entrada.branchId);
+
+        // As DUAS numeracoes de uma vez. O balcao nao tem orcamento abandonado
+        // para proteger - o documento nasce vendido -, e emitir so a de pedido
+        // deixaria a venda sem o numero que o resto do sistema usa para
+        // identificar o documento antes de ele virar pedido.
+        const orcamento = await allocateNumber(tx, {
+          companyId: ator.companyId,
+          branchId: entrada.branchId,
+          series: "sales_quote",
+          prefix: "ORC",
+        });
+        const pedido = await allocateNumber(tx, {
+          companyId: ator.companyId,
+          branchId: entrada.branchId,
+          series: "sales_order",
+          prefix: "PED",
+        });
+
+        const agora = new Date();
+        const novo = uuidv7();
+        await escopo.insertInto(orders, {
+          id: novo,
+          branchId: entrada.branchId,
+          quoteNumber: orcamento.formatted,
+          orderNumber: pedido.formatted,
+          customerId: entrada.customerId,
+          salespersonId: entrada.salespersonId ?? ator.userId,
+          status: "fulfilled",
+          warehouseId: entrada.warehouseId,
+          itemsTotal: totais.itemsTotal,
+          discount: totais.discount,
+          addition: totais.addition,
+          freight: totais.freight,
+          total: totais.total,
+          commissionRate: entrada.commissionRate ?? null,
+          // Congelada aqui, como em `mudarEstado`: mudar a regra de comissao
+          // amanha nao reescreve o que ja foi pago.
+          commissionValue: entrada.commissionRate
+            ? comissaoDaVenda(totais, entrada.commissionRate)
+            : null,
+          notes: entrada.notes ?? null,
+          issuedAt: agora,
+          confirmedAt: agora,
+          fulfilledAt: agora,
+          createdBy: ator.userId,
+        });
+
+        for (const linha of linhas) {
+          await escopo.insertInto(orderItems, {
+            id: uuidv7(),
+            orderId: novo,
+            productId: linha.productId,
+            description: linha.description,
+            unitCode: linha.unitCode,
+            quantity: linha.quantity,
+            unitPrice: linha.unitPrice,
+            discount: linha.discount,
+            total: linha.total,
+            createdBy: ator.userId,
+          });
+        }
+
+        // O historico registra o salto, e nao um estado que nunca existiu: quem
+        // ler a ficha meses depois precisa ver que esta venda nasceu no balcao,
+        // e nao que alguem confirmou e concluiu em um segundo.
+        await this.registrarEvento(escopo, novo, null, "fulfilled", "Venda no balcão", ator);
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: "sales.order.counter_sale",
+          entityType: "sales_order",
+          entityId: novo,
+          after: { numero: pedido.formatted, total: totais.total, itens: linhas.length },
+          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+        });
+
+        return novo;
+      },
+      ator.userId,
+    );
+
+    // Os efeitos fora da transacao, na mesma ordem de `mudarEstado`.
+    await this.estoque.baixar(
+      ator,
+      id,
+      linhas.map((l) => ({
+        warehouseId: entrada.warehouseId!,
+        productId: l.productId,
+        quantity: l.quantity,
+      })),
+    );
+    await this.marcarBaixaAplicada(ator, id);
+
+    // A falha aqui NAO desfaz a venda: a mercadoria ja saiu com o cliente. O
+    // `doctor` financeiro acha a venda sem titulo, que e o modo de falha
+    // visivel - e este `catch` e o que faz a frase acima ser verdade.
+    await this.emitirTitulo(ator, id).catch((erro: unknown) => {
+      this.log.error(
+        `Venda de balcão ${id} concluída, mas o título não foi emitido: ${
+          erro instanceof Error ? erro.message : String(erro)
+        }`,
+      );
+    });
+
+    return this.detalhe(ator, id);
+  }
+
+  /**
    * Move o documento para o proximo estado, com o efeito que cada passo tem.
    *
    * UM metodo, e nao cinco: a tabela de transicoes e a mesma, o registro do

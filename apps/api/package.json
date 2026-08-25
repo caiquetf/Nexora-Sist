@@ -22,6 +22,7 @@
     "@nexora/core": "workspace:*",
     "@nexora/module-finance": "workspace:*",
     "@nexora/module-inventory": "workspace:*",
+    "@nexora/module-pos": "workspace:*",
     "@nexora/module-purchases": "workspace:*",
     "@nexora/module-registry": "workspace:*",
     "@nexora/module-sales": "workspace:*",
