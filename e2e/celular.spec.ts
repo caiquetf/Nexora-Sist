@@ -41,6 +41,13 @@ const TELAS = [
   // balcao, com o cliente esperando de pe do outro lado.
   { nome: "vendas", caminho: "/vendas", precisaDeSessao: true },
   { nome: "novo orcamento", caminho: "/vendas/nova", precisaDeSessao: true },
+  // Fase 8. Conferir o que vence hoje e uma tarefa de comeco de expediente, e
+  // ela acontece no telefone tanto quanto na mesa.
+  { nome: "titulos", caminho: "/financeiro/titulos", precisaDeSessao: true },
+  { nome: "novo titulo", caminho: "/financeiro/titulos/novo", precisaDeSessao: true },
+  { nome: "plano de contas", caminho: "/financeiro/contas", precisaDeSessao: true },
+  { nome: "balancete", caminho: "/financeiro/balancete", precisaDeSessao: true },
+  { nome: "fluxo de caixa", caminho: "/financeiro/caixa", precisaDeSessao: true },
 ] as const;
 
 for (const tela of TELAS) {

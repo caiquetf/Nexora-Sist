@@ -55,10 +55,18 @@ export default defineModule({
     nav: [
       {
         group: "Financeiro",
-        key: "lancamentos",
-        href: "/financeiro",
-        label: "Financeiro",
+        key: "titulos",
+        href: "/financeiro/titulos",
+        label: "Contas a pagar/receber",
         order: 70,
+        permission: "finance.entry.view",
+      },
+      {
+        group: "Financeiro",
+        key: "caixa",
+        href: "/financeiro/caixa",
+        label: "Fluxo de caixa",
+        order: 71,
         permission: "finance.entry.view",
       },
       {
@@ -66,7 +74,7 @@ export default defineModule({
         key: "balancete",
         href: "/financeiro/balancete",
         label: "Balancete",
-        order: 71,
+        order: 72,
         permission: "finance.entry.view",
       },
       {
@@ -74,7 +82,7 @@ export default defineModule({
         key: "contas",
         href: "/financeiro/contas",
         label: "Plano de contas",
-        order: 72,
+        order: 73,
         permission: "finance.account.manage",
       },
     ],

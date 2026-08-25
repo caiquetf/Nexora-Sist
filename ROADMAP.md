@@ -355,6 +355,18 @@ que o gerador sabe somar, e não que o sistema recusa o errado.
 > Partidas dobradas custam mais na Fase 8 e custam muito mais na Fase 20.
 > Não adiar.
 
+**Entregue:** razão de partidas dobradas garantido por constraint diferida;
+plano de contas hierárquico com natureza e lado normal; centros de custo;
+contas a pagar e receber com baixa total e parcial, desconto e juros em contas
+próprias; contas bancárias; fluxo de caixa realizado e previsto; conciliação
+por OFX e CSV, idempotente e conservadora no casamento automático; `doctor`
+financeiro; emissão automática de título ao concluir a venda; e as telas, em
+360px e cobertas no navegador.
+
+O ciclo do §37 do briefing fecha aqui: **login → cliente → produto → venda →
+baixa de estoque → título → pagamento**, com o razão fechando em zero em cada
+passo (`apps/api/src/__tests__/financeiro.e2e.test.ts`).
+
 ---
 
 ## Fase 9 — Compras (`purchases`) (3–4 semanas)

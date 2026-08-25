@@ -28,7 +28,7 @@ preparar("instalacao inicial", async ({ request }) => {
   const depois = await request.get(`${API}/bootstrap/status`);
   expect((await depois.json()).pending).toBe(false);
 
-  // Cadastros, Estoque e Vendas LIGADOS. As telas de um modulo so existem para a
+  // Cadastros, Estoque, Vendas e Financeiro LIGADOS. As telas de um modulo so existem para a
   // empresa que o ativou - e o criterio de 360px precisa alcancar as telas que
   // as fases de negocio acrescentaram, nao so as do nucleo.
   const entrada = await request.post(`${API}/auth/login`, {
@@ -37,7 +37,7 @@ preparar("instalacao inicial", async ({ request }) => {
   expect(entrada.status(), await entrada.text()).toBe(200);
   const { accessToken } = await entrada.json();
 
-  for (const moduleId of ["registry", "inventory", "sales"]) {
+  for (const moduleId of ["registry", "inventory", "sales", "finance"]) {
     const ativacao = await request.post(`${API}/modules/${moduleId}/activate`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });

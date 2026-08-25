@@ -22,8 +22,7 @@ contrata.
 
 ## Estado atual
 
-**Fases 0 a 7 concluídas, Fase 8 em andamento.** Quatro módulos de negócio de
-pé, sobre a fundação
+**Fases 0 a 8 concluídas.** Quatro módulos de negócio de pé, sobre a fundação
 abaixo:
 
 - **Cadastros (`registry`)** — clientes e fornecedores (PF/PJ/estrangeiro, com
@@ -56,7 +55,9 @@ abaixo:
   Contas a pagar e a receber com baixa total e parcial, contas bancárias, e a
   regra que amarra tudo: **título e baixa só existem com o lançamento no
   razão**, na mesma transação — o contas a receber e o balancete não podem
-  divergir porque são o mesmo fato.
+  divergir porque são o mesmo fato. Fluxo de caixa realizado e previsto,
+  conciliação bancária por OFX e CSV, e um `doctor` que procura o que não
+  deveria existir.
 
 A fundação:
 
