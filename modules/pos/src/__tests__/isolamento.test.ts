@@ -217,6 +217,21 @@ describe("isolamento e integridade do turno", () => {
       await expect(pagar(acme, sessao, venda, "cash", "50", "10")).resolves.toBeDefined();
     });
 
+    it("uma sessão fechada sem a conferência apurada", async () => {
+      // A migration 0002 fechou a metade que faltava: a leitura da sessao
+      // fechada devolve o esperado e a diferenca GRAVADOS, e com a coluna
+      // podendo ser nula a tela mostraria zero - que significa "bateu" - para
+      // um turno cuja conferencia nao existe.
+      const sessao = await abrirSessao(acme, cenarioAcme);
+      await expect(
+        admin.execute(sql`
+          UPDATE pos_sessions
+          SET status = 'closed', closed_at = now(), counted_amount = 100
+          WHERE id = ${sessao}
+        `),
+      ).rejects.toThrow();
+    });
+
     it("uma sessão fechada sem contagem", async () => {
       // Fechar sem conferir e o mesmo que nao ter fechado.
       const sessao = await abrirSessao(acme, cenarioAcme);

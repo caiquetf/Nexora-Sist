@@ -48,6 +48,16 @@ const TELAS = [
   { nome: "plano de contas", caminho: "/financeiro/contas", precisaDeSessao: true },
   { nome: "balancete", caminho: "/financeiro/balancete", precisaDeSessao: true },
   { nome: "fluxo de caixa", caminho: "/financeiro/caixa", precisaDeSessao: true },
+  // Fase 9. Quem confere a remessa faz isso na doca, com a nota numa mao e o
+  // telefone na outra - e nao sentado.
+  { nome: "compras", caminho: "/compras", precisaDeSessao: true },
+  { nome: "nova compra", caminho: "/compras/nova", precisaDeSessao: true },
+  { nome: "recebimentos pendentes", caminho: "/compras/recebimentos", precisaDeSessao: true },
+  // Fase 10. O PDV e o caso EXTREMO deste criterio: o aparelho do balcao e um
+  // Android de 360px, e a tela precisa caber com o cliente esperando.
+  { nome: "frente de caixa", caminho: "/pdv", precisaDeSessao: true },
+  { nome: "caixas", caminho: "/pdv/caixas", precisaDeSessao: true },
+  { nome: "terminais do pdv", caminho: "/pdv/terminais", precisaDeSessao: true },
 ] as const;
 
 for (const tela of TELAS) {

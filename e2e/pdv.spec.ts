@@ -70,12 +70,14 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
   await terminal.getByLabel(/^Nome/).fill(`Caixa ${marca}`);
   await terminal.getByLabel(/^Depósito/).selectOption({ index: 1 });
   await terminal.getByRole("button", { name: "Cadastrar" }).click();
-  await expect(page.getByRole("status")).toContainText("Terminal cadastrado");
+  await expect(terminal.getByRole("status")).toContainText("Terminal cadastrado");
 
   const preferencia = page.locator("form").filter({ hasText: "Consumidor padrão" });
   await preferencia.getByLabel(/^Cliente/).selectOption({ label: consumidor });
   await preferencia.getByRole("button", { name: "Salvar" }).click();
-  await expect(page.getByRole("status")).toContainText("Consumidor padrão definido");
+  // Escopado ao formulario: a pagina tem DOIS avisos - o do terminal recem
+  // cadastrado continua na tela -, e `getByRole` sem escopo pega o primeiro.
+  await expect(preferencia.getByRole("status")).toContainText("Consumidor padrão definido");
 
   // ABRIR o turno, com o fundo de troco contado.
   await page.goto("/pdv");
@@ -96,7 +98,7 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
   // COBRAR em dinheiro, com troco.
   await page.getByRole("button", { name: "Adicionar forma" }).click();
   await page.getByLabel("Valor pago").fill("10.00");
-  await expect(page.getByText("Troco").locator("..")).toContainText("R$ 3,00");
+  await expect(page.getByLabel("Troco a devolver")).toHaveText("R$ 3,00");
 
   await page.getByRole("button", { name: "Finalizar venda" }).click();
   const cupom = page.getByRole("region", { name: /^Venda PED/ });
@@ -154,6 +156,8 @@ test("o código que não existe não vira linha no cupom", async ({ page }) => {
 
   // Recusa VISIVEL, e nao linha em branco: afirmar que o produto nao existe
   // quando ele existe seria pior, e por isso a consulta e exata no banco.
-  await expect(page.getByRole("alert")).toContainText(/Nenhum produto com o código/);
+  // `p[role=alert]`, e nao `getByRole("alert")`: o anunciador de rota do Next e
+  // um `div[role=alert]` vazio que existe em toda pagina, e casaria junto.
+  await expect(page.locator('p[role="alert"]')).toContainText(/Nenhum produto com o código/);
   await expect(page.getByText("Bipe o primeiro produto")).toBeVisible();
 });

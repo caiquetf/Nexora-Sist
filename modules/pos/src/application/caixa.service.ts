@@ -373,9 +373,17 @@ export class CaixaService {
         `O pagamento não cobre a venda: faltam ${falta}. A venda ${venda.numero} foi registrada e está sem pagamento.`,
       );
     }
-    const troco = trocoDe(
-      entrada.payments.map((p) => ({ forma: p.method, valor: p.amount })),
-      venda.total,
+    // `trocoDe` recusa pagamento eletronico acima do total, com `RangeError` -
+    // cartao e pix nao devolvem troco. A venda JA EXISTE neste ponto, entao a
+    // recusa precisa dizer isso: sem a traducao, a resposta seria um 500 sem
+    // frase nenhuma, e o operador tentaria de novo criando a segunda venda.
+    const troco = comRecusaLegivel(
+      () =>
+        trocoDe(
+          entrada.payments.map((p) => ({ forma: p.method, valor: p.amount })),
+          venda.total,
+        ),
+      venda.numero,
     );
 
     await withTenantTransaction(
@@ -549,9 +557,7 @@ export class CaixaService {
             ? {
                 ...(await this.somasNaTransacao(tx, ator, sessionId)),
                 abertura: sessao.openingAmount,
-                esperado: sessao.expectedAmount ?? "0",
-                contado: sessao.countedAmount,
-                diferenca: sessao.differenceAmount,
+                ...conferenciaGravada(sessao),
               }
             : await this.conferenciaNaTransacao(tx, ator, sessao);
 
@@ -644,7 +650,11 @@ export class CaixaService {
     ator: Ator,
     filtro: { terminalId?: string; status?: EstadoDaSessao; limite?: number } = {},
   ): Promise<readonly SessaoResumo[]> {
-    const limite = Math.min(200, Math.max(1, filtro.limite ?? 50));
+    // `Number.isInteger`, e nao so a comparacao: `NaN < 1` e falso, `Math.max`
+    // devolve `NaN`, e `.limit(NaN)` nao e uma consulta - e o modo de falha e
+    // mudo o suficiente para custar horas (CLAUDE.md, armadilhas de JavaScript).
+    const pedido = Number.isInteger(filtro.limite) ? filtro.limite! : 50;
+    const limite = Math.min(200, Math.max(1, pedido));
     return withTenantTransaction(
       this.db,
       ator.companyId,
@@ -1019,6 +1029,51 @@ export class CaixaService {
       .where(and(eq(branches.companyId, ator.companyId), eq(branches.id, branchId)))
       .limit(1);
     if (!linha) throw new NotFoundException("Filial não encontrada nesta empresa.");
+  }
+}
+
+/**
+ * O esperado, o contado e a diferenca GRAVADOS no fechamento.
+ *
+ * A migration 0002 garante que os tres existem na sessao fechada, entao a
+ * ausencia aqui so acontece se alguem tiver contornado a constraint. E ai a
+ * resposta certa e dizer isso, e nao devolver zero: zero significa "bateu", e
+ * um turno sem conferencia nao bateu coisa nenhuma.
+ */
+function conferenciaGravada(sessao: typeof sessions.$inferSelect): {
+  esperado: string;
+  contado: string | null;
+  diferenca: string | null;
+} {
+  if (sessao.expectedAmount === null || sessao.differenceAmount === null) {
+    throw new Error(
+      `Caixa ${sessao.number} está fechado sem conferência gravada. O banco não deveria permitir isso (migration pos:0002).`,
+    );
+  }
+  return {
+    esperado: sessao.expectedAmount,
+    contado: sessao.countedAmount,
+    diferenca: sessao.differenceAmount,
+  };
+}
+
+/**
+ * Recusa do DOMINIO vira 400 com a frase escrita, e nao 500.
+ *
+ * O dominio recusa com `RangeError` porque nao conhece HTTP - e certo que seja
+ * assim. Sem esta traducao, a mensagem pensada para quem esta com o cliente na
+ * frente viraria "erro interno do servidor" (CLAUDE.md, defeito da Fase 9).
+ */
+function comRecusaLegivel<T>(calculo: () => T, numeroDaVenda: string): T {
+  try {
+    return calculo();
+  } catch (erro) {
+    if (erro instanceof RangeError) {
+      throw new BadRequestException(
+        `${erro.message} A venda ${numeroDaVenda} foi registrada e está sem pagamento.`,
+      );
+    }
+    throw erro;
   }
 }
 

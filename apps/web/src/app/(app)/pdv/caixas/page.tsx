@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 import type { CompanySummary } from "@nexora/contracts";
 import { chamarApi } from "../../../../lib/acoes";
 import { SemAcesso } from "../../../../shell/sem-acesso";
-import { Badge, Tabela, type Coluna } from "../../../../ui";
+import { ListaDeCaixas } from "./lista";
 import { mensagemDeRecusa } from "../recusa";
-import { dinheiro, type SessaoResumo } from "../tipos";
+import type { SessaoResumo } from "../tipos";
 
 export const metadata: Metadata = { title: "Caixas · NEXORA" };
 
@@ -44,50 +44,6 @@ export default async function CaixasPage({
 
   const moeda = empresa.ok ? empresa.data.baseCurrency : "BRL";
 
-  const colunas: readonly Coluna<SessaoResumo>[] = [
-    {
-      key: "number",
-      header: "Caixa",
-      celula: (s) => (
-        <Link href={`/pdv/caixas/${s.id}`} className="font-mono text-xs hover:underline">
-          {s.number}
-        </Link>
-      ),
-    },
-    { key: "terminal", header: "Terminal", celula: (s) => s.terminalName ?? "—" },
-    {
-      key: "abertura",
-      header: "Aberto em",
-      celula: (s) => new Date(s.openedAt).toLocaleString("pt-BR"),
-    },
-    {
-      key: "status",
-      header: "Situação",
-      celula: (s) =>
-        s.status === "open" ? (
-          <Badge tone="success">Aberto</Badge>
-        ) : (
-          <Badge tone="neutral">Fechado</Badge>
-        ),
-    },
-    {
-      key: "diferenca",
-      header: "Diferença",
-      numerico: true,
-      celula: (s) => {
-        // Aberto ainda não tem diferença: mostrar zero aqui diria "bateu" para
-        // um turno que ninguém contou.
-        if (s.differenceAmount === null) return <span className="text-text-muted">—</span>;
-        const valor = Number.parseFloat(s.differenceAmount);
-        return (
-          <span className={valor === 0 ? "" : "font-semibold text-danger"}>
-            {dinheiro(s.differenceAmount, moeda)}
-          </span>
-        );
-      },
-    },
-  ];
-
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -124,15 +80,7 @@ export default async function CaixasPage({
         ) : null}
       </form>
 
-      <Tabela
-        titulo="Turnos de caixa da empresa"
-        colunas={colunas}
-        linhas={lista.data}
-        chave={(s) => s.id}
-        filtrada={status !== ""}
-        vazio="Nenhum caixa aberto até agora."
-        vazioFiltrado="Nenhum caixa nesta situação."
-      />
+      <ListaDeCaixas sessoes={lista.data} moeda={moeda} filtrada={status !== ""} />
     </div>
   );
 }

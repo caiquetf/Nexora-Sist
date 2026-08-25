@@ -348,7 +348,13 @@ export function Balcao({
           </div>
           <div>
             <dt className="text-sm text-text-muted">{falta > 0 ? "Falta" : "Troco"}</dt>
-            <dd className="text-2xl">{dinheiro(deCentavos(falta > 0 ? falta : troco), moeda)}</dd>
+            {/* Rotulo proprio, e nao so o `dt`: "Troco" aparece tres vezes na
+                tela - aqui, no cupom da venda anterior e no texto do
+                fechamento -, e quem usa leitor de tela precisa saber QUAL
+                numero esta ouvindo. O teste de navegador usa o mesmo rotulo. */}
+            <dd className="text-2xl" aria-label={falta > 0 ? "Falta pagar" : "Troco a devolver"}>
+              {dinheiro(deCentavos(falta > 0 ? falta : troco), moeda)}
+            </dd>
           </div>
         </dl>
         <Button

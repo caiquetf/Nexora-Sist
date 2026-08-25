@@ -383,6 +383,31 @@ describe("o turno de caixa", () => {
     expect(linhas).toHaveLength(0);
   });
 
+  it("recusa cartão acima do total, e a recusa é legível", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50.00" });
+
+    // Cartao e pix nao devolvem troco: aceitar 50 no cartao numa venda de 3,50
+    // produziria uma sangria silenciosa que nao aparece em movimento nenhum.
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [{ method: "credit", amount: "50.00" }],
+      }),
+    ).rejects.toThrow(/não devolvem troco/);
+
+    // 400 com a frase, e nao 500: o `RangeError` do dominio nao chega cru a
+    // borda HTTP. E a mensagem diz que a venda existe, porque ela existe.
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [{ method: "credit", amount: "50.00" }],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    const linhas = await admin.select().from(payments).where(eq(payments.sessionId, sessao.id));
+    expect(linhas).toHaveLength(0);
+  });
+
   it("a venda recusada não põe nada na gaveta", async () => {
     const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50.00" });
     vendas.recusar = true;

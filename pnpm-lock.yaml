@@ -337,9 +337,6 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@nexora/module-inventory':
-        specifier: workspace:*
-        version: link:../inventory
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
