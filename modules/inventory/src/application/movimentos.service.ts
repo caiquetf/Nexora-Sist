@@ -47,6 +47,16 @@ export interface EntradaDeMovimento {
   readonly occurredAt?: Date;
 }
 
+/** Uma linha do lancamento em lote: o movimento, sem o deposito repetido. */
+export interface LinhaDoLote {
+  readonly warehouseId: string;
+  readonly productId: string;
+  readonly kind: TipoDeMovimento;
+  readonly quantity: string;
+  readonly unitCost?: string | null;
+  readonly notes?: string | null;
+}
+
 export interface EntradaDeTransferencia {
   readonly origemId: string;
   readonly destinoId: string;
@@ -161,6 +171,109 @@ export class MovimentosService {
         });
 
         return { id, kind: entrada.kind, quantity: entrada.quantity, saldoDepois: saldo };
+      },
+      ator.userId,
+    ).catch(conflitoDeSaldo);
+  }
+
+  /**
+   * Lanca VARIOS movimentos numa transacao so.
+   *
+   * A alternativa - um `registrar` por linha - parece igual e nao e: se a
+   * terceira linha for recusada por saldo, as duas primeiras ja estao gravadas
+   * e commitadas, e a mercadoria delas sumiu do sistema no meio de uma entrega.
+   * Foi exatamente esse o defeito que a baixa de venda tinha.
+   *
+   * Ou tudo entra no livro, ou nada entra. O saldo de cada linha e lido depois
+   * da gravacao dela, como em `registrar`: quem calcula continua sendo o
+   * gatilho do banco, e duas linhas do MESMO produto no mesmo lote acumulam
+   * corretamente porque a segunda le o saldo que a primeira ja produziu.
+   */
+  async registrarLote(
+    ator: Ator,
+    linhas: readonly LinhaDoLote[],
+    comum: { origin?: OrigemDeMovimento; referenceId?: string | null; occurredAt?: Date } = {},
+  ): Promise<readonly MovimentoRegistrado[]> {
+    if (linhas.length === 0) return [];
+
+    // As conferencias acontecem ANTES de abrir a transacao, e numa consulta so:
+    // a porta abre a propria transacao, e chama-la de dentro desta pegaria uma
+    // segunda conexao do pool enquanto esta segura a primeira - dez requisicoes
+    // simultaneas travariam a API para sempre.
+    const produtos = await this.catalogo.produtos(
+      ator.companyId,
+      linhas.map((l) => l.productId),
+    );
+    for (const linha of linhas) {
+      const produto = produtos.get(linha.productId);
+      if (!produto) throw new NotFoundException("Produto não encontrado nesta empresa.");
+      if (!cabeNaUnidade(linha.quantity, produto.casasDaUnidade)) {
+        throw new BadRequestException(
+          produto.casasDaUnidade === 0
+            ? "A unidade deste produto não aceita fração."
+            : `A unidade deste produto aceita no máximo ${produto.casasDaUnidade} casa(s) decimal(is).`,
+        );
+      }
+      if (!ehEntrada(linha.kind) && linha.unitCost) {
+        throw new BadRequestException("Saída não leva custo unitário: ela consome o custo médio.");
+      }
+    }
+
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        const depositos = new Set(linhas.map((l) => l.warehouseId));
+        for (const warehouseId of depositos) await this.exigirDeposito(escopo, warehouseId);
+
+        const registrados: MovimentoRegistrado[] = [];
+        for (const linha of linhas) {
+          const id = uuidv7();
+          await escopo.insertInto(moves, {
+            id,
+            warehouseId: linha.warehouseId,
+            productId: linha.productId,
+            kind: linha.kind,
+            quantity: linha.quantity,
+            unitCost: linha.unitCost ?? null,
+            origin: comum.origin ?? "manual",
+            referenceId: comum.referenceId ?? null,
+            notes: linha.notes ?? null,
+            occurredAt: comum.occurredAt ?? new Date(),
+            createdAt: new Date(),
+            createdBy: ator.userId,
+          });
+
+          const saldo = await this.saldoDe(tx, ator.companyId, linha.warehouseId, linha.productId);
+          registrados.push({ id, kind: linha.kind, quantity: linha.quantity, saldoDepois: saldo });
+        }
+
+        // UM registro de auditoria para o lote, e nao um por linha: o lote e um
+        // ato so - "a venda tal baixou o estoque" -, e N linhas na trilha
+        // esconderiam o ato dentro do detalhe.
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: "inventory.move.batch",
+          entityType: "inventory_move",
+          entityId: comum.referenceId ?? registrados[0]!.id,
+          after: {
+            origin: comum.origin ?? "manual",
+            linhas: registrados.map((m, i) => ({
+              id: m.id,
+              productId: linhas[i]!.productId,
+              warehouseId: linhas[i]!.warehouseId,
+              kind: m.kind,
+              quantity: m.quantity,
+              saldoDepois: m.saldoDepois,
+            })),
+          },
+          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+          ...(ator.userAgent ? { userAgent: ator.userAgent } : {}),
+        });
+
+        return registrados;
       },
       ator.userId,
     ).catch(conflitoDeSaldo);

@@ -49,6 +49,29 @@ export class CatalogoDoRegistry implements CatalogoDeProdutos {
     });
   }
 
+  async produtos(
+    companyId: string,
+    productIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ProdutoDoCatalogo>> {
+    if (productIds.length === 0) return new Map();
+
+    return withTenantTransaction(this.db, companyId, async (tx) => {
+      const linhas = await tx
+        .select({ id: products.id, decimals: units.decimals })
+        .from(products)
+        .innerJoin(units, eq(units.id, products.unitId))
+        .where(
+          and(
+            eq(products.companyId, companyId),
+            inArray(products.id, [...new Set(productIds)]),
+            isNull(products.deletedAt),
+          ),
+        );
+
+      return new Map(linhas.map((l) => [l.id, { id: l.id, casasDaUnidade: l.decimals }]));
+    });
+  }
+
   async paraExibir(
     companyId: string,
     productIds: readonly string[],

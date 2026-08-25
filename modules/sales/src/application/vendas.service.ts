@@ -1,23 +1,35 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import {
   ScopedDb,
   allocateNumber,
+  branches,
   recordAudit,
   withTenantTransaction,
   type Database,
   type Executor,
 } from "@nexora/core";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import {
+  ESTADOS_QUE_RESERVAM,
   aceitaEdicao,
   baixouEstoque,
   podeIrPara,
-  reservaEstoque,
   type EstadoDaVenda,
 } from "../domain/estado.js";
-import { comissaoDaVenda, totaisDoDocumento, totalDoItem } from "../domain/totais.js";
+import {
+  comissaoDaVenda,
+  somarDecimais,
+  totaisDoDocumento,
+  totalDoItem,
+} from "../domain/totais.js";
 import { orderEvents, orderItems, orders } from "../schema/sales.js";
 import {
   CATALOGO_PARA_VENDA,
@@ -96,6 +108,8 @@ export interface VendaDetalhe extends VendaResumo {
   }[];
   /** Para onde este documento pode ir a partir daqui. */
   readonly proximos: readonly EstadoDaVenda[];
+  /** Concluida, mas a mercadoria ainda nao saiu: a baixa foi recusada e cabe retomar. */
+  readonly baixaPendente: boolean;
 }
 
 export interface PaginaDeVendas {
@@ -139,13 +153,19 @@ export class VendasService {
       addition: entrada.addition ?? "0",
       freight: entrada.freight ?? "0",
     });
+    // Tudo que passa por uma PORTA acontece antes de abrir a transacao. A porta
+    // abre a transacao dela, e chama-la de dentro desta pegaria uma segunda
+    // conexao do pool enquanto esta segura a primeira: com `max` conexoes e
+    // nenhum tempo limite de espera, `max` requisicoes simultaneas travam a API
+    // para sempre - sem erro, sem log, sem voltar.
+    if (entrada.warehouseId) await this.exigirDeposito(ator, entrada.warehouseId);
 
     const id = await withTenantTransaction(
       this.db,
       ator.companyId,
       async (tx) => {
         const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
-        if (entrada.warehouseId) await this.exigirDeposito(ator, entrada.warehouseId);
+        await this.exigirFilial(tx, ator, entrada.branchId);
 
         // O numero do ORCAMENTO sai aqui; o de pedido so quando ele virar
         // pedido. Ver a nota sobre as duas numeracoes na migration.
@@ -224,15 +244,23 @@ export class VendasService {
     destino: EstadoDaVenda,
     motivo?: string | null,
   ): Promise<VendaDetalhe> {
-    const { itens, atual } = await withTenantTransaction(
+    const { itens, atual, jaBaixou } = await withTenantTransaction(
       this.db,
       ator.companyId,
       async (tx) => {
         const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
         const venda = await this.exigirVenda(tx, ator, id, true);
         const atual = venda.status as EstadoDaVenda;
+        const jaBaixou = venda.stockAppliedAt !== null;
 
-        if (!podeIrPara(atual, destino)) {
+        // A UNICA transicao para si mesma, e ela existe por uma janela real: o
+        // status e gravado aqui e a baixa acontece depois, na transacao do
+        // outro modulo. Se a baixa for recusada - saldo insuficiente, rede -, o
+        // documento fica concluido sem movimento nenhum. Sem esta retomada nao
+        // havia caminho de volta pela API: so consertando no banco.
+        const retomada = atual === "fulfilled" && destino === "fulfilled" && !jaBaixou;
+
+        if (!retomada && !podeIrPara(atual, destino)) {
           throw new BadRequestException(`Uma venda em "${atual}" não pode ir para "${destino}".`);
         }
 
@@ -264,8 +292,11 @@ export class VendasService {
               "Escolha o depósito de onde a mercadoria sai antes de concluir a venda.",
             );
           }
-          campos.fulfilledAt = new Date();
-          if (venda.commissionRate) {
+          // Na retomada, o instante do fechamento e a comissao ja foram
+          // congelados na primeira tentativa. Reescreve-los moveria a data de
+          // uma venda que fechou ontem para hoje.
+          if (!retomada) campos.fulfilledAt = new Date();
+          if (!retomada && venda.commissionRate) {
             // Congelada no fechamento: mudar a regra amanha nao reescreve o que
             // ja foi pago.
             campos.commissionValue = comissaoDaVenda(
@@ -298,6 +329,8 @@ export class VendasService {
 
         return {
           atual,
+          jaBaixou,
+          retomada,
           itens: linhas.map((l) => ({
             warehouseId: venda.warehouseId!,
             productId: l.productId,
@@ -319,8 +352,15 @@ export class VendasService {
     // - estoque baixado e documento em aberto - some.
     if (destino === "fulfilled") {
       await this.estoque.baixar(ator, id, itens);
+      // So depois que a baixa passou. Marcar antes faria a coluna dizer que a
+      // mercadoria saiu quando ela nao saiu - e a devolucao acreditaria nela.
+      await this.marcarBaixaAplicada(ator, id);
     }
-    if (destino === "returned" && baixouEstoque(atual)) {
+    // Devolve o que de fato SAIU, e nao o que o status sugere. Uma venda
+    // concluida cuja baixa foi recusada tem itens no documento e nenhum
+    // movimento no livro: mandar as linhas dela de volta criaria mercadoria do
+    // nada, na propria rotina que existe para desfazer.
+    if (destino === "returned" && baixouEstoque(atual) && jaBaixou) {
       await this.estoque.devolver(ator, id, itens);
     }
 
@@ -328,7 +368,7 @@ export class VendasService {
   }
 
   async detalhe(ator: Ator, id: string): Promise<VendaDetalhe> {
-    return withTenantTransaction(
+    const documento = await withTenantTransaction(
       this.db,
       ator.companyId,
       async (tx) => {
@@ -343,15 +383,12 @@ export class VendasService {
           .where(and(eq(orderEvents.companyId, ator.companyId), eq(orderEvents.orderId, id)))
           .orderBy(orderEvents.occurredAt);
 
-        const cliente = await this.catalogo.cliente(ator.companyId, venda.customerId);
-
         return {
           id: venda.id,
           quoteNumber: venda.quoteNumber,
           orderNumber: venda.orderNumber,
           branchId: venda.branchId,
           customerId: venda.customerId,
-          customerName: cliente?.name ?? "(cliente removido do cadastro)",
           salespersonId: venda.salespersonId,
           warehouseId: venda.warehouseId,
           status: venda.status as EstadoDaVenda,
@@ -380,16 +417,54 @@ export class VendasService {
             reason: e.reason,
             occurredAt: e.occurredAt,
           })),
-          proximos: destinosPermitidos(venda.status as EstadoDaVenda),
+          // A retomada da baixa entra aqui, e nao na tabela do dominio: ela
+          // nao e uma transicao de estado - o estado nao muda -, e sim o efeito
+          // que faltou. Sem oferece-la, o conserto existiria so pela API, e a
+          // pessoa que ve "Vendido" sem estoque baixado nao teria botao nenhum.
+          proximos:
+            venda.status === "fulfilled" && venda.stockAppliedAt === null
+              ? (["fulfilled", ...destinosPermitidos(venda.status as EstadoDaVenda)] as const)
+              : destinosPermitidos(venda.status as EstadoDaVenda),
+          baixaPendente: venda.status === "fulfilled" && venda.stockAppliedAt === null,
         };
       },
       ator.userId,
     );
+
+    // O nome do cliente mora em OUTRO modulo, e so se chega nele pela porta -
+    // que abre a transacao dela. Por isso a leitura acontece DEPOIS que esta
+    // fechou: pedir uma segunda conexao do pool enquanto se segura a primeira e
+    // o caminho para travar a API inteira sob carga.
+    const cliente = await this.catalogo.cliente(ator.companyId, documento.customerId);
+    return { ...documento, customerName: cliente?.name ?? "(cliente removido do cadastro)" };
   }
 
   /** O documento so aceita edicao enquanto e proposta. */
-  async atualizar(ator: Ator, id: string, entrada: EntradaDeVenda): Promise<VendaDetalhe> {
+  /**
+   * `podeDarDesconto` chega como parametro, e nao e lido de dentro: o modulo nao
+   * conhece o portao de permissoes da aplicacao. Quem sabe e a borda HTTP.
+   */
+  async atualizar(
+    ator: Ator,
+    id: string,
+    entrada: EntradaDeVenda,
+    podeDarDesconto = true,
+  ): Promise<VendaDetalhe> {
+    // As MESMAS conferencias de `criar`. Um caminho de escrita que confere e
+    // outro que nao confere e como nao conferir: basta usar o segundo. Aqui a
+    // falta deixava um PUT apontar a venda para um fornecedor, para um parceiro
+    // removido do cadastro, ou para um id de outra empresa - este ultimo virava
+    // 500 de chave estrangeira, e nao um "nao encontrado".
+    const cliente = await this.catalogo.cliente(ator.companyId, entrada.customerId);
+    if (!cliente) throw new NotFoundException("Cliente não encontrado nesta empresa.");
+    if (entrada.items.length === 0) {
+      throw new BadRequestException("Um orçamento sem itens não é uma proposta.");
+    }
+
     const linhas = await this.montarItens(ator, entrada.items);
+    // Antes da transacao, pelo mesmo motivo de `criar`: porta nao se chama de
+    // dentro de transacao.
+    if (entrada.warehouseId) await this.exigirDeposito(ator, entrada.warehouseId);
     const totais = totaisDoDocumento(linhas, {
       discount: entrada.discount ?? "0",
       addition: entrada.addition ?? "0",
@@ -402,6 +477,25 @@ export class VendasService {
       async (tx) => {
         const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
         const venda = await this.exigirVenda(tx, ator, id, true);
+        await this.exigirFilial(tx, ator, entrada.branchId);
+
+        // Desconto ja concedido nao se apaga por descuido.
+        //
+        // A conferencia da borda so olhava o que VINHA no corpo: mandar
+        // desconto zero passava livre, e zerar um desconto que a gerencia
+        // aprovou aumenta o total do documento em silencio. Pior pela tela: sem
+        // a permissao os campos somem, o formulario envia vazio, e editar a
+        // quantidade de um item apagava o desconto sem que ninguem pedisse.
+        //
+        // Recusar, e nao preservar: os itens sao substituidos inteiros e nao ha
+        // identidade estavel para casar linha antiga com linha nova, entao
+        // "preservar o desconto do item" seria adivinhacao.
+        if (!podeDarDesconto && (await this.temDesconto(tx, ator, id, venda.discount))) {
+          throw new ForbiddenException(
+            "Este orçamento tem desconto concedido. Só quem pode conceder desconto pode editá-lo.",
+          );
+        }
+
         if (!aceitaEdicao(venda.status as EstadoDaVenda)) {
           // Editar um pedido confirmado mudaria o que o cliente aceitou;
           // editar uma venda mudaria o que ja saiu do deposito.
@@ -409,13 +503,16 @@ export class VendasService {
             "Só um orçamento aceita edição. Cancele e emita um novo documento.",
           );
         }
-        if (entrada.warehouseId) await this.exigirDeposito(ator, entrada.warehouseId);
 
         await escopo.update(
           orders,
           {
             updatedBy: ator.userId,
             customerId: entrada.customerId,
+            // A filial estava no schema, no formulario e na tela - e nunca era
+            // gravada. Trocar a filial de um orcamento simplesmente nao fazia
+            // nada, sem erro e sem aviso.
+            branchId: entrada.branchId,
             warehouseId: entrada.warehouseId ?? null,
             salespersonId: entrada.salespersonId ?? venda.salespersonId,
             commissionRate: entrada.commissionRate ?? null,
@@ -449,6 +546,20 @@ export class VendasService {
             createdBy: ator.userId,
           });
         }
+
+        // A edicao reescreve precos, itens e totais - e nao deixava rastro
+        // nenhum, enquanto todo o resto do sistema audita a alteracao. "Por que
+        // este orcamento mudou de valor" nao tinha resposta em lugar nenhum.
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: "sales.order.update",
+          entityType: "sales_order",
+          entityId: id,
+          before: { total: venda.total, itemsTotal: venda.itemsTotal, discount: venda.discount },
+          after: { total: totais.total, itemsTotal: totais.itemsTotal, discount: totais.discount },
+          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+        });
       },
       ator.userId,
     );
@@ -463,7 +574,7 @@ export class VendasService {
     const page = Math.max(1, filtro.page ?? 1);
     const pageSize = Math.min(200, Math.max(1, filtro.pageSize ?? 25));
 
-    return withTenantTransaction(
+    const pagina = await withTenantTransaction(
       this.db,
       ator.companyId,
       async (tx) => {
@@ -480,14 +591,6 @@ export class VendasService {
           .limit(pageSize)
           .offset((page - 1) * pageSize);
 
-        // Um por cliente DISTINTO, e nao um por linha: uma pagina de 25 vendas
-        // do mesmo cliente faria 25 idas ao catalogo para a mesma resposta.
-        const clientes = new Map<string, string>();
-        for (const customerId of new Set(linhas.map((l) => l.customerId))) {
-          const cliente = await this.catalogo.cliente(ator.companyId, customerId);
-          clientes.set(customerId, cliente?.name ?? "(cliente removido do cadastro)");
-        }
-
         // Contagem e pagina na MESMA transacao e com o MESMO filtro: contar
         // fora dela devolveria um total que nao corresponde a lista quando
         // alguem emite no meio, e a paginacao passaria a pular ou repetir.
@@ -502,7 +605,6 @@ export class VendasService {
             quoteNumber: l.quoteNumber,
             orderNumber: l.orderNumber,
             customerId: l.customerId,
-            customerName: clientes.get(l.customerId) ?? "",
             status: l.status as EstadoDaVenda,
             total: l.total,
             issuedAt: l.issuedAt,
@@ -511,6 +613,35 @@ export class VendasService {
       },
       ator.userId,
     );
+
+    // Os nomes DEPOIS da transacao, e um por cliente distinto: dentro dela cada
+    // pergunta ao catalogo pediria uma segunda conexao do pool com a primeira
+    // ainda na mao - e uma pagina de 25 clientes distintos faria isso 25 vezes
+    // seguidas, que e a receita exata para travar a API sob carga.
+    const nomes = await this.nomesDosClientes(
+      ator,
+      pagina.items.map((v) => v.customerId),
+    );
+    return {
+      ...pagina,
+      items: pagina.items.map((v) => ({
+        ...v,
+        customerName: nomes.get(v.customerId) ?? "(cliente removido do cadastro)",
+      })),
+    };
+  }
+
+  /** Nome de cada cliente DISTINTO da pagina, sem repetir pergunta. */
+  private async nomesDosClientes(
+    ator: Ator,
+    customerIds: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const nomes = new Map<string, string>();
+    for (const customerId of new Set(customerIds)) {
+      const cliente = await this.catalogo.cliente(ator.companyId, customerId);
+      if (cliente) nomes.set(customerId, cliente.name);
+    }
+    return nomes;
   }
 
   /**
@@ -526,17 +657,25 @@ export class VendasService {
       this.db,
       ator.companyId,
       async (tx) => {
+        // O filtro de status vai no SQL, e nao em JavaScript depois: sem ele a
+        // consulta trazia TODA linha de pedido ja feita para o produto - um
+        // item vendido cinquenta mil vezes trazia cinquenta mil linhas para
+        // descartar quase todas. Os estados que reservam sao poucos e conhecidos.
         const linhas = await tx
-          .select({ quantity: orderItems.quantity, status: orders.status })
+          .select({ quantity: orderItems.quantity })
           .from(orderItems)
           .innerJoin(orders, eq(orders.id, orderItems.orderId))
           .where(
-            and(eq(orderItems.companyId, ator.companyId), eq(orderItems.productId, productId)),
+            and(
+              eq(orderItems.companyId, ator.companyId),
+              eq(orderItems.productId, productId),
+              inArray(orders.status, [...ESTADOS_QUE_RESERVAM]),
+            ),
           );
-        const soma = linhas
-          .filter((l) => reservaEstoque(l.status as EstadoDaVenda))
-          .reduce((total, l) => total + Number.parseFloat(l.quantity), 0);
-        return soma.toFixed(6);
+        // BigInt, como todo o resto do modulo. `parseFloat` aqui era o unico
+        // ponto flutuante que sobrava, e somar milhares de quantidades nele
+        // acumula erro que aparece como reserva que nao bate com o pedido.
+        return somarDecimais(linhas.map((l) => l.quantity));
       },
       ator.userId,
     );
@@ -581,6 +720,58 @@ export class VendasService {
         total: totalDoItem(linha),
       };
     });
+  }
+
+  /** O documento carrega desconto - no total ou em alguma linha? */
+  private async temDesconto(
+    tx: Executor,
+    ator: Ator,
+    id: string,
+    descontoDoDocumento: string,
+  ): Promise<boolean> {
+    if (Number.parseFloat(descontoDoDocumento) > 0) return true;
+    const linhas = await tx
+      .select({ discount: orderItems.discount })
+      .from(orderItems)
+      .where(and(eq(orderItems.companyId, ator.companyId), eq(orderItems.orderId, id)));
+    return linhas.some((l) => Number.parseFloat(l.discount) > 0);
+  }
+
+  /** Registra que a mercadoria saiu. Transacao propria, depois da baixa. */
+  private async marcarBaixaAplicada(ator: Ator, id: string): Promise<void> {
+    await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        await escopo.update(
+          orders,
+          { stockAppliedAt: new Date(), updatedBy: ator.userId },
+          eq(orders.id, id),
+        );
+      },
+      ator.userId,
+    );
+  }
+
+  /**
+   * A filial e DESTA empresa?
+   *
+   * O `branchId` chega no corpo da requisicao, e o banco ja recusa a filial de
+   * outra empresa desde a chave composta (migration 0003). Esta conferencia
+   * existe para a recusa ser um "nao encontrado" legivel, e nao um erro de
+   * chave estrangeira - a barreira continua sendo o banco, esta e a mensagem.
+   *
+   * `branches` vem do KERNEL, e nao de outro modulo: empresa e filial sao do
+   * nucleo, e le-las nao atravessa fronteira nenhuma.
+   */
+  private async exigirFilial(tx: Executor, ator: Ator, branchId: string): Promise<void> {
+    const [linha] = await tx
+      .select({ id: branches.id })
+      .from(branches)
+      .where(and(eq(branches.companyId, ator.companyId), eq(branches.id, branchId)))
+      .limit(1);
+    if (!linha) throw new NotFoundException("Filial não encontrada nesta empresa.");
   }
 
   private async exigirDeposito(ator: Ator, warehouseId: string): Promise<void> {

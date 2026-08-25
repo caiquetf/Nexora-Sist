@@ -84,7 +84,15 @@ export class VendasController {
     @Req() req: Request,
   ) {
     this.exigirPermissaoDeDesconto(ctx, corpo);
-    return this.vendas.atualizar(this.ator(ctx, req), orderId, corpo);
+    // O servico recebe a permissao porque so ele ve o documento ANTERIOR: a
+    // conferencia acima olha o que veio no corpo, e apagar um desconto ja
+    // concedido chega como corpo sem desconto nenhum.
+    return this.vendas.atualizar(
+      this.ator(ctx, req),
+      orderId,
+      corpo,
+      ctx.pode("sales.discount.grant"),
+    );
   }
 
   /**

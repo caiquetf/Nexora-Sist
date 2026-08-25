@@ -48,9 +48,14 @@ async function acharProduto(
 > {
   if (!termo) return { ok: false, mensagem: "Informe o código ou o código de barras." };
 
+  // `code`, e nao `q`: a consulta por codigo casa EXATO no banco, sobre coluna
+  // indexada. Com `q` a tela pedia os 50 primeiros resultados de uma busca por
+  // palavra e comparava aqui - e um codigo curto que fosse prefixo do NOME de
+  // muitos produtos ficava de fora dos 50, com a tela dizendo "nenhum produto
+  // com o codigo" para um produto que existe.
   const resposta = await chamarApi<{
     items: { id: string; sku: string; barcode: string | null }[];
-  }>(`/registry/products?q=${encodeURIComponent(termo)}&pageSize=50`);
+  }>(`/registry/products?code=${encodeURIComponent(termo)}&pageSize=5`);
   if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
 
   const alvo = termo.trim().toUpperCase();

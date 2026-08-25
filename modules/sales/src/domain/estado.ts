@@ -62,6 +62,17 @@ export function reservaEstoque(estado: EstadoDaVenda): boolean {
   return estado === "confirmed";
 }
 
+/**
+ * Os estados que reservam, como LISTA - para a consulta filtrar no banco.
+ *
+ * Derivada de `reservaEstoque`, e nao escrita a mao: uma segunda lista com os
+ * mesmos nomes divergiria da funcao no dia em que um estado novo aparecesse, e
+ * a divergencia apareceria como reserva faltando, sem erro nenhum.
+ */
+export const ESTADOS_QUE_RESERVAM: readonly EstadoDaVenda[] = Object.freeze(
+  ESTADOS_DA_VENDA.filter(reservaEstoque),
+);
+
 /** O estoque ja saiu? */
 export function baixouEstoque(estado: EstadoDaVenda): boolean {
   return estado === "fulfilled";

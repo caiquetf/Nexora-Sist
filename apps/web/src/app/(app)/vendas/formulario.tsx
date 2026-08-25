@@ -62,10 +62,26 @@ export function FormularioDeVenda({
       : [comChave(vazia())],
   );
 
+  // Editar um documento com desconto exige a permissao de conceder desconto: os
+  // campos somem sem ela, o formulario iria vazio, e salvar apagaria o desconto
+  // que a gerencia aprovou. A API recusa; aqui a pessoa fica sabendo ANTES de
+  // digitar, em vez de perder o que preencheu.
+  const descontoTravado = Boolean(venda) && !podeDarDesconto && temDesconto(venda);
+
   return (
     <form action={enviar} className="flex flex-col gap-6">
       <Aviso estado={estado} />
       {venda ? <input type="hidden" name="orderId" value={venda.id} /> : null}
+
+      {descontoTravado ? (
+        <p
+          role="status"
+          className="rounded-lg border border-warning bg-warning p-3 text-sm text-warning-foreground"
+        >
+          Este orçamento tem desconto concedido, e só quem pode conceder desconto pode editá-lo.
+          Peça a quem responde pelo resultado.
+        </p>
+      ) : null}
 
       <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
         <h2 className="text-lg">Documento</h2>
@@ -259,7 +275,7 @@ export function FormularioDeVenda({
       </section>
 
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" busy={enviando}>
+        <Button type="submit" busy={enviando} disabled={descontoTravado}>
           {venda ? "Salvar orçamento" : "Criar orçamento"}
         </Button>
         <Link href="/vendas" className="min-h-11 self-center text-sm hover:underline">
@@ -267,6 +283,15 @@ export function FormularioDeVenda({
         </Link>
       </div>
     </form>
+  );
+}
+
+/** O documento carrega desconto - no total ou em alguma linha? */
+function temDesconto(venda?: VendaDetalhe): boolean {
+  if (!venda) return false;
+  return (
+    Number.parseFloat(venda.discount) > 0 ||
+    venda.items.some((i) => Number.parseFloat(i.discount) > 0)
   );
 }
 

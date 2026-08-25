@@ -72,6 +72,25 @@ instalação.
 A fronteira virou teste: `nenhum modulo de negocio importa de dentro da
 aplicacao`, em `architecture.test.ts`.
 
+### 2.1.1 A regra que a Fase 7 cobrou: porta não se chama de dentro de transação
+
+Uma porta abre a **própria** transação — é o adaptador que decide como buscar o
+dado, e ele precisa do escopo da empresa publicado na sessão do PostgreSQL.
+Chamá-la de dentro de uma transação já aberta pega uma **segunda** conexão do
+pool enquanto a primeira ainda está na mão.
+
+Com `max` conexões e requisições simultâneas suficientes, todas seguram uma e
+esperam a próxima que nunca vem. Não é lentidão: é a API inteira parada, sem
+erro, sem log, sem voltar — porque `pool.connect()` espera para sempre.
+
+Duas consequências, e as duas valem para qualquer módulo:
+
+1. **Toda chamada de porta acontece fora da transação** — antes, para validar; ou
+   depois, para completar a resposta. Se o dado da porta precisa entrar na
+   escrita, busca-se antes e passa-se o valor para dentro.
+2. **`createPool` fixa `connectionTimeoutMillis`.** Ele não conserta o erro; faz
+   o erro aparecer. Sem ele o defeito é mudo, e mudo é o que impede de achar.
+
 ### 2.2 Telas: ainda na aplicação
 
 As rotas do App Router precisam existir sob `apps/web/src/app`, e as telas do

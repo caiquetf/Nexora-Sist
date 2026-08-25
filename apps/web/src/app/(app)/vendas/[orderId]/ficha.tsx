@@ -7,6 +7,7 @@ import {
   ACAO_DO_ESTADO,
   ROTULO_DO_ESTADO,
   dinheiro,
+  percentual,
   quantidadeLegivel,
   type EventoDaVenda,
   type LinhaDaVenda,
@@ -29,6 +30,13 @@ const EFEITO: Readonly<Record<string, string>> = Object.freeze({
   fulfilled: "Baixa o estoque do depósito escolhido.",
   cancelled: "Encerra o documento. Não mexe no estoque.",
   returned: "Devolve a mercadoria ao estoque. A venda continua no histórico.",
+});
+
+/** A retomada nao e uma transicao: e o efeito que faltou, e diz outra coisa. */
+const RETOMADA = Object.freeze({
+  acao: "Baixar o estoque agora",
+  efeito:
+    "Esta venda foi concluída, mas a mercadoria não chegou a sair do depósito — a baixa foi recusada. Nada saiu do estoque até aqui.",
 });
 
 export function FichaDaVenda({
@@ -109,6 +117,16 @@ export function FichaDaVenda({
         ) : null}
       </div>
 
+      {venda.baixaPendente ? (
+        <p
+          role="status"
+          className="rounded-lg border border-warning bg-warning p-3 text-sm text-warning-foreground"
+        >
+          Venda concluída, mas a mercadoria <strong>não saiu do depósito</strong>: a baixa foi
+          recusada. Use “{RETOMADA.acao}” abaixo.
+        </p>
+      ) : null}
+
       <Tabela
         titulo="Itens da venda"
         colunas={colunas}
@@ -134,8 +152,8 @@ export function FichaDaVenda({
         </div>
         {venda.commissionValue ? (
           <p className="text-text-muted">
-            Comissão de {venda.commissionRate}%: {dinheiro(venda.commissionValue, moeda)} — não
-            incide sobre o frete.
+            Comissão de {percentual(venda.commissionRate ?? "0")}%:{" "}
+            {dinheiro(venda.commissionValue, moeda)} — não incide sobre o frete.
           </p>
         ) : null}
       </section>
@@ -163,9 +181,15 @@ export function FichaDaVenda({
                   variant={destino === "cancelled" ? "ghost" : "primary"}
                   busy={movendo}
                 >
-                  {ACAO_DO_ESTADO[destino] ?? destino}
+                  {destino === "fulfilled" && venda.baixaPendente
+                    ? RETOMADA.acao
+                    : (ACAO_DO_ESTADO[destino] ?? destino)}
                 </Button>
-                <p className="w-full text-sm text-text-muted">{EFEITO[destino]}</p>
+                <p className="w-full text-sm text-text-muted">
+                  {destino === "fulfilled" && venda.baixaPendente
+                    ? RETOMADA.efeito
+                    : EFEITO[destino]}
+                </p>
               </form>
             ))}
           </div>

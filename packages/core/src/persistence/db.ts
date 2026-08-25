@@ -27,8 +27,21 @@ export type Database = NodePgDatabase<typeof schema> & { $client: NodePgClient }
  *  precisa saber se esta ou nao dentro de uma. */
 export type Executor = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
 
+/**
+ * O pool de conexoes.
+ *
+ * `connectionTimeoutMillis` nao e ajuste de desempenho: e o que transforma um
+ * travamento MUDO em erro. Sem ele, `pool.connect()` espera para sempre, e o
+ * caminho que esgota o pool - uma consulta que abre a propria transacao sendo
+ * chamada de DENTRO de outra, cada uma segurando uma conexao enquanto pede a
+ * seguinte - derruba a API inteira sem uma linha de log, sem exceção, sem
+ * voltar. Aconteceu nas pontes de Vendas.
+ *
+ * Com o limite, o mesmo defeito aparece como erro na requisicao que o
+ * provocou, com rastro, e as outras continuam sendo atendidas.
+ */
 export function createPool(connectionString: string, max = 10): Pool {
-  return new Pool({ connectionString, max });
+  return new Pool({ connectionString, max, connectionTimeoutMillis: 10_000 });
 }
 
 export function createDatabase(pool: Pool): Database {

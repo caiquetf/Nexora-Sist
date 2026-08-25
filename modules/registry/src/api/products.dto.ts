@@ -184,6 +184,17 @@ export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 
 export const listProductsSchema = z.object({
   q: opcional(200),
+  /**
+   * Codigo EXATO - SKU ou codigo de barras.
+   *
+   * Diferente de `q`, que busca por palavra do nome: quem bipa um codigo quer
+   * aquele produto, e nao os que se parecem com ele. Sem esta consulta, a tela
+   * pedia os 50 primeiros resultados de `q` e comparava em JavaScript - e um
+   * SKU curto que fosse prefixo do NOME de muitos produtos ficava de fora da
+   * janela de 50, com a tela dizendo "nenhum produto com o código" para um
+   * produto que existe.
+   */
+  code: opcional(60),
   categoryId: z.uuid().optional(),
   kind: PRODUCT_KIND.optional(),
   includeInactive: booleanoDeQueryCom(false),

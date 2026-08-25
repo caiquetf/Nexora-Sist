@@ -120,16 +120,21 @@ export class EstoqueDoInventoryParaVenda implements EstoqueParaVenda {
     // Um movimento por item, com a venda como documento de origem: o historico
     // do produto passa a responder "saiu na venda tal", sem que o Estoque
     // precise conhecer o modulo de Vendas.
-    for (const item of itens) {
-      await this.movimentos.registrar(ator, {
+    //
+    // Em LOTE, numa transacao so, como a porta exige. Um `registrar` por item
+    // parecia igual e nao era: uma recusa de saldo na terceira linha deixava as
+    // duas primeiras baixadas para sempre, e a mercadoria delas sumia do
+    // sistema no meio de uma entrega.
+    await this.movimentos.registrarLote(
+      ator,
+      itens.map((item) => ({
         warehouseId: item.warehouseId,
         productId: item.productId,
-        kind: "out",
+        kind: "out" as const,
         quantity: item.quantity,
-        origin: "sale",
-        referenceId: referenciaId,
-      });
-    }
+      })),
+      { origin: "sale", referenceId: referenciaId },
+    );
   }
 
   async devolver(
@@ -137,17 +142,17 @@ export class EstoqueDoInventoryParaVenda implements EstoqueParaVenda {
     referenciaId: string,
     itens: readonly BaixaDeEstoque[],
   ): Promise<void> {
-    for (const item of itens) {
-      await this.movimentos.registrar(ator, {
+    await this.movimentos.registrarLote(
+      ator,
+      itens.map((item) => ({
         warehouseId: item.warehouseId,
         productId: item.productId,
-        kind: "in",
+        kind: "in" as const,
         quantity: item.quantity,
-        origin: "sale",
-        referenceId: referenciaId,
         notes: "Devolução de venda",
-      });
-    }
+      })),
+      { origin: "sale", referenceId: referenciaId },
+    );
   }
 
   async depositoAtivo(companyId: string, warehouseId: string): Promise<boolean> {

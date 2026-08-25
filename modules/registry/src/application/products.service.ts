@@ -320,6 +320,18 @@ export class ProductsService {
       );
     }
 
+    // Codigo exato: igualdade sobre colunas indexadas, e nao busca por texto.
+    // `=` e leakproof, entao a Row Level Security nao obriga a varrer a empresa
+    // inteira antes de filtrar - ao contrario de `LIKE` e `@@` (ver 0003).
+    if (consulta.code) {
+      const codigo = consulta.code.trim();
+      condicoes.push(
+        sql`(${products.sku} = ${codigo}
+             OR ${products.sku} = ${codigo.toUpperCase()}
+             OR ${products.barcode} = ${codigo})`,
+      );
+    }
+
     // A busca e um INTERVALO sobre a tabela de termos, e nao um `@@` nem um
     // `LIKE` sobre o texto. A razao esta em `migrations/0003`: sob Row Level
     // Security o PostgreSQL so aplica operador `leakproof` antes da clausula da

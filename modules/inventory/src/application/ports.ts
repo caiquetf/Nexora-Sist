@@ -39,6 +39,18 @@ export interface CatalogoDeProdutos {
   produto(companyId: string, productId: string): Promise<ProdutoDoCatalogo | null>;
 
   /**
+   * O mesmo, para VARIOS produtos numa consulta so.
+   *
+   * Existe pelo lancamento em lote: conferir a unidade de cada linha com uma
+   * pergunta propria seriam cinquenta idas ao banco num pedido de cinquenta
+   * linhas, e todas elas antes de abrir a transacao que grava.
+   */
+  produtos(
+    companyId: string,
+    productIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ProdutoDoCatalogo>>;
+
+  /**
    * Os dados de exibicao de VARIOS produtos, numa consulta so.
    *
    * Em lote de proposito: uma pergunta por linha de saldo seriam duzentas idas

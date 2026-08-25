@@ -52,6 +52,8 @@ export const orders = pgTable(
     issuedAt: instant("issued_at").notNull(),
     confirmedAt: instant("confirmed_at"),
     fulfilledAt: instant("fulfilled_at"),
+    /** Quando a mercadoria de fato saiu. `null` = concluida mas ainda nao baixada. */
+    stockAppliedAt: instant("stock_applied_at"),
     closedAt: instant("closed_at"),
     ...auditColumns,
   },

@@ -9,7 +9,7 @@ import {
   reservaEstoque,
   type EstadoDaVenda,
 } from "./estado.js";
-import { comissaoDaVenda, totaisDoDocumento, totalDoItem } from "./totais.js";
+import { comissaoDaVenda, somarDecimais, totaisDoDocumento, totalDoItem } from "./totais.js";
 
 describe("o ciclo de vida da venda", () => {
   it("o orcamento vira pedido ou morre, e nada mais", () => {
@@ -61,6 +61,28 @@ describe("o ciclo de vida da venda", () => {
     expect(baixouEstoque("confirmed")).toBe(false);
     expect(reservaEstoque("fulfilled")).toBe(false);
     expect(baixouEstoque("fulfilled")).toBe(true);
+  });
+});
+
+describe("somar decimais", () => {
+  it("nao acumula o erro que o ponto flutuante acumula", () => {
+    // Em `number` esta soma da 9007199254.740995: o valor exato nao cabe num
+    // double, e o erro aparece na SEXTA casa - a mesma escala em que o banco
+    // guarda quantidade e dinheiro. `toFixed(6)` nao salva, porque arredonda um
+    // numero que ja esta errado.
+    expect(somarDecimais(["9007199254.740993", "0.000001"])).toBe("9007199254.740994");
+    const emFloat = [9007199254.740993, 0.000001].reduce((t, v) => t + v, 0).toFixed(6);
+    expect(emFloat).not.toBe("9007199254.740994");
+  });
+
+  it("soma as quantidades fracionadas do dia a dia", () => {
+    expect(somarDecimais(["0.1", "0.2", "0.3"])).toBe("0.600000");
+    expect(somarDecimais([])).toBe("0.000000");
+    expect(somarDecimais(["10", "-3.5"])).toBe("6.500000");
+  });
+
+  it("recusa texto que nao e decimal, em vez de devolver NaN", () => {
+    expect(() => somarDecimais(["1", "cinco"])).toThrow(RangeError);
   });
 });
 

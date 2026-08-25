@@ -26,9 +26,7 @@ function texto(dados: FormData, campo: string): string {
  * lista com o catalogo inteiro: numa instalacao com 200 mil produtos, uma lista
  * com os 200 primeiros esconde o resto.
  */
-async function itensDoFormulario(
-  dados: FormData,
-): Promise<
+async function itensDoFormulario(dados: FormData): Promise<
   | {
       readonly ok: true;
       readonly items: {
@@ -81,9 +79,14 @@ async function acharProduto(
 ): Promise<{ ok: true; id: string } | { ok: false; mensagem: string }> {
   if (!termo) return { ok: false, mensagem: "Informe o código do produto." };
 
+  // `code`, e nao `q`: a consulta por codigo casa EXATO no banco, sobre coluna
+  // indexada. Com `q` a tela pedia os 50 primeiros resultados de uma busca por
+  // palavra e comparava aqui - e um codigo curto que fosse prefixo do NOME de
+  // muitos produtos ficava de fora dos 50, com a tela dizendo "nenhum produto
+  // com o codigo" para um produto que existe.
   const resposta = await chamarApi<{
     items: { id: string; sku: string; barcode: string | null }[];
-  }>(`/registry/products?q=${encodeURIComponent(termo)}&pageSize=50`);
+  }>(`/registry/products?code=${encodeURIComponent(termo)}&pageSize=5`);
   if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
 
   const alvo = termo.toUpperCase();

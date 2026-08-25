@@ -57,6 +57,7 @@ function detalhe(parcial: Partial<VendaDetalhe> = {}): VendaDetalhe {
     freight: "0",
     commissionRate: null,
     commissionValue: null,
+    baixaPendente: false,
     notes: null,
     items: [
       {

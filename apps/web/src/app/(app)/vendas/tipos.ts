@@ -29,6 +29,8 @@ export interface EventoDaVenda {
 }
 
 export interface VendaDetalhe extends VendaResumo {
+  /** Concluída, mas a mercadoria ainda não saiu: a baixa falhou e cabe retomar. */
+  readonly baixaPendente: boolean;
   readonly branchId: string;
   readonly warehouseId: string | null;
   readonly salespersonId: string | null;
@@ -79,6 +81,16 @@ export function dinheiro(valor: string, moeda: string): string {
   const numero = Number.parseFloat(valor);
   if (!Number.isFinite(numero)) return "—";
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: moeda }).format(numero);
+}
+
+/**
+ * Percentual legivel: `numeric(9,6)` guarda "5.000000", e ninguem escreve
+ * "comissao de 5.000000%".
+ */
+export function percentual(valor: string): string {
+  const numero = Number.parseFloat(valor);
+  if (!Number.isFinite(numero)) return "—";
+  return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 }).format(numero);
 }
 
 /** Quantidade legivel: sem os zeros que o `numeric(18,6)` carrega. */

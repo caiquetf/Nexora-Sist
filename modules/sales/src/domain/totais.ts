@@ -47,6 +47,18 @@ function paraTexto(valor: bigint): string {
   return `${negativo ? "-" : ""}${inteira}.${decimal}`;
 }
 
+/**
+ * Soma decimais em escala 6 sem passar por ponto flutuante.
+ *
+ * Serve para quantidade tanto quanto para dinheiro: a escala e a mesma, e o
+ * motivo de nao usar `number` tambem. Somar quantidades com `parseFloat` foi
+ * exatamente o que a conta de reservado fazia, no unico lugar do modulo que
+ * escapava desta aritmetica.
+ */
+export function somarDecimais(valores: readonly string[]): string {
+  return paraTexto(valores.reduce((total, valor) => total + paraInteiro(valor), 0n));
+}
+
 /** `quantidade * preco - desconto`, sem passar por ponto flutuante. */
 export function totalDoItem(item: ItemParaCalculo): string {
   const quantidade = paraInteiro(item.quantity);
