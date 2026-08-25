@@ -277,3 +277,76 @@ errada mesmo que os testes passem.
 - **Antes de abrir PR:** `pnpm format:check && pnpm lint && pnpm typecheck &&
 pnpm test:coverage && pnpm build` e `node scripts/check-licenses.mjs`. É o que o
   CI exige.
+
+---
+
+## Os defeitos que se repetem
+
+Quatro revisões de código (Fases 5 a 8) acharam 40 defeitos. Estes seis padrões
+apareceram **mais de uma vez**, em módulos diferentes, escritos com semanas de
+distância. Procure por eles antes de a revisão procurar.
+
+### 1. Chave estrangeira simples entre módulos
+
+Uma FK simples prova que a linha **existe**, e não que ela é da mesma empresa. A
+RLS não pega: a linha apontada tem o escopo dela correto, e a conferência de FK
+roda como dono da tabela, por fora da policy.
+
+Toda referência entre tabelas com `company_id` usa a chave composta
+`(company_id, id)`, e a tabela referenciada publica `UNIQUE (company_id, id)`.
+Esqueceu em produto (0004), em parceiro (0005) e em filial (0010) — três vezes,
+sempre descoberto pela revisão, nunca por teste.
+
+### 2. Porta chamada de dentro de transação
+
+Uma porta abre a **própria** transação. Chamá-la de dentro de outra pega uma
+segunda conexão do pool com a primeira ainda na mão; com `max` requisições
+simultâneas, a API trava inteira — sem erro, sem log, sem voltar.
+
+Toda chamada de porta acontece **fora** da transação: antes, para validar, ou
+depois, para completar a resposta. Quando o dado precisa entrar na escrita,
+busque antes e passe o valor. Quando o caso de uso precisa dos dois na mesma
+transação, exponha um método que **recebe** a transação (`lancarNaTransacao`),
+em vez de abrir outra.
+
+### 3. Janela fixa de busca que mente
+
+`?pageSize=200` e comparação em JavaScript depois. O item 201 some, e a tela
+afirma que ele **não existe** — "nenhum produto com o código", "(removido do
+cadastro)". Afirmar que o dado sumiu é pior do que não mostrá-lo.
+
+Aconteceu na busca de produto (Fase 7) e na lista de títulos (Fase 8). A
+correção é sempre a mesma: consulta exata no banco, ou resolução pelos ids que
+a página realmente tem.
+
+### 4. Valor derivado escrito pela aplicação
+
+Saldo de estoque, valor baixado de um título, situação de documento. Se a
+aplicação escreve, uma rota nova que esqueceu de atualizar faz os dois números
+divergirem — e ninguém sabe qual está certo, porque os dois foram escritos pela
+mesma aplicação que errou.
+
+Quem mantém é o **gatilho**, e ele recalcula do zero em vez de somar o delta:
+incrementar é mais rápido e erra em silêncio quando uma linha entra por um
+caminho que ele não viu.
+
+### 5. O comentário promete o que o código não faz
+
+Três vezes: a porta de estoque dizia "em lote e numa transação só" e baixava
+item a item; a emissão de título dizia "a falha aqui NÃO desfaz a venda" e
+derrubava; o parser dizia tratar milhar e lia `1.234` como 1,234.
+
+Quando um comentário afirma um contrato, **leia o código abaixo dele com essa
+afirmação na mão**. Comentário que mente é pior que comentário ausente, porque
+a próxima pessoa confia nele.
+
+### 6. Teste de propriedade que testa o gerador
+
+O critério da Fase 8 pedia dados aleatórios provando que o balancete fecha.
+Removida a constraint do banco, o teste **continuou passando**: o gerador só
+produz lançamentos que fecham.
+
+Todo teste de invariante precisa da metade adversária — a que **tenta** gravar
+o estado proibido, por todos os caminhos que existem, inclusive os que a
+aplicação não usa. E vale conferir por sabotagem: desfaça a correção e veja o
+teste reprovar. Um teste que passa nos dois lados não testa nada.
