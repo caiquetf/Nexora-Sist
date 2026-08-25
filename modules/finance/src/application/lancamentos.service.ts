@@ -197,6 +197,31 @@ export class LancamentosService {
   }
 
   /**
+   * Que documento e dono deste lancamento, se algum?
+   *
+   * `null` quando o lancamento e avulso - o unico que a rota de estorno pode
+   * desfazer sozinha.
+   */
+  private async donoDoLancamento(
+    tx: Executor,
+    ator: Ator,
+    entryId: string,
+  ): Promise<string | null> {
+    const { rows } = await tx.execute<{ dono: string }>(sql`
+      SELECT 'ao título ' || d.number AS dono
+        FROM finance_documents d
+       WHERE d.company_id = ${ator.companyId} AND d.entry_id = ${entryId}
+      UNION ALL
+      SELECT 'a uma baixa do título ' || d.number AS dono
+        FROM finance_settlements s
+        JOIN finance_documents d ON d.id = s.document_id AND d.company_id = s.company_id
+       WHERE s.company_id = ${ator.companyId} AND s.entry_id = ${entryId}
+       LIMIT 1
+    `);
+    return rows[0]?.dono ?? null;
+  }
+
+  /**
    * As pernas de um lancamento ja gravado, para quem precisa espelha-las.
    *
    * O estorno de uma baixa desfaz o que FOI feito, e nao o que seria feito
@@ -264,6 +289,26 @@ export class LancamentosService {
         const original = await this.exigirLancamento(tx, ator, id);
         if (original.reversesId) {
           throw new BadRequestException("Este lançamento já é um estorno. Estorne o original.");
+        }
+
+        // Lancamento que PERTENCE a um documento nao se estorna por aqui.
+        //
+        // A rota de estorno avulso aceitava o lancamento de emissao ou de baixa
+        // de um titulo: o razao revertia, e `finance_documents` continuava
+        // igual. O contas a receber e o balancete passavam a falar numeros
+        // diferentes do MESMO dinheiro - exatamente o que esta fase existe para
+        // impedir - e o `doctor` nao via, porque ele compara a coluna com as
+        // baixas, e as duas seguiam coerentes entre si.
+        //
+        // A pergunta e sobre o FATO, e nao sobre o rotulo: existe documento
+        // apontando para este lancamento? Conferir `origin` seria mais barato e
+        // erraria - a emissao manual de um titulo nasce com origem "manual", e
+        // passaria pela conferencia.
+        const dono = await this.donoDoLancamento(tx, ator, id);
+        if (dono) {
+          throw new BadRequestException(
+            `Este lançamento pertence a ${dono}. Desfaça pelo documento: cancele o título, ou estorne a baixa.`,
+          );
         }
 
         const linhas = await tx

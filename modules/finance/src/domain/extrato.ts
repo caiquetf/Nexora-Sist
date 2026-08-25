@@ -53,7 +53,7 @@ export function dataDoOfx(bruto: string): string | null {
  * vez de sinal. Ignora-lo transformaria uma saida em entrada, e o extrato
  * "conciliaria" com o dobro do valor errado.
  */
-export function valorDoExtrato(bruto: string): string | null {
+export function valorDoExtrato(bruto: string, decimalSemprePonto = false): string | null {
   let texto = bruto.trim();
   if (!texto) return null;
 
@@ -77,12 +77,20 @@ export function valorDoExtrato(bruto: string): string | null {
   let decimal = "";
   if (ultimaVirgula >= 0 || ultimoPonto >= 0) {
     const corte = Math.max(ultimaVirgula, ultimoPonto);
-    const separador = texto[corte]!;
     const depois = texto.slice(corte + 1);
-    // Tres digitos depois do separador e milhar, e nao centavo: "1.234".
-    if (depois.length === 3 && texto.split(separador).length > 2) {
-      inteira = texto.replace(/[.,]/g, "");
-    } else if (depois.length > 0 && depois.length <= 6 && /^\d+$/.test(depois)) {
+    const ehDecimal =
+      // No OFX o ponto e SEMPRE decimal, por especificacao: "1.234" la sao
+      // um e duzentos e trinta e quatro milesimos, e nao mil duzentos e trinta
+      // e quatro. Adivinhar aqui seria inventar ambiguidade onde nao ha.
+      decimalSemprePonto
+        ? texto[corte] === "."
+        : // No CSV brasileiro nao ha especificacao, e a ambiguidade e real.
+          // TRES digitos depois do separador e milhar - "1.234" num extrato de
+          // banco daqui e mil duzentos e trinta e quatro. Duas casas, ou uma, e
+          // centavo. Esta regra tambem erra as vezes; erra MENOS.
+          depois.length !== 3;
+
+    if (ehDecimal && depois.length > 0 && depois.length <= 6 && /^\d+$/.test(depois)) {
       inteira = texto.slice(0, corte).replace(/[.,]/g, "");
       decimal = depois;
     } else {
@@ -123,7 +131,8 @@ export function lerOfx(conteudo: string): ExtratoLido {
       erros.push({ linha: numero, motivo: `data inválida ou ausente: "${data ?? ""}"` });
       return;
     }
-    const valorLido = valor ? valorDoExtrato(valor) : null;
+    // `true`: no OFX o ponto e decimal por especificacao.
+    const valorLido = valor ? valorDoExtrato(valor, true) : null;
     if (valorLido === null) {
       erros.push({ linha: numero, motivo: `valor inválido ou ausente: "${valor ?? ""}"` });
       return;

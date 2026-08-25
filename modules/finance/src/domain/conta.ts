@@ -54,7 +54,19 @@ export function ladoOposto(lado: LadoDoLancamento): LadoDoLancamento {
  * resultado de "1.01".
  */
 export function caminhoDaConta(codigo: string, caminhoDoPai?: string | null): string {
-  return `${caminhoDoPai ?? ""}${codigo}.`;
+  // O SEGMENTO da filha, e nao o codigo inteiro dela.
+  //
+  // Planos de conta escrevem o codigo completo em cada nivel - a filha de
+  // "1.01" chama-se "1.01.001" -, e concatenar o codigo inteiro ao caminho da
+  // mae produzia "1.01.1.01.001.": o recorte por subarvore no balancete parava
+  // de casar, e a indentacao do plano dizia nivel 5 onde havia 2.
+  //
+  // Quando o codigo da filha comeca pelo da mae, so o que sobra entra.
+  const pai = caminhoDoPai ?? "";
+  const semPonto = pai.endsWith(".") ? pai.slice(0, -1) : pai;
+  const segmento =
+    semPonto && codigo.startsWith(`${semPonto}.`) ? codigo.slice(semPonto.length + 1) : codigo;
+  return `${pai}${segmento}.`;
 }
 
 /** A conta e ancestral da outra - ou ela mesma? */

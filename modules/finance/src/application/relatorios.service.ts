@@ -256,6 +256,9 @@ export class RelatoriosService {
             FROM finance_documents d
            WHERE d.company_id = ${ator.companyId}
              AND d.origin = 'sale' AND d.reference_id IS NOT NULL
+             -- Cancelado nao conta como "tem titulo": a venda continua sem
+             -- cobranca, e e disso que o relatorio precisa avisar.
+             AND d.status <> 'cancelled' 
         `);
 
         return {

@@ -30,11 +30,10 @@ export default async function TitulosPage({
   if (kind) consulta.set("kind", kind);
   if (status) consulta.set("status", status);
 
-  const [sessao, lista, empresa, parceiros] = await Promise.all([
+  const [sessao, lista, empresa] = await Promise.all([
     exigirSessao(),
     chamarApi<PaginaDeTitulos>(`/finance/documents?${consulta.toString()}`),
     chamarApi<CompanySummary>("/companies/current"),
-    chamarApi<{ items: ParceiroResumo[] }>("/registry/partners?pageSize=200"),
   ]);
 
   if (!lista.ok) {
@@ -47,9 +46,12 @@ export default async function TitulosPage({
     );
   }
 
-  const nomes = new Map(
-    (parceiros.ok ? parceiros.data.items : []).map((p) => [p.id, p.tradeName ?? p.legalName]),
-  );
+  // Os nomes dos parceiros DESTA PAGINA, e nao os duzentos primeiros do
+  // cadastro. Com a janela fixa, o titulo do parceiro 201 em diante aparecia
+  // como "(removido do cadastro)" - a tela afirmando que o cadastro sumiu
+  // quando ele existe, que e pior do que nao mostrar nome nenhum. Mesmo defeito
+  // de janela que a busca de produto teve na Fase 7.
+  const nomes = await nomesDosParceiros(lista.data.items.map((t) => t.partnerId));
 
   return (
     <div className="flex flex-col gap-4">
@@ -121,4 +123,22 @@ export default async function TitulosPage({
 
 function primeiro(valor: string | string[] | undefined): string | undefined {
   return Array.isArray(valor) ? valor[0] : valor;
+}
+
+/**
+ * Resolve os parceiros por ID, um por id DISTINTO da pagina.
+ *
+ * Uma pagina tem no maximo `pageSize` titulos, entao o pior caso e uma consulta
+ * por parceiro distinto dela - limitado por construcao, ao contrario da janela
+ * fixa que a versao anterior usava.
+ */
+async function nomesDosParceiros(ids: readonly string[]): Promise<ReadonlyMap<string, string>> {
+  const nomes = new Map<string, string>();
+  await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      const res = await chamarApi<ParceiroResumo>(`/registry/partners/${id}`);
+      if (res.ok) nomes.set(id, res.data.tradeName ?? res.data.legalName);
+    }),
+  );
+  return nomes;
 }

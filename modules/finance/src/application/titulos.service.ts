@@ -8,7 +8,7 @@ import {
   type Database,
   type Executor,
 } from "@nexora/core";
-import { and, asc, count, eq, gte, isNull, lte } from "drizzle-orm";
+import { and, asc, count, eq, gte, isNull, lte, ne } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { paraInteiro, paraTexto } from "../domain/lancamento.js";
 import {
@@ -362,6 +362,29 @@ export class TitulosService {
         const titulo = await this.exigirTitulo(tx, ator, id, true);
         if (titulo.cancelledAt) throw new BadRequestException("Este título já foi cancelado.");
 
+        // O CANCELAMENTO ESTORNA A EMISSAO, na mesma transacao.
+        //
+        // Sem isto, o titulo ficava `cancelled` e a divida do cliente e a
+        // receita continuavam no balancete: o documento dizia que nao existe
+        // mais, e o razao continuava afirmando que alguem deve. Cancelar um
+        // titulo e desfazer o fato inteiro, e o fato inclui o lancamento.
+        //
+        // Espelha as pernas do lancamento ORIGINAL, e nao remonta a partir das
+        // contas de hoje - a conta de receita pode ter mudado desde a emissao.
+        const pernasDaEmissao = await this.lancamentos.pernasDe(tx, ator, titulo.entryId);
+        await this.lancamentos.lancarNaTransacao(tx, ator, {
+          branchId: titulo.branchId,
+          entryDate: new Date().toISOString().slice(0, 10),
+          memo: `Cancelamento do título ${titulo.number}: ${motivo}`,
+          origin: titulo.origin,
+          referenceId: titulo.id,
+          lines: espelhar(pernasDaEmissao).map((p) => ({
+            ...p,
+            partnerId: titulo.partnerId,
+            costCenterId: titulo.costCenterId,
+          })),
+        });
+
         await escopo.update(
           documents,
           {
@@ -483,6 +506,11 @@ export class TitulosService {
               eq(documents.companyId, ator.companyId),
               eq(documents.origin, origin),
               eq(documents.referenceId, referenceId),
+              // Cancelado nao conta. Sem isto, uma venda cujo titulo automatico
+              // foi cancelado nunca mais reemitia - e o `doctor` tambem nao a
+              // apontava, porque enxergava um documento com aquele documento de
+              // origem. A cobranca simplesmente sumia, sem erro nenhum.
+              ne(documents.status, "cancelled"),
             ),
           )
           .limit(1);

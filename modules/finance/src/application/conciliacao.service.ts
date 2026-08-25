@@ -10,7 +10,8 @@ import {
 import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { lerCsv, lerOfx, type ErroDeLeitura, type MapeamentoDeCsv } from "../domain/extrato.js";
-import { bankAccounts, settlements, statementLines } from "../schema/finance.js";
+import { paraInteiro } from "../domain/lancamento.js";
+import { bankAccounts, statementLines } from "../schema/finance.js";
 import type { Ator } from "./lancamentos.service.js";
 
 export interface ResultadoDaImportacao {
@@ -172,7 +173,13 @@ export class ConciliacaoService {
                  WHERE s.company_id = sl.company_id
                    AND s.bank_account_id = sl.bank_account_id
                    AND s.kind = 'settlement'
-                   AND ABS(s.amount - s.discount + s.interest) = ABS(sl.amount)
+                   -- O SINAL importa: entrada do banco casa com titulo A
+                   -- RECEBER, saida com titulo A PAGAR. Comparando so o valor
+                   -- absoluto, uma tarifa de -500 conciliava com um recebimento
+                   -- de +500 - e a conciliacao dizia que estava tudo certo
+                   -- justamente onde havia duas pendencias.
+                   AND (CASE WHEN d.kind = 'receivable' THEN 1 ELSE -1 END)
+                       * (s.amount - s.discount + s.interest) = sl.amount
                    AND s.settlement_date
                        BETWEEN sl.posted_at - ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
                            AND sl.posted_at + ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
@@ -188,7 +195,13 @@ export class ConciliacaoService {
                  WHERE s.company_id = sl.company_id
                    AND s.bank_account_id = sl.bank_account_id
                    AND s.kind = 'settlement'
-                   AND ABS(s.amount - s.discount + s.interest) = ABS(sl.amount)
+                   -- O SINAL importa: entrada do banco casa com titulo A
+                   -- RECEBER, saida com titulo A PAGAR. Comparando so o valor
+                   -- absoluto, uma tarifa de -500 conciliava com um recebimento
+                   -- de +500 - e a conciliacao dizia que estava tudo certo
+                   -- justamente onde havia duas pendencias.
+                   AND (CASE WHEN d.kind = 'receivable' THEN 1 ELSE -1 END)
+                       * (s.amount - s.discount + s.interest) = sl.amount
                    AND s.settlement_date
                        BETWEEN sl.posted_at - ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
                            AND sl.posted_at + ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
@@ -239,12 +252,39 @@ export class ConciliacaoService {
           throw new BadRequestException("Esta linha do extrato já foi conciliada.");
         }
 
-        const [baixa] = await tx
-          .select({ amount: settlements.amount })
-          .from(settlements)
-          .where(and(eq(settlements.companyId, ator.companyId), eq(settlements.id, settlementId)))
-          .limit(1);
+        // A baixa PRECISA bater com a linha. O casamento manual existe para
+        // desempatar entre candidatas, e nao para casar qualquer coisa com
+        // qualquer coisa: sem estas conferencias, alguem "concilia" a conta
+        // inteira clicando, e o relatorio para de apontar as pendencias que
+        // existem de verdade - que e o unico motivo de ele existir.
+        //
+        // A versao anterior lia o valor da baixa e nunca o usava.
+        const conferencia = await tx.execute<{
+          bank_account_id: string | null;
+          kind: string;
+          liquido: string;
+        }>(sql`
+          SELECT s.bank_account_id, s.kind,
+                 ((CASE WHEN d.kind = 'receivable' THEN 1 ELSE -1 END)
+                  * (s.amount - s.discount + s.interest))::text AS liquido
+            FROM finance_settlements s
+            JOIN finance_documents d ON d.id = s.document_id AND d.company_id = s.company_id
+           WHERE s.company_id = ${ator.companyId} AND s.id = ${settlementId}
+           LIMIT 1
+        `);
+        const baixa = conferencia.rows[0];
         if (!baixa) throw new NotFoundException("Baixa não encontrada nesta empresa.");
+        if (baixa.kind !== "settlement") {
+          throw new BadRequestException("Um estorno de baixa não concilia com o extrato.");
+        }
+        if (baixa.bank_account_id !== linha.bankAccountId) {
+          throw new BadRequestException("Esta baixa foi registrada em outra conta bancária.");
+        }
+        if (paraInteiro(baixa.liquido) !== paraInteiro(linha.amount)) {
+          throw new BadRequestException(
+            `Os valores não batem: o extrato traz ${linha.amount} e a baixa, ${baixa.liquido}.`,
+          );
+        }
 
         await escopo.update(
           statementLines,
@@ -322,10 +362,14 @@ export class ConciliacaoService {
               ON s.company_id = sl.company_id
              AND s.bank_account_id = sl.bank_account_id
              AND s.kind = 'settlement'
-             AND ABS(s.amount - s.discount + s.interest) = ABS(sl.amount)
              AND s.settlement_date BETWEEN sl.posted_at - ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
                                        AND sl.posted_at + ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
-            JOIN finance_documents d ON d.id = s.document_id AND d.company_id = s.company_id
+            -- O documento entra ANTES da comparacao de sinal: referenciar
+            -- d.kind na condicao do JOIN anterior nao e SQL valido.
+            JOIN finance_documents d
+              ON d.id = s.document_id AND d.company_id = s.company_id
+             AND (CASE WHEN d.kind = 'receivable' THEN 1 ELSE -1 END)
+                 * (s.amount - s.discount + s.interest) = sl.amount
            WHERE sl.company_id = ${ator.companyId}
              AND sl.bank_account_id = ${bankAccountId}
              AND sl.settlement_id IS NULL

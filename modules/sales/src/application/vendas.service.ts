@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
@@ -135,6 +136,8 @@ export interface PaginaDeVendas {
  */
 @Injectable()
 export class VendasService {
+  private readonly log = new Logger("VendasService");
+
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(CATALOGO_PARA_VENDA) private readonly catalogo: CatalogoParaVenda,
@@ -367,7 +370,20 @@ export class VendasService {
       // levou, e recusar o fato consumado porque o financeiro nao respondeu
       // seria o modulo errado dando a palavra final. O `doctor` acha a venda
       // concluida sem titulo - que e o modo de falha VISIVEL.
-      await this.emitirTitulo(ator, id);
+      await this.emitirTitulo(ator, id).catch((erro: unknown) => {
+        // O comentario acima promete que a falha aqui NAO desfaz a venda, e sem
+        // este `catch` ele mentia: uma excecao do Financeiro estourava DEPOIS
+        // de a mercadoria sair e de `stock_applied_at` ser gravado, e quem
+        // vendeu recebia 500 por uma venda que aconteceu.
+        //
+        // Registrado, e nao engolido: o `doctor` acha a venda sem titulo, e o
+        // log diz por que ela ficou assim.
+        this.log.error(
+          `Venda ${id} concluída, mas o título a receber não foi emitido: ${
+            erro instanceof Error ? erro.message : String(erro)
+          }`,
+        );
+      });
     }
     // Devolve o que de fato SAIU, e nao o que o status sugere. Uma venda
     // concluida cuja baixa foi recusada tem itens no documento e nenhum

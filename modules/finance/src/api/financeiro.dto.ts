@@ -19,7 +19,11 @@ const opcional = (max: number) =>
 const valor = z
   .string()
   .trim()
-  .regex(/^\d+(\.\d{1,6})?$/, "use um valor positivo, com até 6 casas decimais");
+  .regex(/^\d+(\.\d{1,6})?$/, "use um valor positivo, com até 6 casas decimais")
+  // Zero passava o formato e morria no CHECK `amount > 0` do banco: a pessoa
+  // via 500 em vez de uma mensagem dizendo o que esta errado. O banco continua
+  // sendo a garantia; isto e a mensagem.
+  .refine((v) => Number.parseFloat(v) > 0, "o valor precisa ser maior que zero");
 
 /** `YYYY-MM-DD`. A data do FATO, que nao e a data em que alguem digitou. */
 const dataDoFato = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use o formato AAAA-MM-DD");

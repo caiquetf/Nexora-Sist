@@ -7,7 +7,7 @@ import {
   type Database,
   type Executor,
 } from "@nexora/core";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { caminhoDaConta, ladoNormalDe, type NaturezaDaConta } from "../domain/conta.js";
 import { accounts, costCenters } from "../schema/finance.js";
@@ -115,7 +115,23 @@ export class ContasService {
     return withTenantTransaction(
       this.db,
       ator.companyId,
-      async (tx) => paraResumo(await this.exigirConta(tx, ator, id)),
+      async (tx) => {
+        const conta = await this.exigirConta(tx, ator, id);
+        // Quantas contas tem caminho que e prefixo ESTRITO do meu: sao os
+        // ancestrais, e a contagem deles e a profundidade.
+        const [ancestrais] = await tx
+          .select({ total: sql<number>`COUNT(*)::int` })
+          .from(accounts)
+          .where(
+            and(
+              eq(accounts.companyId, ator.companyId),
+              isNull(accounts.deletedAt),
+              sql`${conta.path} LIKE ${accounts.path} || '%'`,
+              sql`${accounts.path} <> ${conta.path}`,
+            ),
+          );
+        return paraResumo(conta, Number(ancestrais?.total ?? 0));
+      },
       ator.userId,
     );
   }
@@ -133,7 +149,18 @@ export class ContasService {
           .from(accounts)
           .where(and(...condicoes))
           .orderBy(asc(accounts.path));
-        return linhas.map(paraResumo);
+
+        // O NIVEL e o numero de ancestrais, e nao uma conta de pontos no
+        // caminho: o codigo de uma conta ja costuma trazer pontos dentro
+        // ("4.01.001"), e conta-los dizia nivel 3 onde ha 1. Aqui a arvore
+        // inteira ja esta em memoria, entao a resposta sai exata e de graca.
+        const caminhos = linhas.map((l) => l.path);
+        return linhas.map((linha) =>
+          paraResumo(
+            linha,
+            caminhos.filter((outro) => outro !== linha.path && linha.path.startsWith(outro)).length,
+          ),
+        );
       },
       ator.userId,
     );
@@ -199,7 +226,7 @@ export class ContasService {
   }
 }
 
-function paraResumo(linha: typeof accounts.$inferSelect): ContaResumo {
+function paraResumo(linha: typeof accounts.$inferSelect, nivel = 0): ContaResumo {
   return {
     id: linha.id,
     code: linha.code,
@@ -210,7 +237,6 @@ function paraResumo(linha: typeof accounts.$inferSelect): ContaResumo {
     normalSide: linha.normalSide,
     isPostable: linha.isPostable,
     isActive: linha.isActive,
-    // O `path` termina em ponto, entao o numero de pontos e a profundidade.
-    nivel: (linha.path.match(/\./g) ?? []).length - 1,
+    nivel,
   };
 }

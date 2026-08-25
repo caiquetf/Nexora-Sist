@@ -11,9 +11,20 @@ describe("leitura de extrato bancario", () => {
       expect(valorDoExtrato("1234.56")).toBe("1234.560000");
     });
 
-    it("milhar sem centavo nao vira centavo", () => {
-      // "1.234" e mil duzentos e trinta e quatro, e nao um e vinte e tres.
+    it("no CSV, tres digitos depois do ponto sao MILHAR", () => {
+      // Num extrato brasileiro, "1.234" e mil duzentos e trinta e quatro. Ler
+      // como 1,234 transformaria R$ 1.234,00 em R$ 1,23.
+      expect(valorDoExtrato("1.234")).toBe("1234.000000");
       expect(valorDoExtrato("1.234.567")).toBe("1234567.000000");
+      expect(valorDoExtrato("1,234")).toBe("1234.000000");
+    });
+
+    it("no OFX, o ponto e SEMPRE decimal - e a especificacao", () => {
+      // La nao ha ambiguidade para resolver, e adivinhar seria inventar uma.
+      expect(valorDoExtrato("1.234", true)).toBe("1.234000");
+      expect(valorDoExtrato("1234.56", true)).toBe("1234.560000");
+      // Virgula no OFX nao e decimal: e separador de milhar, ou lixo.
+      expect(valorDoExtrato("1,234", true)).toBe("1234.000000");
     });
 
     it("o sufixo D e C diz o sinal, e ignora-lo inverteria a transacao", () => {
