@@ -444,6 +444,45 @@ Abertura e fechamento de caixa, sangria, suprimento, venda rápida com leitor de
 código de barras, múltiplas formas de pagamento, impressão, **operação com
 internet instável** (fila local com sincronização) — requisito real de varejo.
 
+**Concluída** em 2026-08-25, com uma exceção declarada abaixo.
+
+**Entregue:** terminal como cadastro, sessão de caixa com fundo de troco
+contado na abertura e gaveta contada no fechamento; sangria e suprimento com
+motivo obrigatório; venda rápida pelo código bipado, com múltiplas formas de
+pagamento e troco; conferência do turno gravada como fato daquele fechamento;
+impressão do cupom pelo diálogo do navegador; e as telas, com o balcão em uma
+página só.
+
+**Três decisões que valem registro:**
+
+1. **O PDV não guarda venda própria.** Uma venda de balcão é uma venda, e o
+   documento é o do módulo de Vendas, criado por porta. Ter documento próprio
+   criaria dois lugares para responder "quanto vendi hoje", e no dia em que
+   discordassem ninguém saberia qual está certo. O que o PDV guarda é de qual
+   sessão a venda saiu e como foi paga.
+2. **Uma sessão aberta por terminal, garantido pelo BANCO.** Índice único
+   parcial (`WHERE status = 'open'`), e não uma leitura seguida de escrita, que
+   dois cliques simultâneos atravessam. Duas gavetas para o mesmo caixa não
+   fecham nenhuma das duas. Há teste com conexões separadas.
+3. **O troco sai da gaveta e NÃO é sangria.** Sem essa coluna, toda sessão
+   fecharia com falta exatamente igual ao troco do dia, e o operador seria
+   acusado de um dinheiro que devolveu ao cliente na frente de todo mundo. Pelo
+   mesmo motivo, cartão e pix não entram na conferência: esse dinheiro entra
+   pelo banco, e contá-lo faria toda sessão fechar com sobra.
+
+**Critério de saída:** o turno inteiro — abre, vende em duas formas de
+pagamento, sangra e fecha conferindo — roda de ponta a ponta em CI
+(`apps/api/src/__tests__/pdv.e2e.test.ts`), com a venda nascendo em Vendas,
+baixando o Estoque, emitindo título no Financeiro e voltando **baixada**, sem
+que o PDV conheça nenhum dos quatro módulos.
+
+**O que NÃO foi entregue, e por quê:** a **fila local com sincronização** para
+internet instável. É um subsistema próprio — armazenamento no navegador,
+reconciliação de numeração, resolução de conflito de estoque e um modo de falha
+novo ("vendi offline e o item não existia mais") —, e enfiá-lo no mesmo lote
+teria produzido uma versão que parece funcionar até a primeira queda real de
+rede. Fica no mesmo módulo, como trabalho declarado, e não como esquecimento.
+
 ---
 
 ## Fase 11 — Fiscal (`fiscal`) (6–10 semanas — depende da decisão da Fase 0)

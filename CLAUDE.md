@@ -79,7 +79,7 @@ MIGRATION_DATABASE_URL=... node apps/api/dist/migrate.js   # exige build antes
 Monólito modular em workspaces pnpm + Turborepo. `packages/core` é o kernel
 (domínio puro e persistência), `packages/contracts` os schemas Zod compartilhados
 com a interface, `apps/api` o NestJS, `apps/web` o Next.js, `modules/` os módulos
-de negócio (`registry`, `inventory`, `sales`, `finance`, `purchases`), `database/migrations` as migrations do kernel.
+de negócio (`registry`, `inventory`, `sales`, `finance`, `purchases`, `pos`), `database/migrations` as migrations do kernel.
 
 ### Isolamento multiempresa: duas barreiras, e as duas importam
 
@@ -357,6 +357,19 @@ Vale também para o **status** derivado: em Compras, `partially_received` e
 `received` saem do gatilho, e não de uma rota — a API recusa marcá-los à mão. Um
 estado de recebimento que a aplicação escrevesse permitiria dizer "recebido" com
 o galpão vazio.
+
+Em Compras, `partially_received` e `received` saem do gatilho. O PDV trouxe a
+variante inversa, e ela vale registrar: o `esperado`, o `contado` e a
+`diferenca` do fechamento **são gravados pela aplicação**, e isso está certo —
+eles não são valor derivado, são o **fato daquele fechamento**. Recalcular o
+esperado na leitura, meses depois, daria outro número se o fundo de troco fosse
+corrigido, e a conferência que o operador assinou deixaria de existir. A
+distinção é o tempo: derivado é o que precisa concordar com os fatos **agora**;
+fato histórico é o que precisa continuar dizendo o que dizia **naquele dia**.
+
+Escrito uma vez e nunca mais, e com o que o alimenta imutável — movimento e
+pagamento são append-only, e sessão fechada não recebe linha nova. Sem essas
+duas garantias, seria só um número solto para divergir.
 
 ### 4.1. Numeração por filial, unicidade por empresa
 

@@ -91,6 +91,35 @@ Duas consequências, e as duas valem para qualquer módulo:
 2. **`createPool` fixa `connectionTimeoutMillis`.** Ele não conserta o erro; faz
    o erro aparecer. Sem ele o defeito é mudo, e mudo é o que impede de achar.
 
+### 2.1.2 A regra que a Fase 10 cobrou: a ordem dos efeitos que não voltam atrás
+
+Até a Fase 9, uma porta buscava dado ou registrava um efeito reversível. O PDV
+trouxe o caso em que ela **cria o documento de outro módulo**: a venda de balcão
+é uma venda, e quem a cria é o módulo de Vendas — o PDV não guarda venda
+própria, porque ter documento próprio criaria dois lugares para responder
+"quanto vendi hoje".
+
+Aí o problema deixa de ser onde a transação abre e passa a ser **em que ordem os
+efeitos acontecem**. Nenhuma transação cobre os três lados, e alguns deles não
+voltam atrás: a mercadoria já saiu com o cliente.
+
+A regra que saiu daí:
+
+1. **Toda conferência acontece antes de o primeiro efeito existir.** Sessão
+   aberta, terminal com depósito, produto com preço, quantidade que cabe na
+   unidade — tudo antes de a venda ser criada. O Estoque também recusaria uma
+   fração inválida, mas aí o documento já existiria e o balcão ficaria com uma
+   venda sem baixa.
+2. **O efeito que pode ser recusado vem primeiro; o irreversível, depois.** A
+   venda antes dos pagamentos: dinheiro na gaveta sem venda registrada é uma
+   sobra que ninguém explica, e venda sem pagamento é uma pendência **visível**,
+   que a conferência do turno aponta. Entre as duas, só a segunda é aceitável.
+3. **O elo opcional falha sem derrubar o resto, e falha VISÍVEL.** A baixa do
+   título é a última coisa, num `catch` que registra e segue: o `doctor`
+   financeiro acha o título em aberto de uma venda paga. Recusar a venda porque
+   a contabilidade não está configurada seria o módulo errado dando a palavra
+   final.
+
 ### 2.2 Telas: ainda na aplicação
 
 As rotas do App Router precisam existir sob `apps/web/src/app`, e as telas do

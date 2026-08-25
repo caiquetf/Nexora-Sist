@@ -22,7 +22,7 @@ contrata.
 
 ## Estado atual
 
-**Fases 0 a 8 concluídas.** Quatro módulos de negócio de pé, sobre a fundação
+**Fases 0 a 10 concluídas.** Seis módulos de negócio de pé, sobre a fundação
 abaixo:
 
 - **Cadastros (`registry`)** — clientes e fornecedores (PF/PJ/estrangeiro, com
@@ -58,6 +58,24 @@ abaixo:
   divergir porque são o mesmo fato. Fluxo de caixa realizado e previsto,
   conciliação bancária por OFX e CSV, e um `doctor` que procura o que não
   deveria existir.
+
+- **Compras (`purchases`)** — cotação e pedido no mesmo documento; recebimento
+  em tabela própria, porque a venda sai de uma vez e a compra chega em remessas;
+  rateio de frete, seguro e despesa pelo método do maior resto, com a soma
+  fechando exatamente; **custo de aquisição** por linha, que é o que entra no
+  estoque e forma o custo médio — o preço do fornecedor sozinho faria o frete
+  desaparecer do custo e a margem de cada venda parecer melhor do que é;
+  condição de pagamento `"30/60/90"` gerando uma parcela por prazo; e título a
+  pagar por recebimento, porque promessa não é dívida.
+
+- **PDV (`pos`)** — terminal como cadastro (duas gavetas no mesmo balcão são
+  dois caixas); sessão de caixa com fundo de troco contado na abertura e gaveta
+  contada no fechamento, **uma aberta por terminal garantido por índice único
+  parcial**; sangria e suprimento com motivo obrigatório; venda rápida pelo
+  código bipado, com múltiplas formas de pagamento, troco e impressão do cupom.
+  O PDV **não guarda venda própria**: a venda de balcão é uma venda, criada no
+  módulo de Vendas por porta — e o troco sai da gaveta sem ser sangria, que é a
+  linha que faz o turno fechar.
 
 A fundação:
 

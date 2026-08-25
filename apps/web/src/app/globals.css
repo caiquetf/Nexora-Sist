@@ -214,3 +214,36 @@ html {
     transition-duration: 0.01ms !important;
   }
 }
+
+/**
+ * Impressao do cupom do balcao.
+ *
+ * `visibility`, e nao `display: none`: esconder por `display` recalcula o
+ * layout da pagina inteira e leva junto o proprio cupom quando ele esta dentro
+ * de um `flex` - o que produzia uma folha em branco. Com `visibility` o no
+ * continua no fluxo, e so ele volta a ser visto.
+ *
+ * O cupom e reposicionado no topo porque, no fluxo original, ele fica no meio
+ * da tela: sem isso a impressao sairia com paginas em branco antes dele.
+ */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .cupom-para-impressao,
+  .cupom-para-impressao * {
+    visibility: visible;
+  }
+  .cupom-para-impressao {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    border: 0;
+    padding: 0;
+  }
+  /* Botao nenhum vai para o papel. */
+  .nao-imprimir {
+    display: none !important;
+  }
+}

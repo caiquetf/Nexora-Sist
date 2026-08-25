@@ -1,0 +1,159 @@
+import { expect, test, type Page } from "@playwright/test";
+import { entrar, garantirDeposito, garantirUnidade } from "./apoio";
+
+/**
+ * O turno de caixa pela tela, do fundo de troco ao fechamento.
+ *
+ * Existe alem dos testes de componente e do E2E de API porque o balcao e a tela
+ * mais dependente do navegador do produto inteiro: o cupom mora no ESTADO da
+ * pagina, o codigo bipado vira produto por uma ida ao servidor, e o total que o
+ * operador confere com o cliente e desenhado aqui. Nada abaixo do navegador
+ * prova que essas tres coisas se encontram.
+ *
+ * O caminho tambem e a prova de que os CINCO modulos conversam so por portas: o
+ * produto vem de Cadastros, a mercadoria sai de Estoque, a venda nasce em
+ * Vendas e o titulo e baixado no Financeiro - sem que o PDV importe nenhum dos
+ * quatro.
+ */
+
+async function criarConsumidor(page: Page, nome: string): Promise<void> {
+  await page.goto("/parceiros/novo");
+  await page.getByLabel("Tipo de pessoa").selectOption("foreign");
+  await page.getByLabel("Razão social").fill(nome);
+  await page.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(page.getByRole("heading", { name: nome })).toBeVisible();
+}
+
+async function criarProdutoComSaldo(page: Page, sku: string, nome: string): Promise<void> {
+  await page.goto("/produtos/novo");
+  await page.getByLabel("Código (SKU)").fill(sku);
+  await page.getByLabel("Nome").first().fill(nome);
+  await page.getByLabel("Preço de venda").fill("3.50");
+  await page.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(page.getByRole("heading", { name: nome })).toBeVisible();
+
+  await page.goto("/estoque");
+  const lancamento = page.locator("form").filter({ hasText: "Lançar movimento" });
+  await lancamento.getByLabel(/^Produto/).fill(sku);
+  await lancamento.getByLabel(/^Depósito/).selectOption({ index: 1 });
+  await lancamento.getByLabel(/^Quantidade/).fill("50");
+  await lancamento.getByRole("button", { name: "Lançar" }).click();
+  await expect(page.getByRole("status")).toContainText("Saldo agora");
+}
+
+async function saldoNaLista(page: Page, sku: string): Promise<string> {
+  await page.goto("/estoque");
+  const filtro = page.locator("form").filter({ hasText: "Ver" }).first();
+  await filtro.getByLabel(/^Depósito/).selectOption({ index: 1 });
+  await filtro.getByRole("button", { name: "Ver" }).click();
+  const linha = page.getByRole("table").getByRole("row").filter({ hasText: sku });
+  await expect(linha).toBeVisible();
+  return (await linha.textContent()) ?? "";
+}
+
+test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({ page }) => {
+  const marca = Date.now().toString().slice(-6);
+  const sku = `PDV${marca}`;
+  const consumidor = `Consumidor ${marca}`;
+
+  await entrar(page);
+  await garantirUnidade(page);
+  await garantirDeposito(page);
+  await criarConsumidor(page, consumidor);
+  await criarProdutoComSaldo(page, sku, `Água mineral ${marca}`);
+
+  // O TERMINAL e o CONSUMIDOR PADRAO: sem os dois, o balcao nao vende - e a
+  // tela diz qual dos dois falta, em vez de recusar sem explicar.
+  await page.goto("/pdv/terminais");
+  const terminal = page.locator("form").filter({ hasText: "Cadastrar terminal" });
+  await terminal.getByLabel(/^Código/).fill(`CX${marca}`);
+  await terminal.getByLabel(/^Nome/).fill(`Caixa ${marca}`);
+  await terminal.getByLabel(/^Depósito/).selectOption({ index: 1 });
+  await terminal.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(page.getByRole("status")).toContainText("Terminal cadastrado");
+
+  const preferencia = page.locator("form").filter({ hasText: "Consumidor padrão" });
+  await preferencia.getByLabel(/^Cliente/).selectOption({ label: consumidor });
+  await preferencia.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByRole("status")).toContainText("Consumidor padrão definido");
+
+  // ABRIR o turno, com o fundo de troco contado.
+  await page.goto("/pdv");
+  await page.getByLabel(/Fundo de troco/).fill("100.00");
+  await page.getByRole("button", { name: "Abrir caixa" }).click();
+  await expect(page.getByRole("heading", { name: /^Caixa CX/ })).toBeVisible();
+  await expect(page.getByText("R$ 100,00").first()).toBeVisible();
+
+  // BIPAR. O codigo vira produto por consulta EXATA no servidor - a mesma que a
+  // venda usa -, e a linha aparece com descricao e preco.
+  await page.getByLabel(/Código de barras/).fill(sku);
+  await page.getByLabel(/Código de barras/).press("Enter");
+  await expect(page.getByText(`Água mineral ${marca}`)).toBeVisible();
+
+  // Duas garrafas: 2 x 3,50 = 7,00.
+  await page.getByLabel(`Quantidade de Água mineral ${marca}`).fill("2");
+
+  // COBRAR em dinheiro, com troco.
+  await page.getByRole("button", { name: "Adicionar forma" }).click();
+  await page.getByLabel("Valor pago").fill("10.00");
+  await expect(page.getByText("Troco").locator("..")).toContainText("R$ 3,00");
+
+  await page.getByRole("button", { name: "Finalizar venda" }).click();
+  const cupom = page.getByRole("region", { name: /^Venda PED/ });
+  await expect(cupom).toBeVisible();
+  // O troco do CUPOM vem da API, e nao da previa: se os dois discordassem, o
+  // operador entregaria o troco errado com o cliente na frente.
+  await expect(cupom).toContainText("R$ 3,00");
+  await expect(cupom).toContainText("R$ 7,00");
+
+  // A mercadoria SAIU do deposito: 50 - 2 = 48.
+  expect(await saldoNaLista(page, sku)).toContain("48");
+
+  // SANGRIA.
+  await page.goto("/pdv");
+  const gaveta = page.locator("form").filter({ hasText: "Movimentar a gaveta" });
+  await gaveta.getByLabel(/^Tipo/).selectOption("withdrawal");
+  await gaveta.getByLabel(/^Valor/).fill("50.00");
+  await gaveta.getByLabel(/^Motivo/).fill("Envio ao cofre");
+  await gaveta.getByRole("button", { name: "Registrar" }).click();
+  await expect(page.getByRole("status")).toContainText("Sangria registrada");
+
+  // FECHAR. Esperado: 100 + 10 - 3 - 50 = 57. Contou 55: falta de 2.
+  await page.goto("/pdv");
+  const fechamento = page.locator("form").filter({ hasText: "Fechar o caixa" });
+  await expect(fechamento).toContainText("R$ 57,00");
+  await fechamento.getByLabel(/Valor contado/).fill("55.00");
+  await fechamento.getByLabel(/Justificativa/).fill("Falta de 2,00 sem explicação");
+  await fechamento.getByRole("button", { name: "Fechar caixa" }).click();
+  await expect(page.getByRole("status")).toContainText("Caixa fechado");
+
+  // A conferencia GRAVADA, na ficha do turno.
+  await page.goto("/pdv/caixas");
+  await page.getByRole("table").getByRole("link").first().click();
+  await expect(page.getByText("Diferença").locator("..")).toContainText("-R$ 2,00");
+  await expect(page.getByText("Falta de 2,00 sem explicação")).toBeVisible();
+  // Cartao e pix NAO entram na conferencia, e a tela diz isso: contá-los faria
+  // toda sessao fechar com sobra do valor exato das vendas eletronicas.
+  await expect(page.getByText(/não entram na conferência/)).toBeVisible();
+});
+
+test("o código que não existe não vira linha no cupom", async ({ page }) => {
+  await entrar(page);
+  await page.goto("/pdv");
+
+  // Um turno ja aberto pelo teste anterior seria dependencia de ordem; este
+  // caso so precisa da tela do balcao, entao abre o proprio.
+  const abertura = page.getByRole("button", { name: "Abrir caixa" });
+  if (await abertura.isVisible()) {
+    await page.getByLabel(/Fundo de troco/).fill("0");
+    await abertura.click();
+  }
+
+  await page.getByLabel(/Código de barras/).fill("0000000000000");
+  await page.getByLabel(/Código de barras/).press("Enter");
+
+  // Recusa VISIVEL, e nao linha em branco: afirmar que o produto nao existe
+  // quando ele existe seria pior, e por isso a consulta e exata no banco.
+  await expect(page.getByRole("alert")).toContainText(/Nenhum produto com o código/);
+  await expect(page.getByText("Bipe o primeiro produto")).toBeVisible();
+});

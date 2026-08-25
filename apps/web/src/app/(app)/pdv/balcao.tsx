@@ -380,14 +380,24 @@ function Cupom({
 }) {
   return (
     <section
-      className="rounded-lg border border-success bg-surface p-4"
+      className="cupom-para-impressao rounded-lg border border-success bg-surface p-4"
       aria-label={`Venda ${cupom.numero}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg">Venda {cupom.numero}</h2>
-        <Button type="button" variant="ghost" onClick={aoFechar}>
-          Fechar
-        </Button>
+        <div className="nao-imprimir flex gap-2">
+          {/* A impressao e do NAVEGADOR, e nao um driver dentro do sistema: o
+              balcao usa impressora termica ligada ao sistema operacional, e o
+              dialogo de impressao ja sabe conversar com ela. Um driver proprio
+              aqui seria uma pilha inteira para reimplementar o que o sistema
+              operacional resolve - e que quebraria a cada modelo novo. */}
+          <Button type="button" variant="secondary" onClick={() => window.print()}>
+            Imprimir
+          </Button>
+          <Button type="button" variant="ghost" onClick={aoFechar}>
+            Fechar
+          </Button>
+        </div>
       </div>
       <ul className="mt-2 divide-y divide-border text-sm">
         {cupom.items.map((item, i) => (
