@@ -18,6 +18,9 @@ import { InventoryModule } from "@nexora/module-inventory";
 import { CatalogoModule } from "./estoque/catalogo.adapter";
 import { SalesModule } from "@nexora/module-sales";
 import { PontesDeVendaModule } from "./vendas/pontes.adapter";
+import { PurchasesModule } from "@nexora/module-purchases";
+import { PontesDeCompraModule } from "./compras/pontes.adapter";
+import { FinanceiroDeCompraModule } from "./compras/financeiro.adapter";
 
 /**
  * Composicao da aplicacao.
@@ -58,8 +61,10 @@ import { PontesDeVendaModule } from "./vendas/pontes.adapter";
     RegistryModule,
     InventoryModule,
     SalesModule,
+    PurchasesModule,
     FinanceModule,
     FinanceiroDeVendaModule,
+    FinanceiroDeCompraModule,
 
     // A ponte entre Estoque e Cadastros. Um modulo nunca importa outro: o
     // Estoque declara a porta, e esta aplicacao - que conhece as duas pecas -
@@ -70,6 +75,7 @@ import { PontesDeVendaModule } from "./vendas/pontes.adapter";
     // declara a porta, e esta aplicacao - que conhece as tres pecas - a
     // implementa. Ver `vendas/pontes.adapter.ts`.
     PontesDeVendaModule,
+    PontesDeCompraModule,
   ],
 })
 export class AppModule implements NestModule {

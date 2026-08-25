@@ -35,6 +35,11 @@ export const CHAVES = Object.freeze({
   fornecedores: "finance.default_account.payable",
   receitaDeVendas: "finance.default_account.sales_revenue",
   caixa: "finance.default_account.cash",
+  // A contrapartida da compra: o que a empresa passa a TER quando a mercadoria
+  // entra. Acrescentada na Fase 9 - sem ela, o titulo a pagar do recebimento
+  // teria credito no fornecedor e nenhum debito, e um lancamento de uma perna
+  // so nao e partida dobrada: o banco recusa.
+  estoque: "finance.default_account.inventory",
 });
 
 export type ChaveDePreferencia = keyof typeof CHAVES;
@@ -44,6 +49,7 @@ export interface ContasPadrao {
   readonly fornecedores: string | null;
   readonly receitaDeVendas: string | null;
   readonly caixa: string | null;
+  readonly estoque: string | null;
 }
 
 @Injectable()
@@ -84,11 +90,17 @@ export class PreferenciasService {
     // Confere que as contas apontadas AINDA existem e ainda recebem lancamento:
     // uma conta desativada depois de configurada deixaria a emissao automatica
     // falhando em silencio, e a preferencia apontando para o vazio.
-    const apontadas = (["clientes", "fornecedores", "receitaDeVendas", "caixa"] as const)
+    const apontadas = (["clientes", "fornecedores", "receitaDeVendas", "caixa", "estoque"] as const)
       .map(ler)
       .filter((v): v is string => v !== null);
     if (apontadas.length === 0) {
-      return { clientes: null, fornecedores: null, receitaDeVendas: null, caixa: null };
+      return {
+        clientes: null,
+        fornecedores: null,
+        receitaDeVendas: null,
+        caixa: null,
+        estoque: null,
+      };
     }
 
     const validas = new Set(
@@ -117,6 +129,7 @@ export class PreferenciasService {
       fornecedores: valida("fornecedores"),
       receitaDeVendas: valida("receitaDeVendas"),
       caixa: valida("caixa"),
+      estoque: valida("estoque"),
     };
   }
 

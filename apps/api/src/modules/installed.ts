@@ -3,6 +3,7 @@ import { manifest as registry } from "@nexora/module-registry";
 import { manifest as inventory } from "@nexora/module-inventory";
 import { manifest as finance } from "@nexora/module-finance";
 import { manifest as sales } from "@nexora/module-sales";
+import { manifest as purchases } from "@nexora/module-purchases";
 
 /**
  * Modulos presentes nesta instalacao.
@@ -110,6 +111,11 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
 
   // Vendas depende dos dois: cliente vem de Cadastros, a baixa vem de Estoque.
   sales,
+
+  // Compras depende de Cadastros e de Estoque: o fornecedor vem de um, e o
+  // recebimento ENTRA no outro. Uma compra que nao pode dar entrada em lugar
+  // nenhum nao e uma compra.
+  purchases,
 
   // Financeiro depende de Cadastros (o titulo e de alguem) e conhece Vendas de
   // forma FRACA: ele funciona sozinho - lancamento manual, balancete - e ganha

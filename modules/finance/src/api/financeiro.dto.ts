@@ -165,6 +165,8 @@ export const defaultAccountsSchema = z.object({
   fornecedores: z.uuid().optional(),
   receitaDeVendas: z.uuid().optional(),
   caixa: z.uuid().optional(),
+  /** A contrapartida da compra, usada pelo recebimento de mercadoria. */
+  estoque: z.uuid().optional(),
 });
 export type DefaultAccountsInput = z.infer<typeof defaultAccountsSchema>;
 
