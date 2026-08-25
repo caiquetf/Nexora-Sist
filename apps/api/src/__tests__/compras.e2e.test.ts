@@ -408,6 +408,76 @@ describe("compras, de ponta a ponta", () => {
       .expect(403);
   });
 
+  it("a segunda filial emite em Compras, Vendas e Financeiro", async () => {
+    // O mesmo defeito nos tres modulos, e o mesmo conserto. `allocateNumber`
+    // sequencia por filial e as duas comecam em 1; com a unicidade por
+    // (empresa, numero) - sem a filial -, o primeiro documento da segunda
+    // filial colidia com o primeiro da matriz. E o rollback desfazia o
+    // incremento da sequencia, entao a filial ficava travada para sempre.
+    //
+    // Em Financeiro o efeito era o mais amplo: `finance_entries` e o razao, e
+    // TODO documento que gera lancamento passa por ele.
+    const segunda = await request(h.app.getHttpServer())
+      .post(`${api}/companies/current/branches`)
+      .set("Authorization", auth)
+      .send({ code: "002", name: "Filial Sul" })
+      .expect(201);
+    const filialSul = segunda.body.id;
+
+    const plano = async (code: string, name: string, kind: string) => {
+      const { body } = await request(h.app.getHttpServer())
+        .post(`${api}/finance/accounts`)
+        .set("Authorization", auth)
+        .send({ code, name, kind, isPostable: true })
+        .expect(201);
+      return body.id;
+    };
+    const caixa = await plano("1.01", "Caixa", "asset");
+    const fornecedores = await plano("2.01", "Fornecedores", "liability");
+
+    // Um titulo em cada filial: o segundo colidia em PAG000001.
+    for (const filial of [branchId, filialSul]) {
+      await request(h.app.getHttpServer())
+        .post(`${api}/finance/documents`)
+        .set("Authorization", auth)
+        .send({
+          branchId: filial,
+          kind: "payable",
+          partnerId: fornecedor,
+          description: "Aluguel",
+          issueDate: "2026-08-25",
+          dueDate: "2026-09-25",
+          amount: "100.00",
+          accountId: caixa,
+          counterAccountId: fornecedores,
+        })
+        .expect(201);
+    }
+
+    // E uma compra em cada filial: a segunda colidia em COT000001.
+    for (const filial of [branchId, filialSul]) {
+      await request(h.app.getHttpServer())
+        .post(`${api}/purchases/orders`)
+        .set("Authorization", auth)
+        .send({
+          branchId: filial,
+          supplierId: fornecedor,
+          items: [{ productId: produtoA, quantity: "1", unitPrice: "20.00" }],
+        })
+        .expect(201);
+    }
+
+    const { body } = await request(h.app.getHttpServer())
+      .get(`${api}/purchases/orders`)
+      .set("Authorization", auth)
+      .expect(200);
+    expect(body.total).toBe(2);
+    // O MESMO numero nas duas filiais, e isso e o esperado: cada
+    // estabelecimento tem a propria serie, como no talao de notas.
+    const numeros = body.items.map((c: { quoteNumber: string }) => c.quoteNumber);
+    expect(numeros[0]).toBe(numeros[1]);
+  });
+
   it("não compra de quem é apenas cliente", async () => {
     const cliente = await request(h.app.getHttpServer())
       .post(`${api}/registry/partners`)

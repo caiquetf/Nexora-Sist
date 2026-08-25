@@ -58,7 +58,9 @@ export const orders = pgTable(
     ...auditColumns,
   },
   (t) => [
-    uniqueIndex("uq_sales_order_numero").on(t.companyId, t.orderNumber),
+    // Com a FILIAL: a numeracao e por filial, e sem ela a segunda filial
+    // colidiria na primeira emissao (migration 0004).
+    uniqueIndex("uq_sales_order_numero").on(t.companyId, t.branchId, t.orderNumber),
     index("ix_sales_orders_cliente").on(t.companyId, t.customerId, t.issuedAt),
     index("ix_sales_orders_status").on(t.companyId, t.status, t.issuedAt),
   ],

@@ -86,7 +86,9 @@ export const entries = pgTable(
     createdBy: idRef("created_by"),
   },
   (t) => [
-    uniqueIndex("uq_finance_entry_numero_idx").on(t.companyId, t.number),
+    // Com a FILIAL: a numeracao e por filial, e sem ela a segunda filial
+    // colidiria no primeiro lancamento (migration 0004).
+    uniqueIndex("uq_finance_entry_numero_idx").on(t.companyId, t.branchId, t.number),
     index("ix_finance_entries_data_idx").on(t.companyId, t.entryDate),
     index("ix_finance_entries_origem_idx").on(t.companyId, t.origin, t.referenceId),
   ],
@@ -175,7 +177,7 @@ export const documents = pgTable(
     ...auditColumns,
   },
   (t) => [
-    uniqueIndex("uq_finance_document_numero_idx").on(t.companyId, t.number),
+    uniqueIndex("uq_finance_document_numero_idx").on(t.companyId, t.branchId, t.number),
     index("ix_finance_documents_parceiro_idx").on(t.companyId, t.partnerId, t.dueDate),
   ],
 );
