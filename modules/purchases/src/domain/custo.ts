@@ -139,8 +139,7 @@ export function custoDeAquisicao(
 
   const valores = linhas.map((l) => paraInteiro(l.total));
   const somaDosValores = valores.reduce((a, b) => a + b, 0n);
-  const base =
-    somaDosValores > 0n ? valores : linhas.map((l) => paraInteiro(l.quantity));
+  const base = somaDosValores > 0n ? valores : linhas.map((l) => paraInteiro(l.quantity));
 
   const partes = ratearProporcional(aRatear, base);
 

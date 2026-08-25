@@ -113,9 +113,7 @@ describe("isolamento e chaves das tabelas de compra", () => {
   });
 
   it("nem para o produto, o deposito ou a filial de outra empresa", async () => {
-    await expect(
-      criarItem(acme, pedidoDaAcme, cenarioGlobex.produto, "1"),
-    ).rejects.toThrow();
+    await expect(criarItem(acme, pedidoDaAcme, cenarioGlobex.produto, "1")).rejects.toThrow();
 
     await expect(
       admin.insert(purchaseOrders).values({
@@ -346,11 +344,7 @@ describe("isolamento e chaves das tabelas de compra", () => {
     return linha!.q;
   }
 
-  async function criarPedido(
-    companyId: string,
-    cenario: Cenario,
-    status: string,
-  ): Promise<string> {
+  async function criarPedido(companyId: string, cenario: Cenario, status: string): Promise<string> {
     const id = uuidv7();
     await admin.insert(purchaseOrders).values({
       id,

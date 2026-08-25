@@ -59,10 +59,7 @@ const condicaoDePagamento = z
 const dataDoCalendario = z
   .string()
   .trim()
-  .refine(
-    (v) => v.length === 0 || /^\d{4}-\d{2}-\d{2}$/.test(v),
-    "data: use o formato AAAA-MM-DD",
-  )
+  .refine((v) => v.length === 0 || /^\d{4}-\d{2}-\d{2}$/.test(v), "data: use o formato AAAA-MM-DD")
   .transform((v) => (v.length === 0 ? null : v))
   .nullable()
   .optional();

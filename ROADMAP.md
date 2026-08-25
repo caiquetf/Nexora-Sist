@@ -374,6 +374,51 @@ passo (`apps/api/src/__tests__/financeiro.e2e.test.ts`).
 Pedido de compra, cotação, recebimento (total e parcial), entrada em estoque,
 custo de aquisição e rateio de frete/despesa, integração com contas a pagar.
 
+**Concluída** em 2026-08-25.
+
+**Entregue:** cotação e pedido como um documento com status, recebimento em
+tabela própria — a venda sai de uma vez, a compra chega em remessas; rateio de
+frete, seguro e despesa pelo método do maior resto, com a soma fechando
+exatamente; custo de aquisição por linha, que é o que entra no estoque e forma
+o custo médio; condição de pagamento `"30/60/90"`, gerando uma parcela por
+prazo; título a pagar emitido por recebimento; e as telas, com o formulário de
+remessa sugerindo o que falta de cada item.
+
+**Três decisões que valem registro:**
+
+1. **Frete e despesa moram no RECEBIMENTO.** No pedido são o negociado —
+   previsão, e nada mais. O que forma o custo da mercadoria e o valor a pagar é
+   o que a nota do fornecedor cobrou. Ratear o frete do pedido obrigaria a
+   decidir quanto dele cabe a uma remessa que ainda não chegou, e esse número só
+   existe depois que ela chega.
+2. **Recebimento não se marca, se registra.** `partially_received` e `received`
+   não são transições que alguém pede: são consequência aritmética do que entrou
+   contra o que foi pedido, e quem os aplica é o gatilho do banco. A API recusa
+   marcá-los à mão, com uma mensagem que diz o que fazer no lugar; a tela não
+   oferece o botão. Sem isso, seria possível dizer "recebido" com o galpão
+   vazio, e o estoque discordaria do pedido para sempre.
+3. **O passivo nasce no recebimento.** Um pedido de compra é uma promessa, e
+   promessa não é dívida: quem deve ao fornecedor deve pelo que recebeu. Um
+   recebimento parcial gera título parcial — comportamento certo, não
+   simplificação. A idempotência é por recebimento, e não por pedido: amarrá-la
+   ao pedido faria a segunda remessa não gerar título nenhum.
+
+**Critério de saída:** o fluxo cotação → pedido → recebimento parcial →
+recebimento total roda de ponta a ponta em CI
+(`apps/api/src/__tests__/compras.e2e.test.ts`), com a mercadoria entrando no
+estoque pelo **custo de aquisição** e não pelo preço do fornecedor — provado
+pelo número: duas caixas a 20 com 12 de frete entram a 26, e a média ponderada
+com a segunda remessa a 20 fecha em 22,40.
+
+Uma barreira nova apareceu aqui, e nenhuma das duas do kernel a cobre: uma linha
+de recebimento aponta para um item de pedido, e a Row Level Security não impede
+que esse item seja de **outro pedido da mesma empresa** — as duas linhas estão no
+escopo certo. Quem impede é a chave composta com o `order_id`, e há teste para
+as duas metades da mentira possível.
+
+Esta fase também pagou a dívida anotada na Fase 8, onde o título de venda vencia
+na própria emissão com o comentário "a condição de pagamento é da Fase 9".
+
 ---
 
 ## Fase 10 — PDV (`pos`) (4–5 semanas)

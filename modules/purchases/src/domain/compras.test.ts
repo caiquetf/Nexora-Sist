@@ -10,7 +10,6 @@ import {
   ehEstadoDeRecebimento,
   ehFinal,
   podeIrPara,
-  type EstadoDaCompra,
 } from "./estado.js";
 import { custoDeAquisicao, ratearProporcional, totalDaCompra, totalDoItem } from "./custo.js";
 import { gerarParcelas, parcelasDaCondicao, somarDias } from "./parcelas.js";

@@ -155,10 +155,7 @@ export class ComprasController {
   /** O que esta a caminho, para quem precisa decidir se pede de novo. */
   @Get("products/:productId/incoming")
   @RequiresPermission("purchases.order.view")
-  async aCaminho(
-    @Ctx() ctx: RequestContext,
-    @Param("productId", ParseUUIDPipe) productId: string,
-  ) {
+  async aCaminho(@Ctx() ctx: RequestContext, @Param("productId", ParseUUIDPipe) productId: string) {
     return { productId, incoming: await this.compras.aCaminho(this.ator(ctx), productId) };
   }
 

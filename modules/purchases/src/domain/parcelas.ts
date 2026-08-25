@@ -89,9 +89,16 @@ export function parcelasDaCondicao(condicao: string | null | undefined): readonl
  * indice, o que poe a sobra na PRIMEIRA parcela. E a pratica brasileira: a
  * entrada absorve a diferenca, e as seguintes ficam redondas.
  */
-export function gerarParcelas(total: string, condicao: string | null | undefined, emissao: string): readonly Parcela[] {
+export function gerarParcelas(
+  total: string,
+  condicao: string | null | undefined,
+  emissao: string,
+): readonly Parcela[] {
   const dias = parcelasDaCondicao(condicao);
-  const partes = ratearProporcional(paraInteiro(total), dias.map(() => 1n));
+  const partes = ratearProporcional(
+    paraInteiro(total),
+    dias.map(() => 1n),
+  );
 
   return dias.map((prazo, i) => ({
     numero: i + 1,

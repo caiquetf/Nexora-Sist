@@ -1,10 +1,4 @@
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import {
   ScopedDb,
@@ -629,10 +623,7 @@ export class ComprasService {
           .select()
           .from(purchaseReceipts)
           .where(
-            and(
-              eq(purchaseReceipts.companyId, ator.companyId),
-              eq(purchaseReceipts.id, receiptId),
-            ),
+            and(eq(purchaseReceipts.companyId, ator.companyId), eq(purchaseReceipts.id, receiptId)),
           )
           .limit(1);
         if (!recebimento) throw new NotFoundException("Recebimento não encontrado nesta empresa.");
@@ -783,9 +774,7 @@ export class ComprasService {
             discount: l.discount,
             total: l.total,
             receivedQuantity: l.receivedQuantity,
-            pendingQuantity: paraTexto(
-              paraInteiro(l.quantity) - paraInteiro(l.receivedQuantity),
-            ),
+            pendingQuantity: paraTexto(paraInteiro(l.quantity) - paraInteiro(l.receivedQuantity)),
           })),
           eventos: eventos.map((e) => ({
             fromStatus: e.fromStatus,
@@ -1089,10 +1078,7 @@ export class ComprasService {
           .select()
           .from(purchaseReceipts)
           .where(
-            and(
-              eq(purchaseReceipts.companyId, ator.companyId),
-              eq(purchaseReceipts.id, receiptId),
-            ),
+            and(eq(purchaseReceipts.companyId, ator.companyId), eq(purchaseReceipts.id, receiptId)),
           )
           .limit(1);
         if (!recebimento) return null;

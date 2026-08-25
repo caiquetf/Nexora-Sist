@@ -566,9 +566,7 @@ describe("o fluxo de compra, do pedido ao recebimento", () => {
     // A cotacao nasce com itens; este caso cobre o documento que perdeu os
     // itens por outro caminho - o banco permite, e a emissao nao pode permitir.
     const compra = await criarCotacao();
-    await admin
-      .delete(purchaseOrderItems)
-      .where(eq(purchaseOrderItems.orderId, compra.id));
+    await admin.delete(purchaseOrderItems).where(eq(purchaseOrderItems.orderId, compra.id));
     await expect(servico.mudarEstado(ator, compra.id, "ordered")).rejects.toThrow(
       /sem itens não é um pedido/,
     );

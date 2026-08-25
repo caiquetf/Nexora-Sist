@@ -329,12 +329,12 @@ describe("compras, de ponta a ponta", () => {
       .expect(200);
 
     const compras = body.nav.filter((i: { group: string }) => i.group === "Compras");
-    expect(compras.map((i: { href: string }) => i.href)).toContain("/compras/pedidos");
+    expect(compras.map((i: { href: string }) => i.href)).toContain("/compras");
     // A permissao declarada no manifesto e a MESMA que o guard da rota exige.
     // Sem esta conferencia, o menu poderia oferecer o que a API recusa.
-    expect(compras.every((i: { permission: string }) => i.permission.startsWith("purchases."))).toBe(
-      true,
-    );
+    expect(
+      compras.every((i: { permission: string }) => i.permission.startsWith("purchases.")),
+    ).toBe(true);
   });
 
   it("recebimento exige o pedido emitido, e a mensagem diz o que fazer", async () => {

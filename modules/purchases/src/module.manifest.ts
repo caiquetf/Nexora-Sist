@@ -64,7 +64,7 @@ export default defineModule({
       {
         group: "Compras",
         key: "pedidos",
-        href: "/compras/pedidos",
+        href: "/compras",
         label: "Pedidos de compra",
         order: 60,
         permission: "purchases.order.view",

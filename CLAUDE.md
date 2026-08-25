@@ -79,7 +79,7 @@ MIGRATION_DATABASE_URL=... node apps/api/dist/migrate.js   # exige build antes
 Monólito modular em workspaces pnpm + Turborepo. `packages/core` é o kernel
 (domínio puro e persistência), `packages/contracts` os schemas Zod compartilhados
 com a interface, `apps/api` o NestJS, `apps/web` o Next.js, `modules/` os módulos
-de negócio (vazio até a Fase 5), `database/migrations` as migrations do kernel.
+de negócio (`registry`, `inventory`, `sales`, `finance`, `purchases`), `database/migrations` as migrations do kernel.
 
 ### Isolamento multiempresa: duas barreiras, e as duas importam
 
@@ -218,6 +218,13 @@ Numeração de documento é **sem lacuna**, por `SELECT ... FOR UPDATE` em
 `document_sequences` — não por `SEQUENCE`, que não volta atrás em rollback e
 deixaria buraco na numeração fiscal.
 
+Somar e multiplicar esses valores é `packages/core/src/money/decimal6.ts`, e não
+`decimal.js`: `money.ts` arredonda pela **moeda**, e o que se precisa ao comparar
+com o banco é espelhar `numeric(18,6)` exatamente. Está no kernel porque já
+estava escrito duas vezes, idêntico, em `sales` e em `finance` — e a terceira
+cópia seria a garantia de que uma delas divergiria, como um total que não bate,
+sem erro nenhum. **Não escreva uma quarta.**
+
 ### Erros e log
 
 `HttpExceptionFilter` monta o envelope com `code`, `message`, `details` e
@@ -297,6 +304,14 @@ Toda referência entre tabelas com `company_id` usa a chave composta
 Esqueceu em produto (0004), em parceiro (0005) e em filial (0010) — três vezes,
 sempre descoberto pela revisão, nunca por teste.
 
+Compras trouxe uma variante que a regra acima **não** cobre: quando duas tabelas
+do mesmo módulo se referenciam, a chave por empresa não basta. Uma linha de
+recebimento aponta para um item de pedido, e nada impede que esse item seja de
+**outro pedido da mesma empresa** — as duas linhas estão no escopo certo, e a RLS
+aprova as duas. A chave precisa carregar também o `order_id`, e a tabela
+referenciada publicar `UNIQUE (company_id, order_id, id)`. Sempre que o vínculo
+que importa for mais estreito do que "mesma empresa", ele entra na chave.
+
 ### 2. Porta chamada de dentro de transação
 
 Uma porta abre a **própria** transação. Chamá-la de dentro de outra pega uma
@@ -329,6 +344,11 @@ mesma aplicação que errou.
 Quem mantém é o **gatilho**, e ele recalcula do zero em vez de somar o delta:
 incrementar é mais rápido e erra em silêncio quando uma linha entra por um
 caminho que ele não viu.
+
+Vale também para o **status** derivado: em Compras, `partially_received` e
+`received` saem do gatilho, e não de uma rota — a API recusa marcá-los à mão. Um
+estado de recebimento que a aplicação escrevesse permitiria dizer "recebido" com
+o galpão vazio.
 
 ### 5. O comentário promete o que o código não faz
 

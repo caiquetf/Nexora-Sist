@@ -46,7 +46,9 @@ export function paraInteiro(valor: string): bigint {
   const negativo = limpo.startsWith("-");
   const semSinal = negativo ? limpo.slice(1) : limpo;
   const [inteira = "0", decimal = ""] = semSinal.split(".");
-  const bruto = BigInt(`${inteira}${decimal.slice(0, ESCALA_DO_BANCO).padEnd(ESCALA_DO_BANCO, "0")}`);
+  const bruto = BigInt(
+    `${inteira}${decimal.slice(0, ESCALA_DO_BANCO).padEnd(ESCALA_DO_BANCO, "0")}`,
+  );
   return negativo ? -bruto : bruto;
 }
 
