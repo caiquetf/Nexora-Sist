@@ -362,25 +362,28 @@ describe("o fluxo de compra, do pedido ao recebimento", () => {
     expect(financeiro.emitidos[0]!.total).toBe("40.000000");
   });
 
-  it("a recusa da entrada deixa o recebimento REGISTRADO e retomavel", async () => {
-    // O modo de falha visivel. O inverso - estoque lancado sem recebimento
-    // registrado - seria mercadoria que apareceu do nada, e essa some.
+  it("a recusa da entrada NAO derruba a resposta, e o recebimento fica retomavel", async () => {
+    // A revisao da fase encontrou aqui o defeito mais caro do modulo: a
+    // excecao subia, quem via o erro tentava de novo, e a segunda tentativa
+    // criava um SEGUNDO recebimento da mesma mercadoria - com um segundo
+    // titulo a pagar. A empresa pagaria duas vezes pela mesma carga.
+    //
+    // A resposta certa e de sucesso, trazendo `estoquePendente`: a remessa ESTA
+    // registrada, e o que faltou tem botao proprio.
     const compra = await pedidoEmitido();
     const itemA = compra.items.find((i) => i.productId === produtoA)!;
     estoque.recusar = true;
 
-    await expect(
-      servico.receber(ator, compra.id, {
-        warehouseId: deposito,
-        items: [{ orderItemId: itemA.id, quantity: "4" }],
-      }),
-    ).rejects.toThrow(/saldo indisponível/);
+    const depois = await servico.receber(ator, compra.id, {
+      warehouseId: deposito,
+      items: [{ orderItemId: itemA.id, quantity: "4" }],
+    });
 
     // O recebimento existe, e o recebido foi contado: o que chegou, chegou.
-    const detalhe = await servico.detalhe(ator, compra.id);
-    expect(detalhe.status).toBe("partially_received");
-    expect(detalhe.recebimentos).toHaveLength(1);
-    expect(detalhe.recebimentos[0]!.estoquePendente).toBe(true);
+    expect(depois.status).toBe("partially_received");
+    expect(depois.recebimentos).toHaveLength(1);
+    expect(depois.recebimentos[0]!.estoquePendente).toBe(true);
+    expect(estoque.lancamentos).toHaveLength(0);
 
     const pendentes = await servico.recebimentosPendentes(ator);
     expect(pendentes).toHaveLength(1);
@@ -390,6 +393,134 @@ describe("o fluxo de compra, do pedido ao recebimento", () => {
     await servico.aplicarNoEstoque(ator, pendentes[0]!.id);
     expect(estoque.lancamentos).toHaveLength(1);
     expect((await servico.detalhe(ator, compra.id)).recebimentos[0]!.estoquePendente).toBe(false);
+  });
+
+  it("a entrada recusada DEVOLVE a reivindicacao, e nao trava a retomada", async () => {
+    // A reivindicacao marca `stock_applied_at` ANTES de lancar, para que dois
+    // cliques simultaneos nao dupliquem a mercadoria. Sem devolve-la na falha,
+    // o recebimento ficaria marcado como aplicado sem estar - e a retomada
+    // passaria batido achando que nao ha o que fazer, que e a pior combinacao:
+    // mercadoria fora do estoque e nenhum caminho de volta.
+    const compra = await pedidoEmitido();
+    const itemA = compra.items.find((i) => i.productId === produtoA)!;
+    estoque.recusar = true;
+
+    const depois = await servico.receber(ator, compra.id, {
+      warehouseId: deposito,
+      items: [{ orderItemId: itemA.id, quantity: "4" }],
+    });
+    const recebimento = depois.recebimentos[0]!;
+    expect(recebimento.estoquePendente).toBe(true);
+
+    // A retomada tambem falha, e continua devolvendo a reivindicacao.
+    await expect(servico.aplicarNoEstoque(ator, recebimento.id)).rejects.toThrow(
+      /saldo indisponível/,
+    );
+    expect((await servico.detalhe(ator, compra.id)).recebimentos[0]!.estoquePendente).toBe(true);
+
+    // Quando o problema passa, a retomada entra.
+    estoque.recusar = false;
+    await servico.aplicarNoEstoque(ator, recebimento.id);
+    expect(estoque.lancamentos).toHaveLength(1);
+  });
+
+  it("duas linhas do MESMO item somam antes da conferencia", async () => {
+    // A tela manda uma linha por item, mas a API aceita a lista que vier. Cada
+    // linha era conferida contra o mesmo `receivedQuantity`, que ainda nao
+    // mudou: duas de 3 num saldo de 5 passavam as duas, e a constraint do banco
+    // derrubava o INSERT com o erro cru do PostgreSQL - exatamente o desfecho
+    // que a conferencia existe para evitar.
+    const compra = await pedidoEmitido();
+    const itemA = compra.items.find((i) => i.productId === produtoA)!; // 10 pedidas
+
+    await expect(
+      servico.receber(ator, compra.id, {
+        warehouseId: deposito,
+        items: [
+          { orderItemId: itemA.id, quantity: "6" },
+          { orderItemId: itemA.id, quantity: "6" },
+        ],
+      }),
+    ).rejects.toThrow(/ainda cabem 10.000000, e a remessa traz 12.000000/);
+  });
+
+  it("duas linhas do mesmo item que CABEM somadas sao aceitas", async () => {
+    const compra = await pedidoEmitido();
+    const itemA = compra.items.find((i) => i.productId === produtoA)!;
+
+    const depois = await servico.receber(ator, compra.id, {
+      warehouseId: deposito,
+      items: [
+        { orderItemId: itemA.id, quantity: "4" },
+        { orderItemId: itemA.id, quantity: "6" },
+      ],
+    });
+    expect(depois.items.find((i) => i.id === itemA.id)!.receivedQuantity).toBe("10.000000");
+  });
+
+  it("recusa a fracao que a unidade nao aceita ANTES de gravar", async () => {
+    // Sem esta conferencia o recebimento passava, o Estoque recusava a fracao
+    // DEPOIS - fora da transacao - e a remessa ficava registrada sem
+    // mercadoria, pendente para sempre: a retomada seria recusada pelo mesmo
+    // motivo, e nao havia caminho de volta.
+    const compra = await pedidoEmitido();
+    const itemA = compra.items.find((i) => i.productId === produtoA)!;
+
+    await expect(
+      servico.receber(ator, compra.id, {
+        warehouseId: deposito,
+        items: [{ orderItemId: itemA.id, quantity: "2.5" }],
+      }),
+    ).rejects.toThrow(/não aceita esta fração/);
+
+    // E nada ficou gravado: a recusa acontece antes da escrita.
+    expect((await servico.detalhe(ator, compra.id)).recebimentos).toHaveLength(0);
+  });
+
+  it("recusa a data que o JavaScript rolaria em silencio", async () => {
+    // `new Date("2026-02-30")` NAO e Invalid Date: o JavaScript devolve 2 de
+    // marco, calado. A data do recebimento vira o vencimento de cada parcela, e
+    // andaria dois dias sem que nada acusasse.
+    const compra = await pedidoEmitido();
+    const itemA = compra.items.find((i) => i.productId === produtoA)!;
+
+    await expect(
+      servico.receber(ator, compra.id, {
+        warehouseId: deposito,
+        receivedAt: "2026-02-30",
+        items: [{ orderItemId: itemA.id, quantity: "1" }],
+      }),
+    ).rejects.toThrow(/inexistente/);
+  });
+
+  it("a recusa do DOMINIO chega como 400, e nao como 500", async () => {
+    // As frases do dominio foram escritas para quem esta com a nota na mao. Sem
+    // a traducao, o filtro do NestJS ve um erro que nao e HTTP e responde 500
+    // INTERNAL: a mensagem certa existe e nunca chega.
+    const compra = await pedidoEmitido();
+    const itemA = compra.items.find((i) => i.productId === produtoA)!;
+
+    const erro = await servico
+      .receber(ator, compra.id, {
+        warehouseId: deposito,
+        // Desconto maior que a mercadoria: 2 x 20 = 40, desconto de 500.
+        discount: "500",
+        items: [{ orderItemId: itemA.id, quantity: "2" }],
+      })
+      .catch((e: unknown) => e);
+
+    expect((erro as { status?: number }).status).toBe(400);
+    // A frase e a do `custoDeAquisicao`, que roda antes do total do documento -
+    // e diz a coisa mais util: o desconto deixaria um ITEM com custo negativo.
+    expect((erro as Error).message).toMatch(/custo de um item negativo/);
+  });
+
+  it("a condicao de pagamento invalida tambem chega como 400", async () => {
+    const erro = await servico
+      .criar(ator, { ...entradaPadrao(), paymentTerms: "90/60/30" })
+      .catch((e: unknown) => e);
+    expect((erro as { status?: number }).status).toBe(400);
+    expect((erro as Error).message).toMatch(/ordem crescente/);
   });
 
   it("a retomada de um recebimento JA aplicado nao lanca de novo", async () => {

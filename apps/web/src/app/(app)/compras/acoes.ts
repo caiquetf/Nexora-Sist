@@ -217,7 +217,9 @@ export async function receberMercadoria(
     };
   }
 
-  const resultado = await chamarApi(`/purchases/orders/${id}/receipts`, {
+  const resultado = await chamarApi<{
+    recebimentos: readonly { estoquePendente: boolean }[];
+  }>(`/purchases/orders/${id}/receipts`, {
     method: "POST",
     body: {
       warehouseId: texto(dados, "warehouseId"),
@@ -238,9 +240,19 @@ export async function receberMercadoria(
   revalidatePath("/compras/recebimentos");
   // O estoque mudou: a tela de saldos precisa refletir a entrada.
   revalidatePath("/estoque");
+  // A mensagem NAO pode prometer o que talvez nao tenha acontecido.
+  //
+  // O recebimento e gravado numa transacao, e a entrada no estoque acontece
+  // fora dela - se for recusada, a remessa fica registrada e a mercadoria nao
+  // entra. Dizer "entrou no estoque" nesse caso e a mentira mais cara que uma
+  // tela pode contar aqui: quem le nao vai conferir o saldo, e a divergencia
+  // aparece no inventario, meses depois.
+  const pendente = resultado.data.recebimentos.some((r) => r.estoquePendente);
   return {
     ok: true,
-    mensagem: "Recebimento registrado. A mercadoria entrou no estoque com o custo de aquisição.",
+    mensagem: pendente
+      ? "Recebimento registrado, mas a mercadoria NÃO entrou no estoque. Use “Aplicar no estoque” na remessa marcada."
+      : "Recebimento registrado. A mercadoria entrou no estoque com o custo de aquisição.",
   };
 }
 

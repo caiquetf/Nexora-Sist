@@ -23,7 +23,7 @@ import {
   type EstadoDaCompra,
 } from "../domain/estado.js";
 import { custoDeAquisicao, somarDecimais, totalDaCompra, totalDoItem } from "../domain/custo.js";
-import { parcelasDaCondicao } from "../domain/parcelas.js";
+import { parcelasDaCondicao, somarDias } from "../domain/parcelas.js";
 import {
   purchaseOrderEvents,
   purchaseOrderItems,
@@ -451,10 +451,19 @@ export class ComprasService {
     if (entrada.items.length === 0) {
       throw new BadRequestException("Um recebimento sem itens não registra nada.");
     }
+    // A data do recebimento vira o vencimento de cada parcela. Validada por IDA
+    // E VOLTA, e nao por `Invalid Date`: `new Date("2026-02-30")` NAO e invalida
+    // - o JavaScript rola o dia e devolve 2 de marco, calado -, e a data do
+    // documento andaria dois dias sem que nada acusasse. `somarDias` ja fazia
+    // isso; este caminho escapava.
+    if (entrada.receivedAt) somarDias(entrada.receivedAt, 0);
 
     // Fora da transacao: a porta abre a dela, e chama-la de dentro desta pegaria
     // uma segunda conexao do pool com a primeira ainda na mao.
     await this.exigirDeposito(ator, entrada.warehouseId);
+    // As casas decimais da unidade de cada produto do pedido, para conferir a
+    // quantidade ANTES de gravar. Vem pela porta, e por isso acontece aqui.
+    const casasPorProduto = await this.casasDosItens(ator, orderId);
 
     const recebimentoId = await withTenantTransaction(
       this.db,
@@ -487,6 +496,27 @@ export class ComprasService {
           );
         const porId = new Map(itensDoPedido.map((i) => [i.id, i]));
 
+        // Quanto de cada item esta sendo recebido NESTA remessa, somando as
+        // linhas repetidas.
+        //
+        // A tela manda uma linha por item, mas a API aceita a lista que vier - e
+        // duas linhas do MESMO item passariam cada uma pela conferencia abaixo
+        // contra o mesmo `receivedQuantity`, que ainda nao mudou. Duas de 3 num
+        // saldo de 5 passariam as duas, e a constraint do banco derrubaria o
+        // INSERT com o erro cru do PostgreSQL - exatamente o desfecho que a
+        // conferencia existe para evitar.
+        const pedidoPorItem = new Map<string, bigint>();
+        for (const linha of entrada.items) {
+          const recebendo = paraInteiro(linha.quantity);
+          if (recebendo <= 0n) {
+            throw new BadRequestException("A quantidade recebida precisa ser maior que zero.");
+          }
+          pedidoPorItem.set(
+            linha.orderItemId,
+            (pedidoPorItem.get(linha.orderItemId) ?? 0n) + recebendo,
+          );
+        }
+
         // As linhas recebidas, conferidas contra o que ainda esta pendente. O
         // banco tambem recusa o excesso (constraint em `received_quantity`), e
         // e ele a barreira dura: esta conferencia existe para a recusa ser uma
@@ -497,13 +527,22 @@ export class ComprasService {
             throw new NotFoundException("Este item não pertence ao pedido informado.");
           }
           const pendente = paraInteiro(item.quantity) - paraInteiro(item.receivedQuantity);
-          const recebendo = paraInteiro(linha.quantity);
-          if (recebendo <= 0n) {
-            throw new BadRequestException("A quantidade recebida precisa ser maior que zero.");
-          }
+          // O total do item nesta remessa, e nao o desta linha: o excesso pode
+          // estar na soma de linhas que sozinhas cabem.
+          const recebendo = pedidoPorItem.get(linha.orderItemId)!;
           if (recebendo > pendente) {
             throw new BadRequestException(
-              `${item.description}: ainda cabem ${paraTexto(pendente)}, e a remessa traz ${linha.quantity}.`,
+              `${item.description}: ainda cabem ${paraTexto(pendente)}, e a remessa traz ${paraTexto(recebendo)}.`,
+            );
+          }
+          // A unidade tem casas decimais, e o Estoque as exige. Conferir aqui,
+          // ANTES de gravar: sem isto o recebimento passa, o lancamento no
+          // estoque e recusado depois - fora desta transacao - e a remessa fica
+          // registrada sem mercadoria, pendente para sempre, porque a retomada
+          // seria recusada pelo mesmo motivo.
+          if (!cabeNaUnidade(linha.quantity, casasPorProduto.get(item.productId))) {
+            throw new BadRequestException(
+              `${item.description}: a unidade deste produto não aceita esta fração.`,
             );
           }
           const unitPrice = linha.unitPrice ?? item.unitPrice;
@@ -516,26 +555,27 @@ export class ComprasService {
             // pedido; numa remessa parcial ele entra na proporcao do que veio.
             // Aplica-lo inteiro na primeira remessa faria a primeira entrar
             // barata demais e a ultima, cara demais.
-            total: totalDoItem({
-              quantity: linha.quantity,
-              unitPrice,
-              discount: proporcional(item.discount, linha.quantity, item.quantity),
-            }),
+            total: comRecusaLegivel(() =>
+              totalDoItem({
+                quantity: linha.quantity,
+                unitPrice,
+                discount: proporcional(item.discount, linha.quantity, item.quantity),
+              }),
+            ),
           };
         });
 
-        const custos = custoDeAquisicao(linhas, {
+        const despesas = {
           freight: entrada.freight ?? "0",
           insurance: entrada.insurance ?? "0",
           otherCosts: entrada.otherCosts ?? "0",
           discount: entrada.discount ?? "0",
-        });
-        const totais = totalDaCompra(linhas, {
-          freight: entrada.freight ?? "0",
-          insurance: entrada.insurance ?? "0",
-          otherCosts: entrada.otherCosts ?? "0",
-          discount: entrada.discount ?? "0",
-        });
+        };
+        // As duas contas dentro da traducao: um desconto maior que a mercadoria
+        // e erro de digitacao de quem esta com a nota na mao, e precisa chegar
+        // como 400 com a frase do dominio - nao como 500.
+        const custos = comRecusaLegivel(() => custoDeAquisicao(linhas, despesas));
+        const totais = comRecusaLegivel(() => totalDaCompra(linhas, despesas));
 
         const numero = await allocateNumber(tx, {
           companyId: ator.companyId,
@@ -602,17 +642,47 @@ export class ComprasService {
       ator.userId,
     );
 
-    await this.aplicarNoEstoque(ator, recebimentoId);
+    // A falha da entrada NAO derruba a resposta, e este `catch` e a diferenca
+    // entre um conserto de um clique e um estrago.
+    //
+    // O recebimento ja foi gravado, e o gatilho ja contou o que chegou. Deixar a
+    // excecao subir daria erro na tela para uma remessa que ESTA registrada - e
+    // quem visse o erro tentaria de novo, criando um SEGUNDO recebimento da
+    // mesma mercadoria, com um segundo titulo a pagar. A empresa pagaria duas
+    // vezes pela mesma carga.
+    //
+    // O desfecho certo e a resposta de sucesso trazendo `estoquePendente`, que
+    // a ficha mostra em amarelo com o botao de retomar. Registrado no log, e
+    // nao engolido.
+    await this.aplicarNoEstoque(ator, recebimentoId).catch((erro: unknown) => {
+      this.log.error(
+        `Recebimento ${recebimentoId} registrado, mas a mercadoria nao entrou no estoque: ${
+          erro instanceof Error ? erro.message : String(erro)
+        }`,
+      );
+    });
     return this.detalhe(ator, orderId);
   }
 
   /**
    * Lanca no estoque a mercadoria de um recebimento, e emite o passivo.
    *
-   * Idempotente pelo `stock_applied_at`: chamado de novo depois de uma falha,
-   * ele retoma; chamado sobre um recebimento ja aplicado, nao faz nada. Sem
-   * essa retomada, um recebimento cuja entrada foi recusada - deposito
-   * desativado no meio do caminho, rede - so teria conserto no banco.
+   * Idempotente, e a idempotencia vem de uma REIVINDICACAO atomica: um
+   * `UPDATE ... WHERE stock_applied_at IS NULL RETURNING`, que so uma chamada
+   * vence. Duas leituras seguidas de uma escrita nao serviriam - a trava de uma
+   * transacao de leitura cai quando ela fecha, e a entrada no estoque acontece
+   * DEPOIS dela, fora de qualquer transacao desta (a porta abre a propria, e
+   * chama-la de dentro travaria a API sob carga). A janela entre soltar a trava
+   * e lancar e exatamente onde dois cliques no botao "Aplicar no estoque"
+   * duplicariam a mercadoria - e a tela promete que nao duplicam.
+   *
+   * O preco disso e assumido de olhos abertos: a marca e gravada ANTES do
+   * lancamento, entao um processo que morra no instante exato entre as duas
+   * deixa um recebimento marcado como aplicado sem estar. Isso e reversivel e
+   * detectavel - a reconciliacao do Estoque acha, e o `unmark` abaixo desfaz em
+   * toda falha que nao seja morte subita. Mercadoria duplicada no estoque, nao:
+   * o segundo lancamento e indistinguivel de uma remessa de verdade, e ninguem
+   * descobre qual dos dois nao aconteceu.
    */
   async aplicarNoEstoque(ator: Ator, receiptId: string): Promise<void> {
     const pendente = await withTenantTransaction(
@@ -628,6 +698,23 @@ export class ComprasService {
           .limit(1);
         if (!recebimento) throw new NotFoundException("Recebimento não encontrado nesta empresa.");
         if (recebimento.stockAppliedAt) return null;
+
+        // A reivindicacao. `WHERE stock_applied_at IS NULL` na propria escrita:
+        // de duas chamadas simultaneas, uma atualiza uma linha e a outra
+        // atualiza zero - e e a contagem de linhas, e nao uma leitura anterior,
+        // que decide quem lanca.
+        const reivindicado = await tx
+          .update(purchaseReceipts)
+          .set({ stockAppliedAt: new Date(), updatedBy: ator.userId })
+          .where(
+            and(
+              eq(purchaseReceipts.companyId, ator.companyId),
+              eq(purchaseReceipts.id, receiptId),
+              sql`${purchaseReceipts.stockAppliedAt} IS NULL`,
+            ),
+          )
+          .returning({ id: purchaseReceipts.id });
+        if (reivindicado.length === 0) return null;
 
         const linhas = await tx
           .select()
@@ -645,32 +732,25 @@ export class ComprasService {
 
     if (!pendente) return;
 
-    await this.estoque.entrar(
-      ator,
-      receiptId,
-      pendente.linhas.map((l) => ({
-        warehouseId: pendente.recebimento.warehouseId,
-        productId: l.productId,
-        quantity: l.quantity,
-        unitCost: l.unitCost,
-      })),
-    );
-
-    // So depois que a entrada passou. Marcar antes faria a coluna dizer que a
-    // mercadoria entrou quando ela nao entrou - e a retomada acreditaria nela.
-    await withTenantTransaction(
-      this.db,
-      ator.companyId,
-      async (tx) => {
-        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
-        await escopo.update(
-          purchaseReceipts,
-          { stockAppliedAt: new Date(), updatedBy: ator.userId },
-          eq(purchaseReceipts.id, receiptId),
-        );
-      },
-      ator.userId,
-    );
+    try {
+      await this.estoque.entrar(
+        ator,
+        receiptId,
+        pendente.linhas.map((l) => ({
+          warehouseId: pendente.recebimento.warehouseId,
+          productId: l.productId,
+          quantity: l.quantity,
+          unitCost: l.unitCost,
+        })),
+      );
+    } catch (erro) {
+      // Devolve a reivindicacao: sem isto, uma entrada recusada deixaria o
+      // recebimento marcado como aplicado para sempre, e a retomada - que
+      // existe justamente para esse caso - passaria batido achando que nao ha
+      // o que fazer.
+      await this.desmarcarEntrada(ator, receiptId);
+      throw erro;
+    }
 
     // O titulo a pagar, se houver Financeiro. Depois da entrada e fora da
     // transacao, pelo mesmo motivo dela.
@@ -983,19 +1063,26 @@ export class ComprasService {
     // Recusa a condicao invalida AQUI, e nao no recebimento: descobrir que
     // "30/trinta" nao e uma condicao no dia em que a mercadoria chega deixaria
     // o recebimento sem titulo, com a nota do fornecedor na mao.
-    parcelasDaCondicao(entrada.paymentTerms);
+    //
+    // Traduzida, como todo `RangeError` do dominio: a frase "os prazos precisam
+    // estar em ordem crescente" foi escrita para quem esta com o formulario
+    // aberto, e sem isto ela vira um 500 generico.
+    comRecusaLegivel(() => parcelasDaCondicao(entrada.paymentTerms));
+    if (entrada.expectedAt) comRecusaLegivel(() => somarDias(entrada.expectedAt!, 0));
 
     const linhas = await this.montarItens(ator, entrada.items);
     if (entrada.warehouseId) await this.exigirDeposito(ator, entrada.warehouseId);
 
     return {
       linhas,
-      totais: totalDaCompra(linhas, {
-        discount: entrada.discount ?? "0",
-        freight: entrada.freight ?? "0",
-        insurance: entrada.insurance ?? "0",
-        otherCosts: entrada.otherCosts ?? "0",
-      }),
+      totais: comRecusaLegivel(() =>
+        totalDaCompra(linhas, {
+          discount: entrada.discount ?? "0",
+          freight: entrada.freight ?? "0",
+          insurance: entrada.insurance ?? "0",
+          otherCosts: entrada.otherCosts ?? "0",
+        }),
+      ),
     };
   }
 
@@ -1036,7 +1123,7 @@ export class ComprasService {
         quantity: item.quantity,
         unitPrice: preco,
         discount: item.discount ?? "0",
-        total: totalDoItem(linha),
+        total: comRecusaLegivel(() => totalDoItem(linha)),
         receivedQuantity: "0",
         pendingQuantity: item.quantity,
       };
@@ -1066,6 +1153,60 @@ export class ComprasService {
         createdBy: ator.userId,
       });
     }
+  }
+
+  /**
+   * Devolve a reivindicacao de entrada de um recebimento.
+   *
+   * Transacao propria porque a que reivindicou ja fechou - e precisa ter
+   * fechado: a porta do Estoque nao pode ser chamada de dentro dela.
+   */
+  private async desmarcarEntrada(ator: Ator, receiptId: string): Promise<void> {
+    await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        await escopo.update(
+          purchaseReceipts,
+          { stockAppliedAt: null, updatedBy: ator.userId },
+          eq(purchaseReceipts.id, receiptId),
+        );
+      },
+      ator.userId,
+    );
+  }
+
+  /**
+   * As casas decimais da unidade de cada produto do pedido.
+   *
+   * Numa consulta ao catalogo so, e ANTES da transacao de escrita: a porta abre
+   * a transacao dela, e uma pergunta por item seriam N idas ao banco - todas
+   * elas segurando a primeira conexao, se fossem feitas de dentro.
+   */
+  private async casasDosItens(ator: Ator, orderId: string): Promise<ReadonlyMap<string, number>> {
+    const itens = await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) =>
+        tx
+          .select({ productId: purchaseOrderItems.productId })
+          .from(purchaseOrderItems)
+          .where(
+            and(
+              eq(purchaseOrderItems.companyId, ator.companyId),
+              eq(purchaseOrderItems.orderId, orderId),
+            ),
+          ),
+      ator.userId,
+    );
+    if (itens.length === 0) return new Map();
+
+    const produtos = await this.catalogo.produtos(
+      ator.companyId,
+      itens.map((i) => i.productId),
+    );
+    return new Map([...produtos.values()].map((p) => [p.id, p.casasDaUnidade]));
   }
 
   /** Os titulos a pagar do recebimento, se houver Financeiro. */
@@ -1180,6 +1321,38 @@ export class ComprasService {
       occurredAt: new Date(),
       createdBy: ator.userId,
     });
+  }
+}
+
+/**
+ * A quantidade cabe nas casas decimais da unidade?
+ *
+ * Peca vendida em "UN" nao tem meia peca. Casas desconhecidas - produto que
+ * sumiu do catalogo entre o pedido e a remessa - nao recusam: o Estoque confere
+ * de novo, e barrar aqui por falta de informacao impediria receber mercadoria
+ * que ja esta na doca.
+ */
+function cabeNaUnidade(quantidade: string, casas: number | undefined): boolean {
+  if (casas === undefined) return true;
+  const decimais = quantidade.includes(".") ? (quantidade.split(".")[1] ?? "") : "";
+  return decimais.replace(/0+$/, "").length <= casas;
+}
+
+/**
+ * Converte a recusa do DOMINIO na recusa da BORDA.
+ *
+ * O dominio nao conhece HTTP e lanca `RangeError` com a mensagem que a pessoa
+ * precisa ler - "o desconto é maior que o total dos itens", "os prazos precisam
+ * estar em ordem crescente". Sem esta traducao, o filtro de excecao do NestJS
+ * ve um erro que nao e HTTP e responde 500 `INTERNAL`: a mensagem certa existe,
+ * foi escrita com cuidado, e nunca chega a quem esta com o formulario aberto.
+ */
+function comRecusaLegivel<T>(calculo: () => T): T {
+  try {
+    return calculo();
+  } catch (erro) {
+    if (erro instanceof RangeError) throw new BadRequestException(erro.message);
+    throw erro;
   }
 }
 

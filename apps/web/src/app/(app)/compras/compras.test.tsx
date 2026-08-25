@@ -355,7 +355,7 @@ describe("a ação de receber", () => {
   it("descarta a linha sem quantidade, e não manda zero", async () => {
     // Numa remessa parcial a pessoa preenche só o que veio. Mandar zero seria
     // pedir para a API recusar o que ela nem quis receber.
-    chamarApi.mockResolvedValue({ ok: true, data: {} });
+    chamarApi.mockResolvedValue({ ok: true, data: { recebimentos: [] } });
     const dados = new FormData();
     dados.set("orderId", "01a0-compra");
     dados.set("warehouseId", "01a0-cd");
@@ -387,7 +387,7 @@ describe("a ação de receber", () => {
   });
 
   it("manda o preço da nota quando ele foi informado", async () => {
-    chamarApi.mockResolvedValue({ ok: true, data: {} });
+    chamarApi.mockResolvedValue({ ok: true, data: { recebimentos: [] } });
     const dados = new FormData();
     dados.set("orderId", "01a0-compra");
     dados.set("warehouseId", "01a0-cd");
@@ -402,8 +402,42 @@ describe("a ação de receber", () => {
     ]);
   });
 
+  it("nao promete estoque quando a mercadoria NAO entrou", async () => {
+    // A mentira mais cara que esta tela pode contar: quem le "entrou no
+    // estoque" nao vai conferir o saldo, e a divergencia aparece no
+    // inventario, meses depois.
+    chamarApi.mockResolvedValue({
+      ok: true,
+      data: { recebimentos: [{ estoquePendente: true }] },
+    });
+    const dados = new FormData();
+    dados.set("orderId", "01a0-compra");
+    dados.set("warehouseId", "01a0-cd");
+    dados.append("items.orderItemId", "item-1");
+    dados.append("items.quantity", "2");
+
+    const estado = await receberMercadoria({ ok: null } as never, dados);
+    expect(estado.ok).toBe(true);
+    expect(estado.mensagem).toMatch(/NÃO entrou no estoque/);
+  });
+
+  it("promete estoque quando a mercadoria entrou", async () => {
+    chamarApi.mockResolvedValue({
+      ok: true,
+      data: { recebimentos: [{ estoquePendente: false }] },
+    });
+    const dados = new FormData();
+    dados.set("orderId", "01a0-compra");
+    dados.set("warehouseId", "01a0-cd");
+    dados.append("items.orderItemId", "item-1");
+    dados.append("items.quantity", "2");
+
+    const estado = await receberMercadoria({ ok: null } as never, dados);
+    expect(estado.mensagem).toMatch(/entrou no estoque com o custo de aquisição/);
+  });
+
   it("revalida o estoque: a entrada mudou o saldo", async () => {
-    chamarApi.mockResolvedValue({ ok: true, data: {} });
+    chamarApi.mockResolvedValue({ ok: true, data: { recebimentos: [] } });
     const dados = new FormData();
     dados.set("orderId", "01a0-compra");
     dados.set("warehouseId", "01a0-cd");
