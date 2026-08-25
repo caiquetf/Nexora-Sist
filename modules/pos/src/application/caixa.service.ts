@@ -600,6 +600,22 @@ export class CaixaService {
     return dados;
   }
 
+  /**
+   * O produto pelo codigo bipado, para a tela somar ao cupom.
+   *
+   * A MESMA porta que a venda usa, e nao a busca do catalogo. Duas resolucoes
+   * diferentes para o mesmo codigo divergiriam no dia em que uma mudasse - e a
+   * tela mostraria um produto e a venda registraria outro, com o cliente
+   * assistindo.
+   */
+  async produtoPorCodigo(ator: Ator, codigo: string) {
+    const buscado = codigo.trim();
+    if (!buscado) throw new BadRequestException("Bipe ou digite o código do produto.");
+    const produto = await this.catalogo.porCodigo(ator.companyId, buscado);
+    if (!produto) throw new NotFoundException(`Nenhum produto com o código "${buscado}".`);
+    return produto;
+  }
+
   /** A sessao ABERTA de um terminal, ou `null`. E o que a tela do balcao abre. */
   async sessaoAberta(ator: Ator, terminalId: string): Promise<SessaoDetalhe | null> {
     const id = await withTenantTransaction(

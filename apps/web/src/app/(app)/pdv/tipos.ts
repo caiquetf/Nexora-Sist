@@ -1,0 +1,116 @@
+/** O formato que a API do PDV devolve. */
+
+export interface TerminalResumo {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly branchId: string;
+  readonly warehouseId: string | null;
+  readonly isActive: boolean;
+  /** O id da sessão aberta, ou `null`. É o que decide abrir ou continuar. */
+  readonly sessaoAberta: string | null;
+}
+
+export interface ConferenciaDeCaixa {
+  readonly abertura: string;
+  readonly vendasEmEspecie: string;
+  readonly vendasEletronicas: string;
+  readonly suprimentos: string;
+  readonly sangrias: string;
+  readonly trocos: string;
+  readonly esperado: string;
+  readonly contado: string | null;
+  readonly diferenca: string | null;
+}
+
+export interface MovimentoResumo {
+  readonly id: string;
+  readonly kind: "withdrawal" | "supply";
+  readonly amount: string;
+  readonly reason: string;
+  readonly occurredAt: string;
+}
+
+export interface PagamentoResumo {
+  readonly id: string;
+  readonly saleId: string;
+  readonly method: string;
+  readonly amount: string;
+  readonly changeAmount: string;
+  readonly occurredAt: string;
+}
+
+export interface SessaoResumo {
+  readonly id: string;
+  readonly number: string;
+  readonly terminalId: string;
+  readonly terminalName?: string;
+  readonly status: "open" | "closed";
+  readonly openedAt: string;
+  readonly closedAt: string | null;
+  readonly openingAmount: string;
+  readonly differenceAmount: string | null;
+}
+
+export interface SessaoDetalhe extends SessaoResumo {
+  readonly branchId: string;
+  readonly openedBy: string;
+  readonly closedBy: string | null;
+  readonly differenceReason: string | null;
+  readonly notes: string | null;
+  readonly movimentos: readonly MovimentoResumo[];
+  readonly pagamentos: readonly PagamentoResumo[];
+  readonly conferencia: ConferenciaDeCaixa;
+}
+
+export interface ProdutoNoBalcao {
+  readonly id: string;
+  readonly sku: string;
+  readonly name: string;
+  readonly unitCode: string;
+  readonly casasDaUnidade: number;
+  readonly salePrice: string | null;
+}
+
+export interface PreferenciasDoBalcao {
+  readonly defaultCustomerId: string | null;
+  readonly defaultCustomerName: string | null;
+}
+
+export const ROTULO_DA_FORMA: Readonly<Record<string, string>> = Object.freeze({
+  cash: "Dinheiro",
+  debit: "Cartão de débito",
+  credit: "Cartão de crédito",
+  pix: "Pix",
+  voucher: "Vale",
+  other: "Outra",
+});
+
+/** Só o dinheiro mexe na gaveta — a mesma regra que o domínio aplica. */
+export const FORMAS_EM_ESPECIE: readonly string[] = Object.freeze(["cash"]);
+
+export const ROTULO_DO_MOVIMENTO: Readonly<Record<string, string>> = Object.freeze({
+  withdrawal: "Sangria",
+  supply: "Suprimento",
+});
+
+/**
+ * Dinheiro na tela.
+ *
+ * O valor chega como STRING, e é assim que ele viaja: `Number` só entra aqui,
+ * na formatação, e o resultado nunca volta para o servidor. Converter para
+ * `number` no caminho de ida faria o centavo se perder onde ninguém procura.
+ */
+export function dinheiro(valor: string | null, moeda: string): string {
+  if (valor === null) return "—";
+  const numero = Number.parseFloat(valor);
+  if (!Number.isFinite(numero)) return valor;
+  return numero.toLocaleString("pt-BR", { style: "currency", currency: moeda });
+}
+
+/** Quantidade sem os zeros à direita que o `numeric(18,6)` sempre traz. */
+export function quantidadeLegivel(valor: string): string {
+  if (!valor.includes(".")) return valor;
+  const limpo = valor.replace(/0+$/, "").replace(/\.$/, "");
+  return limpo === "" ? "0" : limpo;
+}

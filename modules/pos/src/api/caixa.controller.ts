@@ -24,6 +24,7 @@ import {
   closeSessionSchema,
   createTerminalSchema,
   listSessionsSchema,
+  lookupProductSchema,
   openSessionSchema,
   posSettingsSchema,
   quickSaleSchema,
@@ -31,6 +32,7 @@ import {
   type CloseSessionInput,
   type CreateTerminalInput,
   type ListSessionsQuery,
+  type LookupProductQuery,
   type OpenSessionInput,
   type PosSettingsInput,
   type QuickSaleInput,
@@ -105,6 +107,29 @@ export class CaixaController {
     @Param("terminalId", ParseUUIDPipe) terminalId: string,
   ) {
     return { session: await this.caixa.sessaoAberta(this.ator(ctx), terminalId) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Catalogo do balcao
+  // ---------------------------------------------------------------------------
+
+  /**
+   * O produto pelo codigo bipado.
+   *
+   * Existe para a tela mostrar descricao e preco ANTES de fechar o cupom - sem
+   * isso o operador so descobriria o total depois de finalizar, e conferir o
+   * valor com o cliente na frente e metade do trabalho do balcao.
+   *
+   * `codigo` em QUERY, e nao em caminho: codigo de barras e SKU carregam barra,
+   * ponto e espaco, e um caminho os quebraria em segmentos.
+   */
+  @Get("products")
+  @RequiresPermission("pos.sale.register")
+  produto(
+    @Ctx() ctx: RequestContext,
+    @Query(new ZodValidationPipe(lookupProductSchema)) consulta: LookupProductQuery,
+  ) {
+    return this.caixa.produtoPorCodigo(this.ator(ctx), consulta.codigo);
   }
 
   // ---------------------------------------------------------------------------

@@ -136,3 +136,9 @@ export const posSettingsSchema = z.object({
   defaultCustomerId: z.uuid().nullable(),
 });
 export type PosSettingsInput = z.infer<typeof posSettingsSchema>;
+
+/** O código bipado, para a tela resolver o produto antes de fechar o cupom. */
+export const lookupProductSchema = z.object({
+  codigo: z.string().trim().min(1, "bipe ou digite o código").max(60),
+});
+export type LookupProductQuery = z.infer<typeof lookupProductSchema>;
