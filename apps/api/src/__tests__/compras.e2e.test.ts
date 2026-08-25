@@ -281,6 +281,122 @@ describe("compras, de ponta a ponta", () => {
     expect(body.items).toHaveLength(0);
   });
 
+  it("o doctor financeiro ACHA o recebimento sem título", async () => {
+    // Três comentários no módulo de Compras prometiam isto - "o `doctor` acha o
+    // recebimento sem titulo, que e o modo de falha VISIVEL" -, e o doctor
+    // filtrava `origin = 'sale'` no próprio SQL: o recebimento era invisível.
+    // Comentário que mente é pior que comentário ausente, porque a próxima
+    // pessoa confia nele.
+    const compra = await cotacao();
+    const pedido = await emitir(compra.id);
+    const itemA = pedido.items.find((i: { productId: string }) => i.productId === produtoA);
+
+    // Sem contas padrão: o recebimento acontece e não gera título.
+    await request(h.app.getHttpServer())
+      .post(`${api}/purchases/orders/${compra.id}/receipts`)
+      .set("Authorization", auth)
+      .send({ warehouseId: deposito, items: [{ orderItemId: itemA.id, quantity: "5" }] })
+      .expect(201);
+
+    const { body } = await request(h.app.getHttpServer())
+      .get(`${api}/finance/doctor`)
+      .set("Authorization", auth)
+      .expect(200);
+
+    const semTitulo = body.achados.filter(
+      (a: { tipo: string }) => a.tipo === "recebimento_sem_titulo",
+    );
+    expect(semTitulo).toHaveLength(1);
+    expect(semTitulo[0].entidade).toBe("purchase_receipt");
+    expect(semTitulo[0].descricao).toMatch(/O recebimento REC/);
+    // E o relatório diz o que conferiu: um doctor que não lista o que olhou
+    // deixa quem lê sem saber o que o silêncio significa.
+    expect(body.conferido.join(" ")).toMatch(/recebimento sem título/);
+  });
+
+  it("o doctor para de apontar quando o título existe", async () => {
+    // A metade adversária: um relatório que aponta sempre é tão inútil quanto
+    // um que nunca aponta.
+    const plano = async (code: string, name: string, kind: string) => {
+      const { body } = await request(h.app.getHttpServer())
+        .post(`${api}/finance/accounts`)
+        .set("Authorization", auth)
+        .send({ code, name, kind, isPostable: true })
+        .expect(201);
+      return body.id;
+    };
+    await request(h.app.getHttpServer())
+      .post(`${api}/finance/preferences/accounts`)
+      .set("Authorization", auth)
+      .send({
+        estoque: await plano("1.03", "Estoques", "asset"),
+        fornecedores: await plano("2.01", "Fornecedores", "liability"),
+      })
+      .expect(200);
+
+    const compra = await cotacao();
+    const pedido = await emitir(compra.id);
+    const itemA = pedido.items.find((i: { productId: string }) => i.productId === produtoA);
+    await request(h.app.getHttpServer())
+      .post(`${api}/purchases/orders/${compra.id}/receipts`)
+      .set("Authorization", auth)
+      .send({ warehouseId: deposito, items: [{ orderItemId: itemA.id, quantity: "5" }] })
+      .expect(201);
+
+    const { body } = await request(h.app.getHttpServer())
+      .get(`${api}/finance/doctor`)
+      .set("Authorization", auth)
+      .expect(200);
+    expect(
+      body.achados.filter((a: { tipo: string }) => a.tipo === "recebimento_sem_titulo"),
+    ).toHaveLength(0);
+  });
+
+  it("as parcelas são tudo ou nada", async () => {
+    // Emitidas uma a uma, cada qual com sua transação, uma falha no meio
+    // deixaria um plano parcial - e a conferência por documento de origem acha
+    // a primeira parcela e conclui que o recebimento já tem título. A dívida
+    // sumiria pela metade, sem erro nenhum.
+    const plano = async (code: string, name: string, kind: string) => {
+      const { body } = await request(h.app.getHttpServer())
+        .post(`${api}/finance/accounts`)
+        .set("Authorization", auth)
+        .send({ code, name, kind, isPostable: true })
+        .expect(201);
+      return body.id;
+    };
+    await request(h.app.getHttpServer())
+      .post(`${api}/finance/preferences/accounts`)
+      .set("Authorization", auth)
+      .send({
+        estoque: await plano("1.03", "Estoques", "asset"),
+        fornecedores: await plano("2.01", "Fornecedores", "liability"),
+      })
+      .expect(200);
+
+    const compra = await cotacao({ paymentTerms: "0/30/60/90" });
+    const pedido = await emitir(compra.id);
+    const itemA = pedido.items.find((i: { productId: string }) => i.productId === produtoA);
+    await request(h.app.getHttpServer())
+      .post(`${api}/purchases/orders/${compra.id}/receipts`)
+      .set("Authorization", auth)
+      .send({ warehouseId: deposito, items: [{ orderItemId: itemA.id, quantity: "5" }] })
+      .expect(201);
+
+    const { body } = await request(h.app.getHttpServer())
+      .get(`${api}/finance/documents`)
+      .set("Authorization", auth)
+      .query({ kind: "payable" })
+      .expect(200);
+    // As quatro, ou nenhuma - e a soma delas é o recebimento inteiro.
+    expect(body.items).toHaveLength(4);
+    const soma = body.items.reduce(
+      (t: number, d: { amount: string }) => t + Number.parseFloat(d.amount),
+      0,
+    );
+    expect(soma).toBeCloseTo(100, 6);
+  });
+
   it("a empresa que desligou o módulo recebe 403 na chamada DIRETA", async () => {
     // A regra comercial vive no backend: esconder o menu nao e protecao, porque
     // codigo de navegador e inspecionavel.

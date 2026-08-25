@@ -248,27 +248,49 @@ export class RelatoriosService {
           });
         }
 
-        // 4. Os ids de origem que JA tem titulo. Quem sabe quais documentos
-        //    deveriam ter e o modulo dono deles, e a comparacao acontece fora
-        //    desta transacao - porta nao se chama de dentro de transacao.
-        const comTitulo = await tx.execute<{ reference_id: string }>(sql`
-          SELECT DISTINCT d.reference_id
-            FROM finance_documents d
-           WHERE d.company_id = ${ator.companyId}
-             AND d.origin = 'sale' AND d.reference_id IS NOT NULL
-             -- Cancelado nao conta como "tem titulo": a venda continua sem
-             -- cobranca, e e disso que o relatorio precisa avisar.
-             AND d.status <> 'cancelled' 
-        `);
+        // 4. Os ids de origem que JA tem titulo, POR ORIGEM. Quem sabe quais
+        //    documentos deveriam ter e o modulo dono deles, e a comparacao
+        //    acontece fora desta transacao - porta nao se chama de dentro de
+        //    transacao.
+        //
+        //    Por origem, e nao so `'sale'`: enquanto o filtro era fixo em
+        //    vendas, um recebimento de compra sem titulo a pagar era invisivel
+        //    para este relatorio - e tres comentarios no modulo de Compras
+        //    prometiam que ele apareceria aqui. A revisao da Fase 9 encontrou a
+        //    promessa e o codigo discordando.
+        const origens = this.origens.origens();
+        const comTitulo =
+          origens.length === 0
+            ? { rows: [] as { origin: string; reference_id: string }[] }
+            : await tx.execute<{ origin: string; reference_id: string }>(sql`
+                SELECT DISTINCT d.origin, d.reference_id
+                  FROM finance_documents d
+                 WHERE d.company_id = ${ator.companyId}
+                   AND d.origin IN (${sql.join(
+                     origens.map((o) => sql`${o.origem}`),
+                     sql`, `,
+                   )})
+                   AND d.reference_id IS NOT NULL
+                   -- Cancelado nao conta como "tem titulo": o documento continua
+                   -- sem cobranca, e e disso que o relatorio precisa avisar.
+                   AND d.status <> 'cancelled'
+              `);
+
+        const idsPorOrigem = new Map<string, string[]>();
+        for (const linha of comTitulo.rows) {
+          const lista = idsPorOrigem.get(linha.origin) ?? [];
+          lista.push(linha.reference_id);
+          idsPorOrigem.set(linha.origin, lista);
+        }
 
         return {
           achados,
-          idsComTitulo: comTitulo.rows.map((l) => l.reference_id),
+          idsPorOrigem,
           conferido: [
             "lançamentos que não fecham",
             "lançamentos sem linhas",
             "títulos cuja coluna de baixado discorda das baixas",
-            "vendas concluídas sem título a receber",
+            ...origens.map((o) => `${o.rotulo.toLowerCase()} sem título`),
           ],
         };
       },
@@ -278,19 +300,24 @@ export class RelatoriosService {
     // A pergunta ao modulo de origem acontece DEPOIS da transacao: a porta abre
     // a transacao dela, e chama-la de dentro desta pegaria uma segunda conexao
     // do pool com a primeira ainda na mao.
-    const semTitulo = await this.origens.concluidosSemTitulo(ator.companyId, parcial.idsComTitulo);
-    const achados = [
-      ...parcial.achados,
-      ...semTitulo.map((doc) => ({
-        tipo: "venda_sem_titulo",
-        gravidade: "aviso" as const,
-        entidade: "sales_order",
-        id: doc.id,
-        descricao: `A venda ${doc.numero}, de ${doc.total}, foi concluída e não gerou título a receber.`,
-        conserto:
-          "Configure as contas padrão em Financeiro e emita o título manualmente, apontando esta venda.",
-      })),
-    ];
+    const achados = [...parcial.achados];
+    for (const origem of this.origens.origens()) {
+      const semTitulo = await this.origens.concluidosSemTitulo(
+        ator.companyId,
+        origem.origem,
+        parcial.idsPorOrigem.get(origem.origem) ?? [],
+      );
+      for (const doc of semTitulo) {
+        achados.push({
+          tipo: origem.tipo,
+          gravidade: "aviso" as const,
+          entidade: origem.entidade,
+          id: doc.id,
+          descricao: `${origem.rotulo} ${doc.numero}, de ${doc.total}, não gerou título.`,
+          conserto: origem.conserto,
+        });
+      }
+    }
 
     return { achados, conferido: parcial.conferido };
   }

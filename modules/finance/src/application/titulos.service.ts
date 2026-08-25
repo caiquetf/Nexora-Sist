@@ -117,78 +117,112 @@ export class TitulosService {
   ) {}
 
   async emitir(ator: Ator, entrada: EntradaDeTitulo): Promise<TituloDetalhe> {
+    const id = await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => this.emitirNaTransacao(tx, ator, entrada),
+      ator.userId,
+    );
+    return this.detalhe(ator, id);
+  }
+
+  /**
+   * Varios titulos numa transacao SO - as parcelas de uma condicao de pagamento.
+   *
+   * Existe porque um plano de parcelas e tudo ou nada. Emitindo uma por vez,
+   * cada uma com a propria transacao, uma falha no meio deixa um plano PARCIAL:
+   * a primeira parcela existe, a terceira nao, e nada no sistema sabe que
+   * faltam duas - a conferencia por documento de origem acha a primeira e
+   * conclui que o recebimento ja tem titulo. A divida some pela metade, sem
+   * erro nenhum.
+   */
+  async emitirLote(ator: Ator, entradas: readonly EntradaDeTitulo[]): Promise<readonly string[]> {
+    if (entradas.length === 0) return [];
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const ids: string[] = [];
+        for (const entrada of entradas) {
+          ids.push(await this.emitirNaTransacao(tx, ator, entrada));
+        }
+        return ids;
+      },
+      ator.userId,
+    );
+  }
+
+  /**
+   * O mesmo, dentro de uma transacao ja aberta.
+   *
+   * Recebe a transacao em vez de abrir a propria (CLAUDE.md, defeito 2): quem
+   * emite um lote precisa das N escritas na MESMA transacao, e abrir uma por
+   * titulo pegaria N conexoes do pool em sequencia - alem de nao ser atomico.
+   */
+  async emitirNaTransacao(tx: Executor, ator: Ator, entrada: EntradaDeTitulo): Promise<string> {
     if (entrada.dueDate < entrada.issueDate) {
       throw new BadRequestException("O vencimento não pode ser anterior à emissão.");
     }
 
-    const id = await withTenantTransaction(
-      this.db,
-      ator.companyId,
-      async (tx) => {
-        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+    const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
 
-        // O lancamento PRIMEIRO, na mesma transacao: o titulo aponta para ele,
-        // e `entry_id NOT NULL` faz o banco recusar a ordem inversa.
-        const entryId = await this.lancamentos.lancarNaTransacao(tx, ator, {
-          branchId: entrada.branchId,
-          entryDate: entrada.issueDate,
-          memo: entrada.description ?? null,
-          origin: entrada.origin ?? "manual",
-          referenceId: entrada.referenceId ?? null,
-          lines: pernasDaEmissao(
-            entrada.kind,
-            entrada.accountId,
-            entrada.counterAccountId,
-            entrada.amount,
-          ).map((p) => ({
-            ...p,
-            partnerId: entrada.partnerId,
-            costCenterId: entrada.costCenterId,
-          })),
-        });
+    // O lancamento PRIMEIRO, na mesma transacao: o titulo aponta para ele,
+    // e `entry_id NOT NULL` faz o banco recusar a ordem inversa.
+    const entryId = await this.lancamentos.lancarNaTransacao(tx, ator, {
+      branchId: entrada.branchId,
+      entryDate: entrada.issueDate,
+      memo: entrada.description ?? null,
+      origin: entrada.origin ?? "manual",
+      referenceId: entrada.referenceId ?? null,
+      lines: pernasDaEmissao(
+        entrada.kind,
+        entrada.accountId,
+        entrada.counterAccountId,
+        entrada.amount,
+      ).map((p) => ({
+        ...p,
+        partnerId: entrada.partnerId,
+        costCenterId: entrada.costCenterId,
+      })),
+    });
 
-        const numero = await allocateNumber(tx, {
-          companyId: ator.companyId,
-          branchId: entrada.branchId,
-          series: entrada.kind === "receivable" ? "finance_receivable" : "finance_payable",
-          prefix: entrada.kind === "receivable" ? "REC" : "PAG",
-        });
+    const numero = await allocateNumber(tx, {
+      companyId: ator.companyId,
+      branchId: entrada.branchId,
+      series: entrada.kind === "receivable" ? "finance_receivable" : "finance_payable",
+      prefix: entrada.kind === "receivable" ? "REC" : "PAG",
+    });
 
-        const novo = uuidv7();
-        await escopo.insertInto(documents, {
-          id: novo,
-          branchId: entrada.branchId,
-          number: numero.formatted,
-          kind: entrada.kind,
-          partnerId: entrada.partnerId,
-          description: entrada.description ?? null,
-          issueDate: entrada.issueDate,
-          dueDate: entrada.dueDate,
-          amount: entrada.amount,
-          accountId: entrada.accountId,
-          costCenterId: entrada.costCenterId ?? null,
-          origin: entrada.origin ?? "manual",
-          referenceId: entrada.referenceId ?? null,
-          entryId,
-          createdBy: ator.userId,
-        });
+    const novo = uuidv7();
+    await escopo.insertInto(documents, {
+      id: novo,
+      branchId: entrada.branchId,
+      number: numero.formatted,
+      kind: entrada.kind,
+      partnerId: entrada.partnerId,
+      description: entrada.description ?? null,
+      issueDate: entrada.issueDate,
+      dueDate: entrada.dueDate,
+      amount: entrada.amount,
+      accountId: entrada.accountId,
+      costCenterId: entrada.costCenterId ?? null,
+      origin: entrada.origin ?? "manual",
+      referenceId: entrada.referenceId ?? null,
+      entryId,
+      createdBy: ator.userId,
+    });
 
-        await recordAudit(tx, {
-          companyId: ator.companyId,
-          userId: ator.userId,
-          action: `finance.document.${entrada.kind}.create`,
-          entityType: "finance_document",
-          entityId: novo,
-          after: { numero: numero.formatted, valor: entrada.amount, vencimento: entrada.dueDate },
-          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
-        });
+    await recordAudit(tx, {
+      companyId: ator.companyId,
+      userId: ator.userId,
+      action: `finance.document.${entrada.kind}.create`,
+      entityType: "finance_document",
+      entityId: novo,
+      after: { numero: numero.formatted, valor: entrada.amount, vencimento: entrada.dueDate },
+      ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+    });
 
-        return novo;
-      },
-      ator.userId,
-    );
-
-    return this.detalhe(ator, id);
+    return novo;
   }
 
   /**

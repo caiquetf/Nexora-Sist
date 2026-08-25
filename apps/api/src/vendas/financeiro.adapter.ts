@@ -8,10 +8,12 @@ import {
 import {
   ORIGENS_DE_TITULO,
   type DocumentoDeOrigem,
+  type OrigemDeDocumento,
   type OrigensDeTitulo,
 } from "@nexora/module-finance";
 import { FINANCEIRO_DA_VENDA, VendasService, type FinanceiroDaVenda } from "@nexora/module-sales";
 import { SalesModule } from "@nexora/module-sales";
+import { ComprasService, PurchasesModule } from "@nexora/module-purchases";
 import { ModulesService } from "../modules/modules.service.js";
 
 /**
@@ -105,22 +107,69 @@ export class OrigensDeVenda implements OrigensDeTitulo {
   constructor(
     private readonly modulos: ModulesService,
     private readonly vendas: VendasService,
+    private readonly compras: ComprasService,
   ) {}
+
+  /**
+   * As origens que ESTA instalacao sabe conferir.
+   *
+   * Declaradas aqui, e nao dentro do Financeiro: a aplicacao e o unico lugar
+   * cujo trabalho e saber quais modulos existem. Enquanto o `doctor` filtrava
+   * `origin = 'sale'` no proprio SQL, um recebimento de compra sem titulo a
+   * pagar era invisivel - e tres comentarios no modulo de Compras prometiam o
+   * contrario.
+   */
+  origens(): readonly OrigemDeDocumento[] {
+    return [
+      {
+        origem: "sale",
+        tipo: "venda_sem_titulo",
+        entidade: "sales_order",
+        rotulo: "A venda",
+        conserto:
+          "Configure as contas padrão em Financeiro e emita o título manualmente, apontando esta venda.",
+      },
+      {
+        origem: "purchase",
+        tipo: "recebimento_sem_titulo",
+        entidade: "purchase_receipt",
+        rotulo: "O recebimento",
+        conserto:
+          "Configure as contas padrão de fornecedores e de estoque em Financeiro e emita o título manualmente, apontando este recebimento.",
+      },
+    ];
+  }
 
   async concluidosSemTitulo(
     companyId: string,
+    origem: string,
     idsComTitulo: readonly string[],
   ): Promise<readonly DocumentoDeOrigem[]> {
-    // Sem Vendas ativo nao ha venda sem titulo. Lista vazia e a resposta certa,
-    // e nao um erro.
     const ativos = await this.modulos.activeFor(companyId);
-    if (!ativos.has("sales")) return [];
-
     const jaTem = new Set(idsComTitulo);
-    const concluidas = await this.vendas.concluidas({ companyId, userId: SISTEMA });
-    return concluidas
-      .filter((v) => !jaTem.has(v.id))
-      .map((v) => ({ id: v.id, numero: v.numero, total: v.total }));
+    const ator = { companyId, userId: SISTEMA };
+
+    if (origem === "sale") {
+      // Sem Vendas ativo nao ha venda sem titulo. Lista vazia e a resposta
+      // certa, e nao um erro.
+      if (!ativos.has("sales")) return [];
+      const concluidas = await this.vendas.concluidas(ator);
+      return concluidas
+        .filter((v) => !jaTem.has(v.id))
+        .map((v) => ({ id: v.id, numero: v.numero, total: v.total }));
+    }
+
+    if (origem === "purchase") {
+      if (!ativos.has("purchases")) return [];
+      // O que gera o passivo e o RECEBIMENTO, e nao o pedido: e por recebimento
+      // que a idempotencia pergunta, e e ele que precisa aparecer aqui.
+      const recebidos = await this.compras.recebimentosParaConferencia(ator);
+      return recebidos
+        .filter((r) => !jaTem.has(r.id))
+        .map((r) => ({ id: r.id, numero: r.numero, total: r.total }));
+    }
+
+    return [];
   }
 }
 
@@ -135,7 +184,7 @@ const SISTEMA = "00000000-0000-0000-0000-000000000000";
 /** Global porque Vendas e Financeiro injetam os tokens sem importar isto. */
 @Global()
 @Module({
-  imports: [FinanceModule, SalesModule],
+  imports: [FinanceModule, SalesModule, PurchasesModule],
   providers: [
     { provide: FINANCEIRO_DA_VENDA, useClass: FinanceiroDoModuloFinance },
     { provide: ORIGENS_DE_TITULO, useClass: OrigensDeVenda },

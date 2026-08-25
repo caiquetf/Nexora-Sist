@@ -88,11 +88,18 @@ export class FinanceiroDoModuloFinanceParaCompra implements FinanceiroDaCompra {
       recebimento.recebidoEm,
     );
 
-    const emitidos: string[] = [];
-    for (const parcela of parcelas) {
-      const titulo = await this.titulos.emitir(ator, {
+    // Numa transacao SO: o plano de parcelas e tudo ou nada.
+    //
+    // Emitindo uma por vez, cada uma com a propria transacao, uma falha no meio
+    // deixaria um plano PARCIAL - a primeira parcela existe, a terceira nao, e
+    // nada saberia que faltam duas: a conferencia por documento de origem acha
+    // a primeira e conclui que o recebimento ja tem titulo. A divida sumiria
+    // pela metade, sem erro nenhum.
+    return this.titulos.emitirLote(
+      ator,
+      parcelas.map((parcela) => ({
         branchId: recebimento.branchId,
-        kind: "payable",
+        kind: "payable" as const,
         partnerId: recebimento.supplierId,
         description:
           parcelas.length === 1
@@ -102,16 +109,14 @@ export class FinanceiroDoModuloFinanceParaCompra implements FinanceiroDaCompra {
         dueDate: parcela.vencimento,
         amount: parcela.valor,
         // Debito no que a empresa passa a TER; credito no que ela passa a DEVER.
-        accountId: contas.estoque,
-        counterAccountId: contas.fornecedores,
+        accountId: contas.estoque!,
+        counterAccountId: contas.fornecedores!,
         origin: "purchase",
         // Todas as parcelas apontam para o MESMO recebimento: e ele o fato que
         // gerou a divida, e e por ele que a idempotencia acima pergunta.
         referenceId: recebimento.receiptId,
-      });
-      emitidos.push(titulo.id);
-    }
-    return emitidos;
+      })),
+    );
   }
 }
 

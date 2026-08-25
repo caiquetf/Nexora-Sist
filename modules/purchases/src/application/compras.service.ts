@@ -1009,6 +1009,43 @@ export class ComprasService {
   }
 
   /**
+   * Os recebimentos registrados, para quem precisa conferir o que veio deles.
+   *
+   * Existe para o `doctor` do Financeiro: sem esta porta, ele consultaria
+   * `purchase_receipts` por SQL - o que nao importa o codigo deste modulo, mas
+   * acopla ao SCHEMA dele, e nada acusaria quando o schema mudasse.
+   *
+   * Devolve o RECEBIMENTO, e nao o pedido: e o recebimento que gera o passivo,
+   * e e por ele que a idempotencia da emissao pergunta. Comparar por pedido
+   * faria um pedido com tres remessas parecer coberto pelo titulo da primeira.
+   *
+   * Sem paginacao de proposito: o `doctor` compara conjuntos, e uma pagina
+   * responderia a pergunta pela metade. O limite alto existe para o relatorio
+   * degradar em vez de derrubar a API numa base de dez anos.
+   */
+  async recebimentosParaConferencia(
+    ator: Ator,
+    limite = 5000,
+  ): Promise<readonly { id: string; numero: string; total: string }[]> {
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) =>
+        tx
+          .select({
+            id: purchaseReceipts.id,
+            numero: purchaseReceipts.receiptNumber,
+            total: purchaseReceipts.total,
+          })
+          .from(purchaseReceipts)
+          .where(eq(purchaseReceipts.companyId, ator.companyId))
+          .orderBy(desc(purchaseReceipts.receivedAt))
+          .limit(limite),
+      ator.userId,
+    );
+  }
+
+  /**
    * Os recebimentos com estoque PENDENTE, para quem precisa retomar.
    *
    * Existe pelo mesmo motivo da coluna: um recebimento cuja entrada foi
