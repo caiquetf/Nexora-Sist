@@ -5,10 +5,21 @@ import {
   ZodValidationPipe,
   type RequestContext,
 } from "@nexora/api-kit";
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
 import type { Request } from "express";
 import { ContasService, type Ator } from "../application/contas.service.js";
 import { LancamentosService } from "../application/lancamentos.service.js";
+import { PreferenciasService } from "../application/preferencias.service.js";
 import { TitulosService } from "../application/titulos.service.js";
 import {
   cancelDocumentSchema,
@@ -16,6 +27,7 @@ import {
   createBankAccountSchema,
   createCostCenterSchema,
   createDocumentSchema,
+  defaultAccountsSchema,
   createEntrySchema,
   listDocumentsSchema,
   listEntriesSchema,
@@ -27,6 +39,7 @@ import {
   type CreateAccountInput,
   type CreateBankAccountInput,
   type CreateDocumentInput,
+  type DefaultAccountsInput,
   type ListDocumentsQuery,
   type ReverseSettlementInput,
   type SettleDocumentInput,
@@ -53,6 +66,7 @@ export class FinanceiroController {
     private readonly contas: ContasService,
     private readonly lancamentos: LancamentosService,
     private readonly titulos: TitulosService,
+    private readonly preferencias: PreferenciasService,
   ) {}
 
   @Get("accounts")
@@ -136,6 +150,31 @@ export class FinanceiroController {
     @Query(new ZodValidationPipe(trialBalanceSchema)) consulta: TrialBalanceQuery,
   ) {
     return this.lancamentos.balancete(this.ator(ctx), consulta);
+  }
+
+  /**
+   * As contas PADRAO da empresa.
+   *
+   * Decidem qual conta a emissao automatica usa quando uma venda vira titulo.
+   * Sem elas configuradas a venda acontece e nao gera titulo - e o `doctor`
+   * aponta a venda sem titulo, em vez de a venda falhar.
+   */
+  @Get("preferences/accounts")
+  @RequiresPermission("finance.entry.view")
+  contasPadrao(@Ctx() ctx: RequestContext) {
+    return this.preferencias.contasPadrao(this.ator(ctx));
+  }
+
+  @Post("preferences/accounts")
+  @HttpCode(200)
+  @RequiresPermission("finance.account.manage")
+  async definirContasPadrao(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(defaultAccountsSchema)) corpo: DefaultAccountsInput,
+    @Req() req: Request,
+  ) {
+    await this.preferencias.definir(this.ator(ctx, req), corpo);
+    return this.preferencias.contasPadrao(this.ator(ctx));
   }
 
   // -------------------------------------------------------------------------

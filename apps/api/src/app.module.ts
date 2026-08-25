@@ -13,6 +13,7 @@ import { AuditModule } from "./audit/audit.module";
 import { ExportModule } from "./export/export.module";
 import { RegistryModule } from "@nexora/module-registry";
 import { FinanceModule } from "@nexora/module-finance";
+import { FinanceiroDeVendaModule } from "./vendas/financeiro.adapter";
 import { InventoryModule } from "@nexora/module-inventory";
 import { CatalogoModule } from "./estoque/catalogo.adapter";
 import { SalesModule } from "@nexora/module-sales";
@@ -58,6 +59,7 @@ import { PontesDeVendaModule } from "./vendas/pontes.adapter";
     InventoryModule,
     SalesModule,
     FinanceModule,
+    FinanceiroDeVendaModule,
 
     // A ponte entre Estoque e Cadastros. Um modulo nunca importa outro: o
     // Estoque declara a porta, e esta aplicacao - que conhece as duas pecas -

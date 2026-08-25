@@ -61,5 +61,40 @@ export interface EstoqueParaVenda {
   depositoAtivo(companyId: string, warehouseId: string): Promise<boolean>;
 }
 
+/**
+ * O que a venda concluida deixa para o FINANCEIRO.
+ *
+ * A venda a prazo vira um titulo a receber. Quem decide isso e Vendas - "o que
+ * acontece quando eu concluo uma venda" e regra deste modulo -, e por isso a
+ * porta e declarada aqui. O Financeiro so a implementa.
+ *
+ * OPCIONAL de proposito: a instalacao que nao contratou o Financeiro continua
+ * vendendo, e a implementacao registrada nesse caso nao faz nada. Uma
+ * dependencia dura obrigaria quem so quer o balcao a ativar a contabilidade
+ * inteira.
+ */
+export interface FinanceiroDaVenda {
+  /**
+   * Emite o titulo a receber da venda, se houver Financeiro ativo.
+   *
+   * Devolve o id do titulo, ou `null` quando nao ha nada para emitir - modulo
+   * inativo, ou instalacao sem plano de contas configurado. `null` NAO e erro:
+   * a venda ja aconteceu, e recusa-la porque o financeiro nao esta pronto
+   * seria o modulo errado dando a palavra final.
+   */
+  emitirTituloDaVenda(
+    ator: { companyId: string; userId: string },
+    venda: {
+      readonly orderId: string;
+      readonly branchId: string;
+      readonly customerId: string;
+      readonly numero: string;
+      readonly total: string;
+      readonly emitidaEm: string;
+    },
+  ): Promise<string | null>;
+}
+
 export const CATALOGO_PARA_VENDA = Symbol("CATALOGO_PARA_VENDA");
+export const FINANCEIRO_DA_VENDA = Symbol("FINANCEIRO_DA_VENDA");
 export const ESTOQUE_PARA_VENDA = Symbol("ESTOQUE_PARA_VENDA");

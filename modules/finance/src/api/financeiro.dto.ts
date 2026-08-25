@@ -155,3 +155,11 @@ export const createBankAccountSchema = z.object({
   number: opcional(24),
 });
 export type CreateBankAccountInput = z.infer<typeof createBankAccountSchema>;
+
+export const defaultAccountsSchema = z.object({
+  clientes: z.uuid().optional(),
+  fornecedores: z.uuid().optional(),
+  receitaDeVendas: z.uuid().optional(),
+  caixa: z.uuid().optional(),
+});
+export type DefaultAccountsInput = z.infer<typeof defaultAccountsSchema>;

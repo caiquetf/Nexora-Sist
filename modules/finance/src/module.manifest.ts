@@ -80,6 +80,11 @@ export default defineModule({
     ],
   },
 
-  publishes: ["finance.entry.posted", "finance.entry.reversed"],
-  subscribes: ["sales.order.fulfilled"],
+  // Vazios, e de proposito: o kernel ainda NAO tem barramento de eventos, e
+  // declarar aqui o que ninguem entrega seria um contrato mentiroso - o pior
+  // tipo, porque parece cumprido. O que Vendas e Financeiro trocam hoje passa
+  // por PORTA (MODULE_SYSTEM.md 6), sincronamente, e a porta esta declarada em
+  // quem consome. O barramento entra quando o terceiro assinante existir.
+  publishes: [],
+  subscribes: [],
 });

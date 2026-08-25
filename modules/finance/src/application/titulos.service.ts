@@ -464,6 +464,34 @@ export class TitulosService {
     );
   }
 
+  /**
+   * O titulo que veio DESTE documento de origem, se ja existir.
+   *
+   * E a idempotencia da emissao automatica: a retomada da baixa de uma venda
+   * chama a ponte de novo, e um segundo titulo cobraria o cliente duas vezes.
+   */
+  async daOrigem(ator: Ator, origin: string, referenceId: string): Promise<string | null> {
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const [linha] = await tx
+          .select({ id: documents.id })
+          .from(documents)
+          .where(
+            and(
+              eq(documents.companyId, ator.companyId),
+              eq(documents.origin, origin),
+              eq(documents.referenceId, referenceId),
+            ),
+          )
+          .limit(1);
+        return linha?.id ?? null;
+      },
+      ator.userId,
+    );
+  }
+
   async criarContaBancaria(
     ator: Ator,
     entrada: {

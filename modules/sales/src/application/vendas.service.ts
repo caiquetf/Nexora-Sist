@@ -34,8 +34,10 @@ import { orderEvents, orderItems, orders } from "../schema/sales.js";
 import {
   CATALOGO_PARA_VENDA,
   ESTOQUE_PARA_VENDA,
+  FINANCEIRO_DA_VENDA,
   type CatalogoParaVenda,
   type EstoqueParaVenda,
+  type FinanceiroDaVenda,
 } from "./ports.js";
 
 export interface Ator {
@@ -137,6 +139,7 @@ export class VendasService {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(CATALOGO_PARA_VENDA) private readonly catalogo: CatalogoParaVenda,
     @Inject(ESTOQUE_PARA_VENDA) private readonly estoque: EstoqueParaVenda,
+    @Inject(FINANCEIRO_DA_VENDA) private readonly financeiro: FinanceiroDaVenda,
   ) {}
 
   /** Cria o orcamento. Nasce como proposta: nao promete nem reserva nada. */
@@ -355,6 +358,16 @@ export class VendasService {
       // So depois que a baixa passou. Marcar antes faria a coluna dizer que a
       // mercadoria saiu quando ela nao saiu - e a devolucao acreditaria nela.
       await this.marcarBaixaAplicada(ator, id);
+
+      // O titulo a receber, se houver Financeiro. Depois da baixa e fora da
+      // transacao do documento, pelo mesmo motivo dela: sao livros de outros
+      // modulos, com as transacoes deles.
+      //
+      // A falha aqui NAO desfaz a venda. A mercadoria ja saiu, o cliente ja
+      // levou, e recusar o fato consumado porque o financeiro nao respondeu
+      // seria o modulo errado dando a palavra final. O `doctor` acha a venda
+      // concluida sem titulo - que e o modo de falha VISIVEL.
+      await this.emitirTitulo(ator, id);
     }
     // Devolve o que de fato SAIU, e nao o que o status sugere. Uma venda
     // concluida cuja baixa foi recusada tem itens no documento e nenhum
@@ -735,6 +748,26 @@ export class VendasService {
       .from(orderItems)
       .where(and(eq(orderItems.companyId, ator.companyId), eq(orderItems.orderId, id)));
     return linhas.some((l) => Number.parseFloat(l.discount) > 0);
+  }
+
+  /**
+   * O titulo a receber da venda concluida.
+   *
+   * Silencioso quando nao ha Financeiro ativo: `null` nao e erro, e a venda
+   * continua valida. Silencioso tambem quando o titulo JA existe - a retomada
+   * da baixa passa por aqui de novo, e emitir dois titulos para a mesma venda
+   * cobraria o cliente duas vezes.
+   */
+  private async emitirTitulo(ator: Ator, id: string): Promise<void> {
+    const venda = await this.detalhe(ator, id);
+    await this.financeiro.emitirTituloDaVenda(ator, {
+      orderId: venda.id,
+      branchId: venda.branchId,
+      customerId: venda.customerId,
+      numero: venda.orderNumber ?? venda.quoteNumber ?? venda.id,
+      total: venda.total,
+      emitidaEm: new Date().toISOString().slice(0, 10),
+    });
   }
 
   /** Registra que a mercadoria saiu. Transacao propria, depois da baixa. */

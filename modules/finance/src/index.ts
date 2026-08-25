@@ -31,3 +31,9 @@ export {
   type TituloDetalhe,
   type TituloResumo,
 } from "./application/titulos.service.js";
+export {
+  PreferenciasService,
+  CHAVES as CHAVES_DE_PREFERENCIA,
+  type ChaveDePreferencia,
+  type ContasPadrao,
+} from "./application/preferencias.service.js";

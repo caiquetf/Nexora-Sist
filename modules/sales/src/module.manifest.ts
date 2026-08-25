@@ -68,6 +68,9 @@ export default defineModule({
     ],
   },
 
-  publishes: ["sales.order.confirmed", "sales.order.fulfilled", "sales.order.returned"],
+  // Vazios: nao ha barramento de eventos no kernel, e declarar publicacao que
+  // ninguem entrega e contrato mentiroso. O que Vendas precisa de Estoque e do
+  // Financeiro passa por PORTA, declarada em `application/ports.ts`.
+  publishes: [],
   subscribes: [],
 });

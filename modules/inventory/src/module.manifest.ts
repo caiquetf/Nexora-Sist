@@ -82,6 +82,8 @@ export default defineModule({
 
   // Contrato publico: o que este modulo publica e o que escuta. Vendas e
   // Compras vao reagir a estes, sem que o Estoque conheca nenhum dos dois.
-  publishes: ["inventory.move.recorded", "inventory.balance.below_minimum"],
+  // Vazio: nao ha barramento de eventos no kernel, e declarar publicacao que
+  // ninguem entrega e contrato mentiroso - o pior tipo, porque parece cumprido.
+  publishes: [],
   subscribes: [],
 });
