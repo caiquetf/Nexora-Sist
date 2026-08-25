@@ -518,6 +518,181 @@ describe("financeiro, de ponta a ponta", () => {
     });
   });
 
+  describe("conciliacao bancaria", () => {
+    let banco: string;
+
+    async function abrirConta(): Promise<string> {
+      const res = await http()
+        .post(`${api}/finance/bank-accounts`)
+        .set("Authorization", auth)
+        .send({ branchId, name: "Conta corrente", accountId: contas.caixa })
+        .expect(201);
+      return res.body.id;
+    }
+
+    /** Um titulo baixado pelo banco, na data dada. */
+    async function baixarPeloBanco(valor: string, data: string): Promise<void> {
+      const titulo = await emitirSimples(valor);
+      await http()
+        .post(`${api}/finance/documents/${titulo}/settlements`)
+        .set("Authorization", auth)
+        .send({ settlementDate: data, amount: valor, bankAccountId: banco })
+        .expect(201);
+    }
+
+    const ofx = (transacoes: readonly { id: string; data: string; valor: string }[]) =>
+      transacoes
+        .map(
+          (t) =>
+            `<STMTTRN><DTPOSTED>${t.data}<TRNAMT>${t.valor}<FITID>${t.id}<MEMO>MOV ${t.id}</STMTTRN>`,
+        )
+        .join("\n");
+
+    const importar = (conteudo: string) =>
+      http()
+        .post(`${api}/finance/bank-accounts/${banco}/statement`)
+        .set("Authorization", auth)
+        .send({ formato: "ofx", conteudo });
+
+    beforeEach(async () => {
+      banco = await abrirConta();
+    });
+
+    it("casa a linha do banco com a baixa, quando ha UMA candidata", async () => {
+      await baixarPeloBanco("500.00", "2026-08-15");
+      const res = await importar(ofx([{ id: "T1", data: "20260815", valor: "500.00" }])).expect(
+        201,
+      );
+
+      expect(res.body).toMatchObject({ lidas: 1, importadas: 1, casadasAutomaticamente: 1 });
+
+      const relatorio = await http()
+        .get(`${api}/finance/bank-accounts/${banco}/reconciliation`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(relatorio.body.conciliadas).toBe(1);
+      expect(relatorio.body.doBancoSemLancamento).toHaveLength(0);
+      expect(relatorio.body.lancadoSemExtrato).toHaveLength(0);
+    });
+
+    it("casa dentro da janela de dias: o banco compensa depois", async () => {
+      await baixarPeloBanco("500.00", "2026-08-15");
+      const res = await importar(ofx([{ id: "T1", data: "20260817", valor: "500.00" }])).expect(
+        201,
+      );
+      expect(res.body.casadasAutomaticamente).toBe(1);
+    });
+
+    it("NAO casa quando ha duas candidatas iguais: deixa pendente com as opcoes", async () => {
+      // Dois recebimentos de 500 no mesmo dia. Casar com a "mais provavel"
+      // erraria em silencio, e o erro so apareceria meses depois.
+      await baixarPeloBanco("500.00", "2026-08-15");
+      await baixarPeloBanco("500.00", "2026-08-15");
+
+      const res = await importar(ofx([{ id: "T1", data: "20260815", valor: "500.00" }])).expect(
+        201,
+      );
+      expect(res.body.casadasAutomaticamente).toBe(0);
+
+      const relatorio = await http()
+        .get(`${api}/finance/bank-accounts/${banco}/reconciliation`)
+        .set("Authorization", auth)
+        .expect(200);
+      const pendente = relatorio.body.doBancoSemLancamento[0];
+      expect(pendente.candidatas).toHaveLength(2);
+
+      // Alguem escolhe, e a pendencia some.
+      await http()
+        .post(`${api}/finance/reconciliation/matches`)
+        .set("Authorization", auth)
+        .send({
+          statementLineId: pendente.id,
+          settlementId: pendente.candidatas[0].settlementId,
+        })
+        .expect(200);
+
+      const depois = await http()
+        .get(`${api}/finance/bank-accounts/${banco}/reconciliation`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(depois.body.doBancoSemLancamento).toHaveLength(0);
+      // A OUTRA baixa continua aparecendo como lancada sem extrato - e esta
+      // certo: o banco so mostrou uma das duas.
+      expect(depois.body.lancadoSemExtrato).toHaveLength(1);
+    });
+
+    it("aponta nos DOIS sentidos: tarifa do banco, e baixa sem extrato", async () => {
+      // Uma baixa que o banco nao mostra, e uma tarifa que ninguem lancou.
+      await baixarPeloBanco("100.00", "2026-08-10");
+      await importar(ofx([{ id: "TAR1", data: "20260812", valor: "-29.90" }])).expect(201);
+
+      const relatorio = await http()
+        .get(`${api}/finance/bank-accounts/${banco}/reconciliation`)
+        .set("Authorization", auth)
+        .expect(200);
+
+      // A tarifa: o banco cobrou e ninguem lancou. E a pergunta que um simples
+      // campo "conciliado" na baixa nao responderia.
+      expect(relatorio.body.doBancoSemLancamento).toHaveLength(1);
+      expect(relatorio.body.doBancoSemLancamento[0].amount).toBe("-29.900000");
+      // E a baixa de 100 que o extrato nao traz.
+      expect(relatorio.body.lancadoSemExtrato).toHaveLength(1);
+      expect(relatorio.body.lancadoSemExtrato[0].amount).toBe("100.000000");
+    });
+
+    it("reimportar o MESMO arquivo nao duplica nada", async () => {
+      const arquivo = ofx([
+        { id: "T1", data: "20260815", valor: "500.00" },
+        { id: "T2", data: "20260816", valor: "-30.00" },
+      ]);
+      const primeira = await importar(arquivo).expect(201);
+      expect(primeira.body).toMatchObject({ importadas: 2, repetidas: 0 });
+
+      const segunda = await importar(arquivo).expect(201);
+      expect(segunda.body).toMatchObject({ importadas: 0, repetidas: 2 });
+
+      const relatorio = await http()
+        .get(`${api}/finance/bank-accounts/${banco}/reconciliation`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(relatorio.body.doBancoSemLancamento).toHaveLength(2);
+    });
+
+    it("a transacao ilegivel vira erro com a linha, e o resto entra", async () => {
+      const res = await importar(
+        [
+          "<STMTTRN><DTPOSTED>20260815<TRNAMT>100.00<FITID>BOM</STMTTRN>",
+          "<STMTTRN><DTPOSTED>20261345<TRNAMT>50.00<FITID>DATARUIM</STMTTRN>",
+          "<STMTTRN><DTPOSTED>20260817<TRNAMT>25.00</STMTTRN>",
+        ].join("\n"),
+      ).expect(201);
+
+      expect(res.body.importadas).toBe(1);
+      expect(res.body.erros).toHaveLength(2);
+      expect(res.body.erros[0].motivo).toMatch(/data inválida/);
+      expect(res.body.erros[1].motivo).toMatch(/FITID/);
+    });
+
+    it("importar CSV exige apontar as colunas", async () => {
+      await http()
+        .post(`${api}/finance/bank-accounts/${banco}/statement`)
+        .set("Authorization", auth)
+        .send({ formato: "csv", conteudo: "Data;Valor\n15/08/2026;100,00" })
+        .expect(400);
+
+      const res = await http()
+        .post(`${api}/finance/bank-accounts/${banco}/statement`)
+        .set("Authorization", auth)
+        .send({
+          formato: "csv",
+          conteudo: "Data;Valor;Historico\n15/08/2026;1.234,56;TED RECEBIDA",
+          mapeamento: { data: "Data", valor: "Valor", descricao: "Historico" },
+        })
+        .expect(201);
+      expect(res.body.importadas).toBe(1);
+    });
+  });
+
   async function emitirSimples(valor: string): Promise<string> {
     const res = await http()
       .post(`${api}/finance/documents`)

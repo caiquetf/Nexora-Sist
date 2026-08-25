@@ -3,6 +3,7 @@ import { FinanceiroController } from "./api/financeiro.controller.js";
 import { ContasService } from "./application/contas.service.js";
 import { LancamentosService } from "./application/lancamentos.service.js";
 import { PreferenciasService } from "./application/preferencias.service.js";
+import { ConciliacaoService } from "./application/conciliacao.service.js";
 import { RelatoriosService } from "./application/relatorios.service.js";
 import { TitulosService } from "./application/titulos.service.js";
 
@@ -20,6 +21,7 @@ import { TitulosService } from "./application/titulos.service.js";
     TitulosService,
     PreferenciasService,
     RelatoriosService,
+    ConciliacaoService,
   ],
   exports: [
     ContasService,

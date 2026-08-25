@@ -173,3 +173,38 @@ export const cashFlowSchema = z.object({
     .transform((v) => v === "true"),
 });
 export type CashFlowQuery = z.infer<typeof cashFlowSchema>;
+
+export const importStatementSchema = z
+  .object({
+    formato: z.enum(["ofx", "csv"]),
+    // O conteudo viaja como TEXTO no corpo, e nao como upload multipart: o
+    // arquivo e lido no navegador e mandado ja decodificado, como a importacao
+    // de produtos da Fase 5 faz. Um caminho so para importar e menos superficie.
+    conteudo: z.string().min(1).max(20_000_000),
+    separador: z.string().length(1).optional(),
+    mapeamento: z
+      .object({
+        identificador: z.string().trim().max(120).optional(),
+        data: z.string().trim().min(1).max(120),
+        valor: z.string().trim().min(1).max(120),
+        descricao: z.string().trim().max(120).optional(),
+      })
+      .optional(),
+  })
+  .refine((d) => d.formato !== "csv" || d.mapeamento, {
+    message: "aponte quais colunas do CSV são a data e o valor",
+    path: ["mapeamento"],
+  });
+export type ImportStatementInput = z.infer<typeof importStatementSchema>;
+
+export const matchStatementSchema = z.object({
+  statementLineId: z.uuid(),
+  settlementId: z.uuid(),
+});
+export type MatchStatementInput = z.infer<typeof matchStatementSchema>;
+
+export const reconciliationSchema = z.object({
+  de: dataDoFato.optional(),
+  ate: dataDoFato.optional(),
+});
+export type ReconciliationQuery = z.infer<typeof reconciliationSchema>;

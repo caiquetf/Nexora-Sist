@@ -20,6 +20,7 @@ import type { Request } from "express";
 import { ContasService, type Ator } from "../application/contas.service.js";
 import { LancamentosService } from "../application/lancamentos.service.js";
 import { PreferenciasService } from "../application/preferencias.service.js";
+import { ConciliacaoService } from "../application/conciliacao.service.js";
 import { RelatoriosService } from "../application/relatorios.service.js";
 import { TitulosService } from "../application/titulos.service.js";
 import {
@@ -29,6 +30,9 @@ import {
   createBankAccountSchema,
   createCostCenterSchema,
   createDocumentSchema,
+  importStatementSchema,
+  matchStatementSchema,
+  reconciliationSchema,
   defaultAccountsSchema,
   createEntrySchema,
   listDocumentsSchema,
@@ -42,6 +46,9 @@ import {
   type CreateAccountInput,
   type CreateBankAccountInput,
   type CreateDocumentInput,
+  type ImportStatementInput,
+  type MatchStatementInput,
+  type ReconciliationQuery,
   type DefaultAccountsInput,
   type ListDocumentsQuery,
   type ReverseSettlementInput,
@@ -71,6 +78,7 @@ export class FinanceiroController {
     private readonly titulos: TitulosService,
     private readonly preferencias: PreferenciasService,
     private readonly relatorios: RelatoriosService,
+    private readonly conciliacao: ConciliacaoService,
   ) {}
 
   @Get("accounts")
@@ -295,6 +303,64 @@ export class FinanceiroController {
   @RequiresPermission("finance.entry.view")
   doctor(@Ctx() ctx: RequestContext) {
     return this.relatorios.doctor(this.ator(ctx));
+  }
+
+  // -------------------------------------------------------------------------
+  // Conciliacao bancaria
+  // -------------------------------------------------------------------------
+
+  /**
+   * Importa o extrato. Reimportar o mesmo arquivo NAO duplica: a unicidade de
+   * (empresa, conta, identificador do banco) mora no banco de dados.
+   */
+  @Post("bank-accounts/:bankAccountId/statement")
+  @RequiresPermission("finance.entry.post")
+  importarExtrato(
+    @Ctx() ctx: RequestContext,
+    @Param("bankAccountId", ParseUUIDPipe) bankAccountId: string,
+    @Body(new ZodValidationPipe(importStatementSchema)) corpo: ImportStatementInput,
+    @Req() req: Request,
+  ) {
+    return this.conciliacao.importar(this.ator(ctx, req), bankAccountId, corpo);
+  }
+
+  /**
+   * O relatorio nos DOIS sentidos: o que o banco mostra e ninguem lancou, e o
+   * que foi lancado e o banco nao mostra.
+   */
+  @Get("bank-accounts/:bankAccountId/reconciliation")
+  @RequiresPermission("finance.entry.view")
+  conciliar(
+    @Ctx() ctx: RequestContext,
+    @Param("bankAccountId", ParseUUIDPipe) bankAccountId: string,
+    @Query(new ZodValidationPipe(reconciliationSchema)) consulta: ReconciliationQuery,
+  ) {
+    return this.conciliacao.relatorio(this.ator(ctx), bankAccountId, consulta);
+  }
+
+  /** Casamento manual, para quando havia mais de uma candidata. */
+  @Post("reconciliation/matches")
+  @HttpCode(200)
+  @RequiresPermission("finance.entry.post")
+  async casar(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(matchStatementSchema)) corpo: MatchStatementInput,
+    @Req() req: Request,
+  ) {
+    await this.conciliacao.casar(this.ator(ctx, req), corpo.statementLineId, corpo.settlementId);
+    return { ok: true };
+  }
+
+  @Post("reconciliation/matches/:statementLineId/removal")
+  @HttpCode(200)
+  @RequiresPermission("finance.entry.post")
+  async descasar(
+    @Ctx() ctx: RequestContext,
+    @Param("statementLineId", ParseUUIDPipe) statementLineId: string,
+    @Req() req: Request,
+  ) {
+    await this.conciliacao.descasar(this.ator(ctx, req), statementLineId);
+    return { ok: true };
   }
 
   /** O escopo vem do TOKEN, nunca do corpo nem da query. */

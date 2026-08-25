@@ -208,3 +208,36 @@ export const settlements = pgTable(
     index("ix_finance_settlements_data_idx").on(t.companyId, t.settlementDate),
   ],
 );
+
+/**
+ * A linha do extrato bancario, como o banco a mandou.
+ *
+ * Guardada separada da baixa de proposito: e o que permite responder "o banco
+ * cobrou algo que eu nao lancei?", pergunta que um simples campo "conciliado"
+ * na baixa nao responde - e que e justamente a que pega tarifa nao combinada.
+ */
+export const statementLines = pgTable(
+  "finance_statement_lines",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    bankAccountId: idRef("bank_account_id").notNull(),
+    /** O identificador do banco (FITID). Torna a reimportacao idempotente. */
+    externalId: varchar("external_id", { length: 120 }).notNull(),
+    postedAt: date("posted_at").notNull(),
+    /** Com SINAL: positivo entra, negativo sai - como o extrato. */
+    amount: money("amount").notNull(),
+    description: text("description").notNull().default(""),
+    settlementId: idRef("settlement_id"),
+    matchedAt: instant("matched_at"),
+    matchedBy: idRef("matched_by"),
+    importedAt: instant("imported_at").notNull().defaultNow(),
+    importedBy: idRef("imported_by"),
+  },
+  (t) => [
+    uniqueIndex("uq_finance_statement_externo_idx").on(t.companyId, t.bankAccountId, t.externalId),
+    index("ix_finance_statement_data_idx").on(t.companyId, t.bankAccountId, t.postedAt),
+  ],
+);

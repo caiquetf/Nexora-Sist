@@ -45,3 +45,11 @@ export {
   type LinhaDoCaixa,
   type RelatorioDoDoctor,
 } from "./application/relatorios.service.js";
+export * from "./domain/extrato.js";
+export {
+  ConciliacaoService,
+  type BaixaSemExtrato,
+  type LinhaPendente,
+  type RelatorioDaConciliacao,
+  type ResultadoDaImportacao,
+} from "./application/conciliacao.service.js";
