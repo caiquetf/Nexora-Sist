@@ -1,4 +1,5 @@
 import type { LadoDoLancamento } from "./conta.js";
+import { paraInteiro, paraTexto } from "@nexora/core";
 
 /**
  * A conferencia de partidas dobradas, em TypeScript.
@@ -31,26 +32,16 @@ export interface Desequilibrio {
   readonly diferenca: string;
 }
 
-/** Seis casas: a mesma escala de `numeric(18,6)`, e a mesma de todo o sistema. */
-const ESCALA = 6;
-const FORMATO = /^-?\d+(\.\d+)?$/;
-
-export function paraInteiro(valor: string): bigint {
-  const limpo = (valor ?? "0").trim() || "0";
-  if (!FORMATO.test(limpo)) throw new RangeError(`valor decimal invalido: "${valor}"`);
-  const negativo = limpo.startsWith("-");
-  const semSinal = negativo ? limpo.slice(1) : limpo;
-  const [inteira = "0", decimal = ""] = semSinal.split(".");
-  const bruto = BigInt(`${inteira}${decimal.slice(0, ESCALA).padEnd(ESCALA, "0")}`);
-  return negativo ? -bruto : bruto;
-}
-
-export function paraTexto(valor: bigint): string {
-  const negativo = valor < 0n;
-  const digitos = (negativo ? -valor : valor).toString().padStart(ESCALA + 1, "0");
-  const inteira = digitos.slice(0, digitos.length - ESCALA);
-  return `${negativo ? "-" : ""}${inteira}.${digitos.slice(digitos.length - ESCALA)}`;
-}
+/**
+ * A aritmetica vem do KERNEL.
+ *
+ * Estas duas funcoes eram identicas as de `sales/domain/totais.ts`, escritas
+ * com semanas de distancia - e Compras precisaria de uma terceira copia. Duas
+ * copias ja sao duas chances de divergir, e a divergencia apareceria como um
+ * total que nao bate, sem erro nenhum. Reexportadas daqui para que quem ja
+ * importa de `../domain/lancamento.js` continue funcionando.
+ */
+export { paraInteiro, paraTexto };
 
 /** `null` quando fecha; o desequilibrio quando nao. */
 export function conferirFechamento(linhas: readonly LinhaParaLancar[]): Desequilibrio | null {

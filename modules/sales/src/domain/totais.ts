@@ -7,9 +7,19 @@
  * para o cliente.
  */
 
-const FORMATO = /^-?\d+(\.\d+)?$/;
-/** Seis casas: a mesma escala de `numeric(18,6)` no banco. */
-const ESCALA = 6;
+/**
+ * A aritmetica de escala vem do KERNEL.
+ *
+ * `paraInteiro`, `paraTexto` e `somarDecimais` eram identicas as de
+ * `finance/domain/lancamento.ts`, escritas com semanas de distancia - e
+ * Compras precisaria de uma terceira copia. Duas copias ja sao duas chances de
+ * divergir, e a divergencia apareceria como um total que nao bate, sem erro
+ * nenhum.
+ */
+import { ESCALA_DO_BANCO as ESCALA, paraInteiro, paraTexto, somarDecimais } from "@nexora/core";
+
+/** Reexportado: quem ja importava daqui continua funcionando. */
+export { somarDecimais };
 
 export interface ItemParaCalculo {
   readonly quantity: string;
@@ -24,39 +34,6 @@ export interface TotaisDoDocumento {
   readonly addition: string;
   readonly freight: string;
   readonly total: string;
-}
-
-function paraInteiro(valor: string): bigint {
-  const limpo = (valor ?? "0").trim() || "0";
-  if (!FORMATO.test(limpo)) {
-    throw new RangeError(`valor decimal invalido: "${valor}"`);
-  }
-  const negativo = limpo.startsWith("-");
-  const semSinal = negativo ? limpo.slice(1) : limpo;
-  const [inteira = "0", decimal = ""] = semSinal.split(".");
-  const casas = decimal.slice(0, ESCALA).padEnd(ESCALA, "0");
-  const bruto = BigInt(`${inteira}${casas}`);
-  return negativo ? -bruto : bruto;
-}
-
-function paraTexto(valor: bigint): string {
-  const negativo = valor < 0n;
-  const digitos = (negativo ? -valor : valor).toString().padStart(ESCALA + 1, "0");
-  const inteira = digitos.slice(0, digitos.length - ESCALA);
-  const decimal = digitos.slice(digitos.length - ESCALA);
-  return `${negativo ? "-" : ""}${inteira}.${decimal}`;
-}
-
-/**
- * Soma decimais em escala 6 sem passar por ponto flutuante.
- *
- * Serve para quantidade tanto quanto para dinheiro: a escala e a mesma, e o
- * motivo de nao usar `number` tambem. Somar quantidades com `parseFloat` foi
- * exatamente o que a conta de reservado fazia, no unico lugar do modulo que
- * escapava desta aritmetica.
- */
-export function somarDecimais(valores: readonly string[]): string {
-  return paraTexto(valores.reduce((total, valor) => total + paraInteiro(valor), 0n));
 }
 
 /** `quantidade * preco - desconto`, sem passar por ponto flutuante. */
