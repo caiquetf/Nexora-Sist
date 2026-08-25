@@ -53,6 +53,10 @@ abaixo:
   banco**: débito igual a crédito por constraint diferida conferida no commit,
   razão append-only (corrigir é estornar), e balancete que fecha em zero em
   qualquer recorte — período, filial, centro de custo, subárvore do plano.
+  Contas a pagar e a receber com baixa total e parcial, contas bancárias, e a
+  regra que amarra tudo: **título e baixa só existem com o lançamento no
+  razão**, na mesma transação — o contas a receber e o balancete não podem
+  divergir porque são o mesmo fato.
 
 A fundação:
 

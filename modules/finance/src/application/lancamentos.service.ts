@@ -119,6 +119,117 @@ export class LancamentosService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   async lancar(ator: Ator, entrada: EntradaDeLancamento): Promise<LancamentoDetalhe> {
+    const id = await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => this.lancarNaTransacao(tx, ator, entrada),
+      ator.userId,
+    );
+    return this.detalhe(ator, id);
+  }
+
+  /**
+   * O lancamento DENTRO de uma transacao que ja esta aberta.
+   *
+   * Existe porque outros casos de uso deste modulo - emitir titulo, baixar
+   * titulo - precisam do lancamento e do documento na MESMA transacao: um
+   * titulo sem o lancamento dele, ou o inverso, e a divergencia que partidas
+   * dobradas existem para nao ter.
+   *
+   * Chamar `lancar()` de dentro daquelas transacoes seria o defeito que a
+   * revisao da Fase 7 encontrou em Vendas: abrir uma segunda transacao pega
+   * outra conexao do pool enquanto a primeira ainda esta na mao, e sob carga a
+   * API trava inteira. Aqui a transacao e passada, e nao aberta de novo.
+   */
+  async lancarNaTransacao(tx: Executor, ator: Ator, entrada: EntradaDeLancamento): Promise<string> {
+    this.conferir(entrada);
+    const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+    await this.exigirFilial(tx, ator, entrada.branchId);
+    await this.exigirContasLancaveis(
+      tx,
+      ator,
+      entrada.lines.map((l) => l.accountId),
+    );
+
+    const numero = await allocateNumber(tx, {
+      companyId: ator.companyId,
+      branchId: entrada.branchId,
+      series: "finance_entry",
+      prefix: "LC",
+    });
+
+    const novo = uuidv7();
+    await escopo.insertInto(entries, {
+      id: novo,
+      branchId: entrada.branchId,
+      number: numero.formatted,
+      entryDate: entrada.entryDate,
+      memo: entrada.memo ?? null,
+      origin: entrada.origin ?? "manual",
+      referenceId: entrada.referenceId ?? null,
+      createdBy: ator.userId,
+    });
+
+    for (const linha of entrada.lines) {
+      await escopo.insertInto(entryLines, {
+        id: uuidv7(),
+        entryId: novo,
+        accountId: linha.accountId,
+        costCenterId: linha.costCenterId ?? null,
+        partnerId: linha.partnerId ?? null,
+        side: linha.side,
+        amount: linha.amount,
+        memo: linha.memo ?? null,
+      });
+    }
+
+    await recordAudit(tx, {
+      companyId: ator.companyId,
+      userId: ator.userId,
+      action: "finance.entry.post",
+      entityType: "finance_entry",
+      entityId: novo,
+      after: { numero: numero.formatted, linhas: entrada.lines.length },
+      ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+    });
+
+    return novo;
+  }
+
+  /**
+   * As pernas de um lancamento ja gravado, para quem precisa espelha-las.
+   *
+   * O estorno de uma baixa desfaz o que FOI feito, e nao o que seria feito
+   * hoje: a conta de desconto pode ter mudado desde entao, e remontar as pernas
+   * a partir da configuracao atual produziria um estorno que nao cancela o
+   * lancamento original - e o balancete guardaria a diferenca para sempre.
+   */
+  async pernasDe(
+    tx: Executor,
+    ator: Ator,
+    entryId: string,
+  ): Promise<
+    readonly { accountId: string; side: "debit" | "credit"; amount: string; memo: string }[]
+  > {
+    const linhas = await tx
+      .select({
+        accountId: entryLines.accountId,
+        side: entryLines.side,
+        amount: entryLines.amount,
+        memo: entryLines.memo,
+      })
+      .from(entryLines)
+      .where(and(eq(entryLines.companyId, ator.companyId), eq(entryLines.entryId, entryId)));
+    return linhas.map((l) => ({
+      accountId: l.accountId,
+      side: l.side as "debit" | "credit",
+      amount: l.amount,
+      memo: l.memo ?? "",
+    }));
+  }
+
+  /** As conferencias amigaveis, antes de o banco dar a palavra final. */
+  private conferir(entrada: EntradaDeLancamento): void {
     if (entrada.lines.length === 0) {
       throw new BadRequestException("Um lançamento sem linhas não registra fato nenhum.");
     }
@@ -134,67 +245,6 @@ export class LancamentosService {
         `O lançamento não fecha: débitos ${desequilibrio.debitos}, créditos ${desequilibrio.creditos} — diferença de ${desequilibrio.diferenca}.`,
       );
     }
-
-    const id = await withTenantTransaction(
-      this.db,
-      ator.companyId,
-      async (tx) => {
-        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
-        await this.exigirFilial(tx, ator, entrada.branchId);
-        await this.exigirContasLancaveis(
-          tx,
-          ator,
-          entrada.lines.map((l) => l.accountId),
-        );
-
-        const numero = await allocateNumber(tx, {
-          companyId: ator.companyId,
-          branchId: entrada.branchId,
-          series: "finance_entry",
-          prefix: "LC",
-        });
-
-        const novo = uuidv7();
-        await escopo.insertInto(entries, {
-          id: novo,
-          branchId: entrada.branchId,
-          number: numero.formatted,
-          entryDate: entrada.entryDate,
-          memo: entrada.memo ?? null,
-          origin: entrada.origin ?? "manual",
-          referenceId: entrada.referenceId ?? null,
-          createdBy: ator.userId,
-        });
-
-        for (const linha of entrada.lines) {
-          await escopo.insertInto(entryLines, {
-            id: uuidv7(),
-            entryId: novo,
-            accountId: linha.accountId,
-            costCenterId: linha.costCenterId ?? null,
-            partnerId: linha.partnerId ?? null,
-            side: linha.side,
-            amount: linha.amount,
-            memo: linha.memo ?? null,
-          });
-        }
-
-        await recordAudit(tx, {
-          companyId: ator.companyId,
-          userId: ator.userId,
-          action: "finance.entry.post",
-          entityType: "finance_entry",
-          entityId: novo,
-          after: { numero: numero.formatted, linhas: entrada.lines.length },
-          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
-        });
-
-        return novo;
-      },
-      ator.userId,
-    );
-
-    return this.detalhe(ator, id);
   }
 
   /**

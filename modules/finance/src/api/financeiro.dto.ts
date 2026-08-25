@@ -82,3 +82,76 @@ export const trialBalanceSchema = z.object({
   caminho: z.string().trim().max(200).optional(),
 });
 export type TrialBalanceQuery = z.infer<typeof trialBalanceSchema>;
+
+export const createDocumentSchema = z
+  .object({
+    branchId: z.uuid(),
+    kind: z.enum(["receivable", "payable"]),
+    partnerId: z.uuid(),
+    description: opcional(400),
+    issueDate: dataDoFato,
+    dueDate: dataDoFato,
+    amount: valor,
+    accountId: z.uuid(),
+    counterAccountId: z.uuid(),
+    costCenterId: z.uuid().optional(),
+  })
+  .refine((d) => d.dueDate >= d.issueDate, {
+    message: "o vencimento não pode ser anterior à emissão",
+    path: ["dueDate"],
+  })
+  // A conta do titulo e a contrapartida iguais fariam o lancamento debitar e
+  // creditar a MESMA conta: ele fecha, nao muda nada, e some do balancete.
+  .refine((d) => d.accountId !== d.counterAccountId, {
+    message: "a contrapartida tem de ser outra conta",
+    path: ["counterAccountId"],
+  });
+export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;
+
+export const settleDocumentSchema = z
+  .object({
+    settlementDate: dataDoFato,
+    amount: valor,
+    discount: valor.optional(),
+    interest: valor.optional(),
+    bankAccountId: z.uuid().optional(),
+    financialAccountId: z.uuid().optional(),
+    discountAccountId: z.uuid().optional(),
+    interestAccountId: z.uuid().optional(),
+    notes: opcional(400),
+  })
+  .refine((d) => d.bankAccountId || d.financialAccountId, {
+    message: "informe a conta bancária, ou a conta contábil de onde o dinheiro sai",
+    path: ["bankAccountId"],
+  });
+export type SettleDocumentInput = z.infer<typeof settleDocumentSchema>;
+
+export const reverseSettlementSchema = z.object({
+  settlementId: z.uuid(),
+  reason: texto(200),
+});
+export type ReverseSettlementInput = z.infer<typeof reverseSettlementSchema>;
+
+export const cancelDocumentSchema = z.object({ reason: texto(200) });
+export type CancelDocumentInput = z.infer<typeof cancelDocumentSchema>;
+
+export const listDocumentsSchema = z.object({
+  kind: z.enum(["receivable", "payable"]).optional(),
+  status: z.enum(["open", "partial", "settled", "cancelled"]).optional(),
+  partnerId: z.uuid().optional(),
+  venceDe: dataDoFato.optional(),
+  venceAte: dataDoFato.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(25),
+});
+export type ListDocumentsQuery = z.infer<typeof listDocumentsSchema>;
+
+export const createBankAccountSchema = z.object({
+  branchId: z.uuid(),
+  name: texto(120),
+  accountId: z.uuid(),
+  bankCode: opcional(8),
+  agency: opcional(16),
+  number: opcional(24),
+});
+export type CreateBankAccountInput = z.infer<typeof createBankAccountSchema>;

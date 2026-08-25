@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { FinanceiroController } from "./api/financeiro.controller.js";
 import { ContasService } from "./application/contas.service.js";
 import { LancamentosService } from "./application/lancamentos.service.js";
+import { TitulosService } from "./application/titulos.service.js";
 
 /**
  * A composicao do modulo Financeiro.
@@ -11,7 +12,7 @@ import { LancamentosService } from "./application/lancamentos.service.js";
  */
 @Module({
   controllers: [FinanceiroController],
-  providers: [ContasService, LancamentosService],
-  exports: [ContasService, LancamentosService],
+  providers: [ContasService, LancamentosService, TitulosService],
+  exports: [ContasService, LancamentosService, TitulosService],
 })
 export class FinanceModule {}

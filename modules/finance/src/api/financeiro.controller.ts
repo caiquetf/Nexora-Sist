@@ -9,14 +9,27 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from "@
 import type { Request } from "express";
 import { ContasService, type Ator } from "../application/contas.service.js";
 import { LancamentosService } from "../application/lancamentos.service.js";
+import { TitulosService } from "../application/titulos.service.js";
 import {
+  cancelDocumentSchema,
   createAccountSchema,
+  createBankAccountSchema,
   createCostCenterSchema,
+  createDocumentSchema,
   createEntrySchema,
+  listDocumentsSchema,
   listEntriesSchema,
   reverseEntrySchema,
+  reverseSettlementSchema,
+  settleDocumentSchema,
   trialBalanceSchema,
+  type CancelDocumentInput,
   type CreateAccountInput,
+  type CreateBankAccountInput,
+  type CreateDocumentInput,
+  type ListDocumentsQuery,
+  type ReverseSettlementInput,
+  type SettleDocumentInput,
   type CreateCostCenterInput,
   type CreateEntryInput,
   type ListEntriesQuery,
@@ -39,6 +52,7 @@ export class FinanceiroController {
   constructor(
     private readonly contas: ContasService,
     private readonly lancamentos: LancamentosService,
+    private readonly titulos: TitulosService,
   ) {}
 
   @Get("accounts")
@@ -122,6 +136,93 @@ export class FinanceiroController {
     @Query(new ZodValidationPipe(trialBalanceSchema)) consulta: TrialBalanceQuery,
   ) {
     return this.lancamentos.balancete(this.ator(ctx), consulta);
+  }
+
+  // -------------------------------------------------------------------------
+  // Titulos a pagar e a receber
+  // -------------------------------------------------------------------------
+
+  @Get("documents")
+  @RequiresPermission("finance.entry.view")
+  listarTitulos(
+    @Ctx() ctx: RequestContext,
+    @Query(new ZodValidationPipe(listDocumentsSchema)) consulta: ListDocumentsQuery,
+  ) {
+    return this.titulos.listar(this.ator(ctx), consulta);
+  }
+
+  @Get("documents/:documentId")
+  @RequiresPermission("finance.entry.view")
+  detalheDoTitulo(
+    @Ctx() ctx: RequestContext,
+    @Param("documentId", ParseUUIDPipe) documentId: string,
+  ) {
+    return this.titulos.detalhe(this.ator(ctx), documentId);
+  }
+
+  @Post("documents")
+  @RequiresPermission("finance.entry.post")
+  emitir(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(createDocumentSchema)) corpo: CreateDocumentInput,
+    @Req() req: Request,
+  ) {
+    return this.titulos.emitir(this.ator(ctx, req), corpo);
+  }
+
+  @Post("documents/:documentId/settlements")
+  @RequiresPermission("finance.entry.post")
+  baixar(
+    @Ctx() ctx: RequestContext,
+    @Param("documentId", ParseUUIDPipe) documentId: string,
+    @Body(new ZodValidationPipe(settleDocumentSchema)) corpo: SettleDocumentInput,
+    @Req() req: Request,
+  ) {
+    return this.titulos.baixar(this.ator(ctx, req), documentId, corpo);
+  }
+
+  /** `POST .../reversals`: nada e removido, nasce o inverso. */
+  @Post("documents/:documentId/settlements/reversals")
+  @RequiresPermission("finance.entry.reverse")
+  estornarBaixa(
+    @Ctx() ctx: RequestContext,
+    @Param("documentId", ParseUUIDPipe) documentId: string,
+    @Body(new ZodValidationPipe(reverseSettlementSchema)) corpo: ReverseSettlementInput,
+    @Req() req: Request,
+  ) {
+    return this.titulos.estornarBaixa(
+      this.ator(ctx, req),
+      documentId,
+      corpo.settlementId,
+      corpo.reason,
+    );
+  }
+
+  @Post("documents/:documentId/cancellation")
+  @RequiresPermission("finance.entry.reverse")
+  cancelarTitulo(
+    @Ctx() ctx: RequestContext,
+    @Param("documentId", ParseUUIDPipe) documentId: string,
+    @Body(new ZodValidationPipe(cancelDocumentSchema)) corpo: CancelDocumentInput,
+    @Req() req: Request,
+  ) {
+    return this.titulos.cancelar(this.ator(ctx, req), documentId, corpo.reason);
+  }
+
+  @Get("bank-accounts")
+  @RequiresPermission("finance.entry.view")
+  listarContasBancarias(@Ctx() ctx: RequestContext) {
+    return this.titulos.listarContasBancarias(this.ator(ctx));
+  }
+
+  @Post("bank-accounts")
+  @RequiresPermission("finance.account.manage")
+  criarContaBancaria(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(createBankAccountSchema)) corpo: CreateBankAccountInput,
+    @Req() req: Request,
+  ) {
+    return this.titulos.criarContaBancaria(this.ator(ctx, req), corpo);
   }
 
   /** O escopo vem do TOKEN, nunca do corpo nem da query. */

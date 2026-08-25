@@ -21,3 +21,13 @@ export {
   type PaginaDeLancamentos,
   type RecorteDoBalancete,
 } from "./application/lancamentos.service.js";
+export * from "./domain/titulo.js";
+export {
+  TitulosService,
+  type BaixaRegistrada,
+  type EntradaDeBaixa,
+  type EntradaDeTitulo,
+  type PaginaDeTitulos,
+  type TituloDetalhe,
+  type TituloResumo,
+} from "./application/titulos.service.js";

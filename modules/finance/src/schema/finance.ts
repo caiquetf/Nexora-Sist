@@ -121,3 +121,90 @@ export const entryLines = pgTable(
     index("ix_finance_lines_conta_idx").on(t.companyId, t.accountId),
   ],
 );
+
+/** Conta bancaria, e a conta CONTABIL que ela representa. */
+export const bankAccounts = pgTable("finance_bank_accounts", {
+  id: primaryId(),
+  companyId: idRef("company_id")
+    .notNull()
+    .references(() => companies.id),
+  branchId: idRef("branch_id").notNull(),
+  name: text("name").notNull(),
+  bankCode: varchar("bank_code", { length: 8 }),
+  agency: varchar("agency", { length: 16 }),
+  number: varchar("number", { length: 24 }),
+  accountId: idRef("account_id").notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  ...auditColumns,
+  ...softDelete,
+});
+
+/**
+ * O titulo: a receber ou a pagar.
+ *
+ * `settledAmount` e `status` sao MANTIDOS POR GATILHO. Nenhum caminho da
+ * aplicacao os escreve - e a mesma decisao do saldo de estoque.
+ */
+export const documents = pgTable(
+  "finance_documents",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    branchId: idRef("branch_id").notNull(),
+    number: varchar("number", { length: 32 }).notNull(),
+    /** `receivable | payable`. */
+    kind: varchar("kind", { length: 12 }).notNull(),
+    partnerId: idRef("partner_id").notNull(),
+    description: text("description"),
+    issueDate: date("issue_date").notNull(),
+    dueDate: date("due_date").notNull(),
+    amount: money("amount").notNull(),
+    settledAmount: money("settled_amount").notNull().default("0"),
+    /** `open | partial | settled | cancelled`. */
+    status: varchar("status", { length: 12 }).notNull().default("open"),
+    accountId: idRef("account_id").notNull(),
+    costCenterId: idRef("cost_center_id"),
+    origin: varchar("origin", { length: 16 }).notNull().default("manual"),
+    referenceId: idRef("reference_id"),
+    /** O lancamento da emissao. Sem ele o titulo nao existe. */
+    entryId: idRef("entry_id").notNull(),
+    cancelledAt: instant("cancelled_at"),
+    cancelReason: text("cancel_reason"),
+    ...auditColumns,
+  },
+  (t) => [
+    uniqueIndex("uq_finance_document_numero_idx").on(t.companyId, t.number),
+    index("ix_finance_documents_parceiro_idx").on(t.companyId, t.partnerId, t.dueDate),
+  ],
+);
+
+/** A baixa. Append-only: desfazer e lancar o estorno da baixa. */
+export const settlements = pgTable(
+  "finance_settlements",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    documentId: idRef("document_id").notNull(),
+    /** `settlement | reversal`. */
+    kind: varchar("kind", { length: 12 }).notNull().default("settlement"),
+    reversesId: idRef("reverses_id"),
+    settlementDate: date("settlement_date").notNull(),
+    /** Quanto do PRINCIPAL foi amortizado. Desconto e juro sao fatos a parte. */
+    amount: money("amount").notNull(),
+    discount: money("discount").notNull().default("0"),
+    interest: money("interest").notNull().default("0"),
+    bankAccountId: idRef("bank_account_id"),
+    entryId: idRef("entry_id").notNull(),
+    notes: text("notes"),
+    createdAt: instant("created_at").notNull().defaultNow(),
+    createdBy: idRef("created_by"),
+  },
+  (t) => [
+    index("ix_finance_settlements_documento_idx").on(t.companyId, t.documentId),
+    index("ix_finance_settlements_data_idx").on(t.companyId, t.settlementDate),
+  ],
+);
