@@ -60,7 +60,9 @@ export const purchaseOrders = pgTable(
     ...auditColumns,
   },
   (t) => [
-    uniqueIndex("uq_purchase_order_numero").on(t.companyId, t.orderNumber),
+    // Com a FILIAL: a numeracao e por filial, e sem ela a segunda filial
+    // colidiria na primeira emissao (migration 0002).
+    uniqueIndex("uq_purchase_order_numero").on(t.companyId, t.branchId, t.orderNumber),
     index("ix_purchase_orders_fornecedor").on(t.companyId, t.supplierId, t.issuedAt),
     index("ix_purchase_orders_status").on(t.companyId, t.status, t.issuedAt),
   ],
@@ -150,7 +152,7 @@ export const purchaseReceipts = pgTable(
     ...auditColumns,
   },
   (t) => [
-    uniqueIndex("uq_purchase_receipt_numero").on(t.companyId, t.receiptNumber),
+    uniqueIndex("uq_purchase_receipt_numero").on(t.companyId, t.branchId, t.receiptNumber),
     index("ix_purchase_receipts_pedido").on(t.companyId, t.orderId, t.receivedAt),
   ],
 );

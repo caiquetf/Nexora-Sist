@@ -693,6 +693,45 @@ describe("o fluxo de compra, do pedido ao recebimento", () => {
     expect(linha!.numero).toMatch(/^REC/);
   });
 
+  it("a SEGUNDA filial tambem consegue emitir e receber", async () => {
+    // O defeito que so aparece no cliente que cresceu, depois da venda:
+    // `allocateNumber` sequencia por filial, e as duas comecam em 1. Com a
+    // unicidade por (empresa, numero) - sem a filial -, a primeira remessa da
+    // segunda filial colidia em REC000001. E nao adiantava tentar de novo: o
+    // rollback desfaz o incremento da sequencia, entao a proxima tentativa
+    // pedia o mesmo numero. A filial ficava travada para sempre.
+    const [outra] = await admin
+      .insert(branches)
+      .values({
+        companyId: ator.companyId,
+        code: "002",
+        name: "Filial",
+        isHeadquarters: false,
+      })
+      .returning();
+
+    const naMatriz = await pedidoEmitido();
+    await servico.receber(ator, naMatriz.id, {
+      warehouseId: deposito,
+      items: [{ orderItemId: naMatriz.items[0]!.id, quantity: "1" }],
+    });
+
+    const cotacao = await servico.criar(ator, { ...entradaPadrao(), branchId: outra!.id });
+    const naFilial = await servico.mudarEstado(ator, cotacao.id, "ordered");
+    const depois = await servico.receber(ator, naFilial.id, {
+      warehouseId: deposito,
+      items: [{ orderItemId: naFilial.items[0]!.id, quantity: "1" }],
+    });
+
+    expect(depois.recebimentos).toHaveLength(1);
+    // O MESMO numero nas duas filiais, e isso e o esperado: cada
+    // estabelecimento tem a propria serie, como no talao de notas. O que
+    // identifica o documento e o par (filial, numero).
+    const daMatriz = await servico.detalhe(ator, naMatriz.id);
+    expect(depois.recebimentos[0]!.receiptNumber).toBe(daMatriz.recebimentos[0]!.receiptNumber);
+    expect(depois.orderNumber).toBe(naMatriz.orderNumber);
+  });
+
   it("o pedido sem itens nao e emitido", async () => {
     // A cotacao nasce com itens; este caso cobre o documento que perdeu os
     // itens por outro caminho - o banco permite, e a emissao nao pode permitir.
