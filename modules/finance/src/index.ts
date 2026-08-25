@@ -1,0 +1,23 @@
+export { default as manifest } from "./module.manifest.js";
+export * from "./domain/conta.js";
+export * from "./domain/lancamento.js";
+export * from "./schema/index.js";
+export * from "./api/financeiro.dto.js";
+export { FinanceModule } from "./finance.module.js";
+export {
+  ContasService,
+  type Ator,
+  type ContaResumo,
+  type EntradaDeConta,
+  type EntradaDeCentro,
+} from "./application/contas.service.js";
+export {
+  LancamentosService,
+  type Balancete,
+  type EntradaDeLancamento,
+  type LancamentoDetalhe,
+  type LinhaDoBalancete,
+  type LinhaDoRazao,
+  type PaginaDeLancamentos,
+  type RecorteDoBalancete,
+} from "./application/lancamentos.service.js";

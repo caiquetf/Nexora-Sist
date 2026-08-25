@@ -22,7 +22,8 @@ contrata.
 
 ## Estado atual
 
-**Fases 0 a 7 concluídas.** Três módulos de negócio de pé, sobre a fundação
+**Fases 0 a 7 concluídas, Fase 8 em andamento.** Quatro módulos de negócio de
+pé, sobre a fundação
 abaixo:
 
 - **Cadastros (`registry`)** — clientes e fornecedores (PF/PJ/estrangeiro, com
@@ -46,6 +47,12 @@ abaixo:
   porta do módulo de Estoque. As telas — lista com filtro por situação, ficha
   com itens e trilha de transições, e o orçamento com itens — operáveis em
   360px, com o caminho inteiro coberto no navegador.
+
+- **Financeiro (`finance`)** — plano de contas hierárquico com natureza e lado
+  normal, centros de custo, e o razão de **partidas dobradas garantido pelo
+  banco**: débito igual a crédito por constraint diferida conferida no commit,
+  razão append-only (corrigir é estornar), e balancete que fecha em zero em
+  qualquer recorte — período, filial, centro de custo, subárvore do plano.
 
 A fundação:
 

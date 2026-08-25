@@ -20,6 +20,7 @@
     "@nexora/api-kit": "workspace:*",
     "@nexora/contracts": "workspace:*",
     "@nexora/core": "workspace:*",
+    "@nexora/module-finance": "workspace:*",
     "@nexora/module-inventory": "workspace:*",
     "@nexora/module-registry": "workspace:*",
     "@nexora/module-sales": "workspace:*",

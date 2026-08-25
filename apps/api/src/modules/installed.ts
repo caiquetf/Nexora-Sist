@@ -1,6 +1,7 @@
 import { defineModule, type ModuleManifest } from "@nexora/core";
 import { manifest as registry } from "@nexora/module-registry";
 import { manifest as inventory } from "@nexora/module-inventory";
+import { manifest as finance } from "@nexora/module-finance";
 import { manifest as sales } from "@nexora/module-sales";
 
 /**
@@ -109,6 +110,11 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
 
   // Vendas depende dos dois: cliente vem de Cadastros, a baixa vem de Estoque.
   sales,
+
+  // Financeiro depende de Cadastros (o titulo e de alguem) e conhece Vendas de
+  // forma FRACA: ele funciona sozinho - lancamento manual, balancete - e ganha
+  // a geracao automatica de titulo quando Vendas estiver ativo.
+  finance,
 ]);
 
 /** Versao do kernel, conferida contra a faixa `engine` de cada modulo. */

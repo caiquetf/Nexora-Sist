@@ -1,0 +1,84 @@
+import { z } from "zod";
+import { NATUREZAS } from "../domain/conta.js";
+
+const texto = (max: number) => z.string().trim().min(1).max(max);
+const opcional = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .transform((v) => (v === "" ? undefined : v));
+
+/**
+ * Valor monetario como TEXTO, e nunca `number`.
+ *
+ * `z.number()` passaria por double antes de chegar ao banco, e e exatamente o
+ * que a aritmetica em BigInt existe para evitar. O texto atravessa intacto.
+ */
+const valor = z
+  .string()
+  .trim()
+  .regex(/^\d+(\.\d{1,6})?$/, "use um valor positivo, com até 6 casas decimais");
+
+/** `YYYY-MM-DD`. A data do FATO, que nao e a data em que alguem digitou. */
+const dataDoFato = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use o formato AAAA-MM-DD");
+
+export const createAccountSchema = z.object({
+  code: texto(20),
+  name: texto(120),
+  kind: z.enum(NATUREZAS),
+  parentId: z.uuid().optional(),
+  isPostable: z.boolean().default(true),
+});
+export type CreateAccountInput = z.infer<typeof createAccountSchema>;
+
+export const createCostCenterSchema = z.object({
+  code: texto(20),
+  name: texto(120),
+});
+export type CreateCostCenterInput = z.infer<typeof createCostCenterSchema>;
+
+export const entryLineSchema = z.object({
+  accountId: z.uuid(),
+  side: z.enum(["debit", "credit"]),
+  amount: valor,
+  costCenterId: z.uuid().optional(),
+  partnerId: z.uuid().optional(),
+  memo: opcional(200),
+});
+
+export const createEntrySchema = z.object({
+  branchId: z.uuid(),
+  entryDate: dataDoFato,
+  memo: opcional(400),
+  // Duas linhas e o minimo aritmetico de uma partida dobrada. O `min(2)` aqui
+  // recusa cedo o que o banco recusaria no COMMIT.
+  lines: z.array(entryLineSchema).min(2).max(200),
+});
+export type CreateEntryInput = z.infer<typeof createEntrySchema>;
+
+export const reverseEntrySchema = z.object({
+  // Obrigatorio: "por que este lancamento foi estornado" e a pergunta que
+  // aparece meses depois, e sem o campo a resposta nao existe em lugar nenhum.
+  reason: texto(200),
+});
+export type ReverseEntryInput = z.infer<typeof reverseEntrySchema>;
+
+export const listEntriesSchema = z.object({
+  de: dataDoFato.optional(),
+  ate: dataDoFato.optional(),
+  origin: z.string().trim().max(16).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(25),
+});
+export type ListEntriesQuery = z.infer<typeof listEntriesSchema>;
+
+export const trialBalanceSchema = z.object({
+  de: dataDoFato.optional(),
+  ate: dataDoFato.optional(),
+  branchId: z.uuid().optional(),
+  costCenterId: z.uuid().optional(),
+  caminho: z.string().trim().max(200).optional(),
+});
+export type TrialBalanceQuery = z.infer<typeof trialBalanceSchema>;

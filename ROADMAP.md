@@ -340,7 +340,17 @@ por constraint e por teste; integração automática com vendas e compras;
 `doctor` financeiro (lançamento faltante, duplicado, desbalanceado).
 
 **Critério de saída:** balancete fecha em zero em qualquer recorte, com dados
-gerados aleatoriamente por teste de propriedade.
+gerados aleatoriamente por teste de propriedade. **Atingido** para a fundação,
+em `modules/finance/src/__tests__/balancete.test.ts`: trezentos lançamentos
+aleatórios fechando por período, filial, centro de custo e subárvore do plano.
+
+O teste tem duas metades, e a segunda é a que vale. A primeira gera dados
+aleatórios e confere os recortes; a segunda TENTA gravar o desequilíbrio por
+todos os caminhos que existem — SQL direto, cabeçalho sem linhas, perna solta
+acrescentada numa transação posterior, `UPDATE` no razão — e prova que o banco
+recusa. Removida a constraint, a primeira metade continua **passando**: o
+gerador só produz lançamentos que fecham. Teste de propriedade sozinho prova
+que o gerador sabe somar, e não que o sistema recusa o errado.
 
 > Partidas dobradas custam mais na Fase 8 e custam muito mais na Fase 20.
 > Não adiar.
