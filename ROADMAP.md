@@ -419,6 +419,23 @@ as duas metades da mentira possível.
 Esta fase também pagou a dívida anotada na Fase 8, onde o título de venda vencia
 na própria emissão com o comentário "a condição de pagamento é da Fase 9".
 
+**A revisão da fase** achou onze defeitos. Dois valem registro fora do módulo:
+
+- **A numeração travava a segunda filial** — em Compras, e também em Vendas e
+  Financeiro, cinco séries ao todo. `allocateNumber` sequencia por filial e os
+  índices eram únicos por empresa; a primeira emissão da segunda filial colidia,
+  e o rollback desfazia o incremento da sequência, deixando a filial travada
+  para sempre. É o produto quebrado para qualquer cliente com duas lojas, e
+  estava lá desde a Fase 7.
+- **O `doctor` financeiro não via as compras** — filtrava `origin = 'sale'` no
+  próprio SQL, enquanto três comentários no módulo de Compras prometiam que ele
+  apontava o recebimento sem título. A porta passou a declarar quais origens a
+  instalação sabe conferir, para que o módulo seguinte não precise de uma linha
+  nova dentro do Financeiro — e a linha esquecida seria invisível do mesmo jeito.
+
+Os outros nove estão nos commits `Revisao da Fase 9`, e os padrões que se
+repetiram entraram no `CLAUDE.md`.
+
 ---
 
 ## Fase 10 — PDV (`pos`) (4–5 semanas)

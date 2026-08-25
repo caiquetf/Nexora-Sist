@@ -275,6 +275,9 @@ errada mesmo que os testes passem.
     comparação.
   - `setHours(NaN)` produz `Invalid Date`, e `setTimeout(NaN)` dispara na hora.
     Um agendamento inválido vira laço em rajada, não erro.
+  - `new Date("2026-02-30")` **não** é `Invalid Date`: o JavaScript rola o dia
+    excedente e devolve 2 de março, calado. Conferir por `Invalid Date` não
+    valida data nenhuma — só a ida e volta pelo formato prova que ela existe.
 - **Comentário explica _por quê_.** O código já diz o _o quê_. Os comentários
   deste repositório registram a decisão e o defeito que a motivou — mantenha esse
   padrão, em português, sem acento nos comentários de código.
@@ -330,9 +333,14 @@ em vez de abrir outra.
 afirma que ele **não existe** — "nenhum produto com o código", "(removido do
 cadastro)". Afirmar que o dado sumiu é pior do que não mostrá-lo.
 
-Aconteceu na busca de produto (Fase 7) e na lista de títulos (Fase 8). A
-correção é sempre a mesma: consulta exata no banco, ou resolução pelos ids que
-a página realmente tem.
+Aconteceu na busca de produto (Fase 7), na lista de títulos (Fase 8) e na lista
+de fornecedores (Fase 9). A correção é sempre a mesma: consulta exata no banco,
+ou resolução pelos ids que a página realmente tem.
+
+Em Compras houve a variante que **trava** em vez de esconder: na edição, um
+`<select>` cujo `defaultValue` não casa com nenhuma opção aparece vazio, e com
+`required` o formulário não envia — sem dizer o que falta. Toda lista de escolha
+precisa conter o valor que o documento **já tem**, venha ele de onde vier.
 
 ### 4. Valor derivado escrito pela aplicação
 
@@ -350,11 +358,32 @@ Vale também para o **status** derivado: em Compras, `partially_received` e
 estado de recebimento que a aplicação escrevesse permitiria dizer "recebido" com
 o galpão vazio.
 
+### 4.1. Numeração por filial, unicidade por empresa
+
+`allocateNumber` sequencia por **(empresa, série, filial)**: cada filial tem a
+própria contagem, e todas começam em 1. Um índice único por `(company_id,
+number)` — sem a filial — faz a primeira emissão da segunda filial colidir com a
+primeira da matriz.
+
+E não adianta tentar de novo: o rollback desfaz o incremento da sequência junto
+com o resto, então a tentativa seguinte pede o mesmo número. A filial fica
+travada **para sempre**.
+
+Estava em cinco séries, de três módulos, escritas em três fases diferentes.
+Número repetido entre filiais é o comportamento certo — cada estabelecimento tem
+a própria série, como no talão de notas —, e o que identifica o documento é o par
+`(filial, número)`.
+
 ### 5. O comentário promete o que o código não faz
 
-Três vezes: a porta de estoque dizia "em lote e numa transação só" e baixava
+Cinco vezes. A porta de estoque dizia "em lote e numa transação só" e baixava
 item a item; a emissão de título dizia "a falha aqui NÃO desfaz a venda" e
-derrubava; o parser dizia tratar milhar e lia `1.234` como 1,234.
+derrubava; o parser dizia tratar milhar e lia `1.234` como 1,234. Na Fase 9,
+três comentários prometiam que o `doctor` financeiro acha o recebimento sem
+título — e ele filtrava `origin = 'sale'`, então o recebimento era invisível; e
+a tela dizia "aplicar de novo não duplica" enquanto a idempotência era uma
+leitura seguida de uma escrita em transações diferentes, que dois cliques
+simultâneos atravessam.
 
 Quando um comentário afirma um contrato, **leia o código abaixo dele com essa
 afirmação na mão**. Comentário que mente é pior que comentário ausente, porque
