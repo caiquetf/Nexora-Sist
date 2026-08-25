@@ -3,6 +3,7 @@ import { FinanceiroController } from "./api/financeiro.controller.js";
 import { ContasService } from "./application/contas.service.js";
 import { LancamentosService } from "./application/lancamentos.service.js";
 import { PreferenciasService } from "./application/preferencias.service.js";
+import { RelatoriosService } from "./application/relatorios.service.js";
 import { TitulosService } from "./application/titulos.service.js";
 
 /**
@@ -13,7 +14,19 @@ import { TitulosService } from "./application/titulos.service.js";
  */
 @Module({
   controllers: [FinanceiroController],
-  providers: [ContasService, LancamentosService, TitulosService, PreferenciasService],
-  exports: [ContasService, LancamentosService, TitulosService, PreferenciasService],
+  providers: [
+    ContasService,
+    LancamentosService,
+    TitulosService,
+    PreferenciasService,
+    RelatoriosService,
+  ],
+  exports: [
+    ContasService,
+    LancamentosService,
+    TitulosService,
+    PreferenciasService,
+    RelatoriosService,
+  ],
 })
 export class FinanceModule {}

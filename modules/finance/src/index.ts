@@ -37,3 +37,11 @@ export {
   type ChaveDePreferencia,
   type ContasPadrao,
 } from "./application/preferencias.service.js";
+export * from "./application/ports.js";
+export {
+  RelatoriosService,
+  type AchadoDoDoctor,
+  type FluxoDeCaixa,
+  type LinhaDoCaixa,
+  type RelatorioDoDoctor,
+} from "./application/relatorios.service.js";

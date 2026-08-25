@@ -163,3 +163,13 @@ export const defaultAccountsSchema = z.object({
   caixa: z.uuid().optional(),
 });
 export type DefaultAccountsInput = z.infer<typeof defaultAccountsSchema>;
+
+export const cashFlowSchema = z.object({
+  de: dataDoFato.optional(),
+  ate: dataDoFato.optional(),
+  porMes: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true"),
+});
+export type CashFlowQuery = z.infer<typeof cashFlowSchema>;

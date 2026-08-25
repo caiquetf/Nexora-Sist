@@ -5,7 +5,13 @@ import {
   TitulosService,
   type ContasPadrao,
 } from "@nexora/module-finance";
-import { FINANCEIRO_DA_VENDA, type FinanceiroDaVenda } from "@nexora/module-sales";
+import {
+  ORIGENS_DE_TITULO,
+  type DocumentoDeOrigem,
+  type OrigensDeTitulo,
+} from "@nexora/module-finance";
+import { FINANCEIRO_DA_VENDA, VendasService, type FinanceiroDaVenda } from "@nexora/module-sales";
+import { SalesModule } from "@nexora/module-sales";
 import { ModulesService } from "../modules/modules.service.js";
 
 /**
@@ -84,11 +90,56 @@ export class FinanceiroDoModuloFinance implements FinanceiroDaVenda {
   }
 }
 
-/** Global porque Vendas injeta o token sem importar este modulo. */
+/**
+ * A ponte no sentido contrario: o `doctor` do Financeiro perguntando a Vendas.
+ *
+ * O `doctor` precisa saber quais vendas foram concluidas para apontar as que
+ * ficaram sem titulo. A primeira versao consultava `sales_orders` por SQL - o
+ * que nao importa o codigo do outro modulo, mas acopla ao SCHEMA dele, que e
+ * pior: nada acusa quando aquele schema mudar.
+ *
+ * Aqui o Financeiro pergunta pela porta, e quem responde e o dono do dado.
+ */
+@Injectable()
+export class OrigensDeVenda implements OrigensDeTitulo {
+  constructor(
+    private readonly modulos: ModulesService,
+    private readonly vendas: VendasService,
+  ) {}
+
+  async concluidosSemTitulo(
+    companyId: string,
+    idsComTitulo: readonly string[],
+  ): Promise<readonly DocumentoDeOrigem[]> {
+    // Sem Vendas ativo nao ha venda sem titulo. Lista vazia e a resposta certa,
+    // e nao um erro.
+    const ativos = await this.modulos.activeFor(companyId);
+    if (!ativos.has("sales")) return [];
+
+    const jaTem = new Set(idsComTitulo);
+    const concluidas = await this.vendas.concluidas({ companyId, userId: SISTEMA });
+    return concluidas
+      .filter((v) => !jaTem.has(v.id))
+      .map((v) => ({ id: v.id, numero: v.numero, total: v.total }));
+  }
+}
+
+/**
+ * O ator do `doctor` e o SISTEMA, e nao a pessoa que abriu o relatorio.
+ *
+ * A consulta nao escreve nada, e usar o id de quem consultou faria a trilha de
+ * auditoria registrar leituras como se fossem acoes dela.
+ */
+const SISTEMA = "00000000-0000-0000-0000-000000000000";
+
+/** Global porque Vendas e Financeiro injetam os tokens sem importar isto. */
 @Global()
 @Module({
-  imports: [FinanceModule],
-  providers: [{ provide: FINANCEIRO_DA_VENDA, useClass: FinanceiroDoModuloFinance }],
-  exports: [FINANCEIRO_DA_VENDA],
+  imports: [FinanceModule, SalesModule],
+  providers: [
+    { provide: FINANCEIRO_DA_VENDA, useClass: FinanceiroDoModuloFinance },
+    { provide: ORIGENS_DE_TITULO, useClass: OrigensDeVenda },
+  ],
+  exports: [FINANCEIRO_DA_VENDA, ORIGENS_DE_TITULO],
 })
 export class FinanceiroDeVendaModule {}

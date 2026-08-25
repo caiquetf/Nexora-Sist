@@ -20,9 +20,11 @@ import type { Request } from "express";
 import { ContasService, type Ator } from "../application/contas.service.js";
 import { LancamentosService } from "../application/lancamentos.service.js";
 import { PreferenciasService } from "../application/preferencias.service.js";
+import { RelatoriosService } from "../application/relatorios.service.js";
 import { TitulosService } from "../application/titulos.service.js";
 import {
   cancelDocumentSchema,
+  cashFlowSchema,
   createAccountSchema,
   createBankAccountSchema,
   createCostCenterSchema,
@@ -36,6 +38,7 @@ import {
   settleDocumentSchema,
   trialBalanceSchema,
   type CancelDocumentInput,
+  type CashFlowQuery,
   type CreateAccountInput,
   type CreateBankAccountInput,
   type CreateDocumentInput,
@@ -67,6 +70,7 @@ export class FinanceiroController {
     private readonly lancamentos: LancamentosService,
     private readonly titulos: TitulosService,
     private readonly preferencias: PreferenciasService,
+    private readonly relatorios: RelatoriosService,
   ) {}
 
   @Get("accounts")
@@ -262,6 +266,35 @@ export class FinanceiroController {
     @Req() req: Request,
   ) {
     return this.titulos.criarContaBancaria(this.ator(ctx, req), corpo);
+  }
+
+  /**
+   * Fluxo de caixa: o que ja entrou e saiu, e o que esta por vir.
+   *
+   * O realizado sai das BAIXAS, e nao do razao: o razao tem lancamentos que nao
+   * sao caixa - depreciacao, provisao -, e some-los daria um numero que nao
+   * corresponde a extrato nenhum.
+   */
+  @Get("cash-flow")
+  @RequiresPermission("finance.entry.view")
+  fluxoDeCaixa(
+    @Ctx() ctx: RequestContext,
+    @Query(new ZodValidationPipe(cashFlowSchema)) consulta: CashFlowQuery,
+  ) {
+    return this.relatorios.fluxoDeCaixa(this.ator(ctx), consulta);
+  }
+
+  /**
+   * O `doctor`: procura o que nao deveria existir.
+   *
+   * Confere invariantes que o banco ja garante, e isso nao e redundancia
+   * inutil: gatilho desabilitado numa restauracao, migracao de sistema antigo e
+   * `psql` na mao sao caminhos reais por onde dado ruim chega a producao.
+   */
+  @Get("doctor")
+  @RequiresPermission("finance.entry.view")
+  doctor(@Ctx() ctx: RequestContext) {
+    return this.relatorios.doctor(this.ator(ctx));
   }
 
   /** O escopo vem do TOKEN, nunca do corpo nem da query. */

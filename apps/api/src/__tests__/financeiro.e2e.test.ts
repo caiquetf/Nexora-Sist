@@ -398,6 +398,126 @@ describe("financeiro, de ponta a ponta", () => {
     });
   });
 
+  describe("fluxo de caixa e doctor", () => {
+    it("o realizado sai das baixas, e o previsto dos titulos em aberto", async () => {
+      const banco = await http()
+        .post(`${api}/finance/bank-accounts`)
+        .set("Authorization", auth)
+        .send({ branchId, name: "Conta", accountId: contas.caixa })
+        .expect(201);
+
+      const aReceber = await emitirSimples("1000.00");
+      await http()
+        .post(`${api}/finance/documents/${aReceber}/settlements`)
+        .set("Authorization", auth)
+        .send({ settlementDate: "2026-08-15", amount: "400.00", bankAccountId: banco.body.id })
+        .expect(201);
+
+      // Um titulo A PAGAR, ainda em aberto: ele entra no previsto como saida.
+      await http()
+        .post(`${api}/finance/documents`)
+        .set("Authorization", auth)
+        .send({
+          branchId,
+          kind: "payable",
+          partnerId: cliente,
+          issueDate: "2026-08-01",
+          dueDate: "2026-09-10",
+          amount: "300.00",
+          accountId: contas.fornecedores,
+          counterAccountId: contas.despesa,
+        })
+        .expect(201);
+
+      const fluxo = await http()
+        .get(`${api}/finance/cash-flow?porMes=true`)
+        .set("Authorization", auth)
+        .expect(200);
+
+      // Realizado: entraram 400 em agosto, e nada saiu.
+      expect(fluxo.body.realizado).toHaveLength(1);
+      expect(fluxo.body.realizado[0]).toMatchObject({
+        periodo: "2026-08",
+        entradas: "400.000000",
+        saidas: "0.000000",
+      });
+      expect(fluxo.body.totalRealizado).toBe("400.000000");
+
+      // Previsto: 600 a receber em setembro (o que sobrou do titulo), e 300 a
+      // pagar. O saldo do mes e 300, e as duas pontas aparecem separadas -
+      // "saldo do mes" sozinho esconderia o movimento.
+      const setembro = fluxo.body.previsto.find(
+        (l: { periodo: string }) => l.periodo === "2026-09",
+      );
+      expect(setembro).toMatchObject({
+        entradas: "600.000000",
+        saidas: "300.000000",
+        saldo: "300.000000",
+      });
+    });
+
+    it("o doctor nao acha nada numa instalacao saudavel, e diz o que conferiu", async () => {
+      await emitirSimples("100.00");
+      const res = await http().get(`${api}/finance/doctor`).set("Authorization", auth).expect(200);
+      expect(res.body.achados).toEqual([]);
+      // Relatorio vazio sem dizer o que olhou nao distingue "esta tudo certo"
+      // de "nao olhei nada".
+      expect(res.body.conferido.length).toBeGreaterThan(0);
+    });
+
+    it("o doctor acha a venda concluida que nao gerou titulo", async () => {
+      // Sem contas padrao: a venda acontece e nao emite titulo, de propósito.
+      const unidade = await http()
+        .post(`${api}/registry/units`)
+        .set("Authorization", auth)
+        .send({ code: "UN", name: "Unidade", decimals: 0 })
+        .expect(201);
+      const item = await http()
+        .post(`${api}/registry/products`)
+        .set("Authorization", auth)
+        .send({ sku: "P-1", name: "Produto", unitId: unidade.body.id, salePrice: "50.00" })
+        .expect(201);
+      const cd = await http()
+        .post(`${api}/inventory/warehouses`)
+        .set("Authorization", auth)
+        .send({ branchId, code: "CD", name: "Central", isDefault: true })
+        .expect(201);
+      await http()
+        .post(`${api}/inventory/moves`)
+        .set("Authorization", auth)
+        .send({ warehouseId: cd.body.id, productId: item.body.id, kind: "in", quantity: "10" })
+        .expect(201);
+
+      const venda = await http()
+        .post(`${api}/sales/orders`)
+        .set("Authorization", auth)
+        .send({
+          branchId,
+          customerId: cliente,
+          warehouseId: cd.body.id,
+          items: [{ productId: item.body.id, quantity: "2" }],
+        })
+        .expect(201);
+      await http()
+        .post(`${api}/sales/orders/${venda.body.id}/transitions`)
+        .set("Authorization", auth)
+        .send({ to: "confirmed" })
+        .expect(201);
+      await http()
+        .post(`${api}/sales/orders/${venda.body.id}/transitions`)
+        .set("Authorization", auth)
+        .send({ to: "fulfilled" })
+        .expect(201);
+
+      const res = await http().get(`${api}/finance/doctor`).set("Authorization", auth).expect(200);
+      const achado = res.body.achados.find((a: { tipo: string }) => a.tipo === "venda_sem_titulo");
+      expect(achado).toBeDefined();
+      expect(achado.id).toBe(venda.body.id);
+      // O achado diz o que fazer, e nao so que ha um problema.
+      expect(achado.conserto).toMatch(/contas padrão/i);
+    });
+  });
+
   async function emitirSimples(valor: string): Promise<string> {
     const res = await http()
       .post(`${api}/finance/documents`)

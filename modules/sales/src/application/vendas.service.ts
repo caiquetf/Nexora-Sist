@@ -15,7 +15,7 @@ import {
   type Database,
   type Executor,
 } from "@nexora/core";
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import {
   ESTADOS_QUE_RESERVAM,
@@ -655,6 +655,39 @@ export class VendasService {
       if (cliente) nomes.set(customerId, cliente.name);
     }
     return nomes;
+  }
+
+  /**
+   * As vendas CONCLUIDAS, para quem precisa conferir o que veio delas.
+   *
+   * Existe para o `doctor` do Financeiro: sem esta porta, ele consultaria
+   * `sales_orders` por SQL - o que nao importa o codigo deste modulo, mas
+   * acopla ao schema dele, e nada acusaria quando o schema mudasse.
+   *
+   * Sem paginacao de proposito: o `doctor` compara conjuntos, e uma pagina
+   * responderia a pergunta pela metade. O limite alto existe para o relatorio
+   * degradar em vez de derrubar a API numa base de dez anos.
+   */
+  async concluidas(
+    ator: Ator,
+    limite = 5000,
+  ): Promise<readonly { id: string; numero: string; total: string }[]> {
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) =>
+        tx
+          .select({
+            id: orders.id,
+            numero: sql<string>`COALESCE(${orders.orderNumber}, ${orders.quoteNumber})`,
+            total: orders.total,
+          })
+          .from(orders)
+          .where(and(eq(orders.companyId, ator.companyId), eq(orders.status, "fulfilled")))
+          .orderBy(desc(orders.issuedAt))
+          .limit(limite),
+      ator.userId,
+    );
   }
 
   /**
