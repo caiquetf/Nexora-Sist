@@ -35,7 +35,8 @@ vi.mock("next/link", () => ({
 const { ListaDeCompras } = await import("./lista");
 const { FichaDaCompra } = await import("./[orderId]/ficha");
 const { FormularioDeRecebimento } = await import("./[orderId]/recebimento");
-const { receberMercadoria, moverCompra } = await import("./acoes");
+const { FormularioDeCompra } = await import("./formulario");
+const { receberMercadoria, moverCompra, criarCompra } = await import("./acoes");
 import { condicaoLegivel } from "./tipos";
 import type { CompraDetalhe, CompraResumo } from "./tipos";
 
@@ -91,6 +92,7 @@ const DEPOSITOS = [{ id: "01a0-cd", rotulo: "CD — Central" }];
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  chamarApi.mockReset();
 });
 
 describe("a lista de compras", () => {
@@ -446,6 +448,99 @@ describe("a ação de receber", () => {
 
     await receberMercadoria({ ok: null } as never, dados);
     expect(revalidatePath).toHaveBeenCalledWith("/estoque");
+  });
+});
+
+describe("o fornecedor fora da janela de 200", () => {
+  it("mantém o fornecedor DESTE documento na lista, mesmo fora dos 200", () => {
+    // Sem isto, editar uma cotação de um fornecedor que caiu da janela mostrava
+    // o campo vazio — e salvar trocaria o fornecedor sem ninguém pedir.
+    render(
+      <FormularioDeCompra
+        compra={detalhe({ supplierName: "Distribuidora Sul" })}
+        fornecedores={[{ id: "outro", rotulo: "Outro Fornecedor" }]}
+        depositos={DEPOSITOS}
+        filiais={[{ id: "01a0-matriz", rotulo: "001 — Matriz" }]}
+        acao={criarCompra}
+      />,
+    );
+    const select = screen.getByLabelText(/^Fornecedor/) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toContain("Distribuidora Sul");
+  });
+
+  it("oferece o CNPJ/CPF como caminho para quem não está na lista", () => {
+    render(
+      <FormularioDeCompra
+        fornecedores={[]}
+        depositos={DEPOSITOS}
+        filiais={[{ id: "01a0-matriz", rotulo: "001 — Matriz" }]}
+        acao={criarCompra}
+      />,
+    );
+    expect(screen.getByLabelText(/CNPJ\/CPF do fornecedor/)).toBeTruthy();
+  });
+
+  it("resolve o fornecedor pelo documento, com correspondência EXATA", async () => {
+    // Aproximação não serve: comprar do fornecedor errado põe um título a pagar
+    // no nome de quem não vendeu nada.
+    chamarApi.mockImplementation((caminho: string) => {
+      if (caminho.startsWith("/registry/partners")) {
+        return Promise.resolve({
+          ok: true,
+          data: { items: [{ id: "achado", document: "11222333000181" }] },
+        });
+      }
+      if (caminho.startsWith("/registry/products")) {
+        return Promise.resolve({
+          ok: true,
+          data: { items: [{ id: "prod-1", sku: "A", barcode: null }] },
+        });
+      }
+      return Promise.resolve({ ok: true, data: { id: "nova-compra" } });
+    });
+
+    const dados = new FormData();
+    dados.set("branchId", "01a0-matriz");
+    dados.set("supplierId", "");
+    dados.set("supplierDocument", "11.222.333/0001-81");
+    dados.append("items.productCode", "A");
+    dados.append("items.quantity", "1");
+
+    await criarCompra({ ok: null } as never, dados).catch(() => undefined);
+
+    // A busca vai com o documento SEM pontuação: é assim que ele é guardado, e
+    // com a pontuação a consulta não acharia nada.
+    const busca = chamarApi.mock.calls.find((c) => String(c[0]).startsWith("/registry/partners"));
+    expect(String(busca?.[0])).toMatch(/q=11222333000181/);
+    // E o pedido sai com o id RESOLVIDO, e não com o campo vazio do select.
+    const criacao = chamarApi.mock.calls.find((c) => String(c[0]) === "/purchases/orders");
+    expect((criacao?.[1] as { body: { supplierId: string } }).body.supplierId).toBe("achado");
+  });
+
+  it("recusa o documento que não corresponde a nenhum fornecedor", async () => {
+    chamarApi.mockResolvedValue({ ok: true, data: { items: [] } });
+
+    const dados = new FormData();
+    dados.set("branchId", "01a0-matriz");
+    dados.set("supplierId", "");
+    dados.set("supplierDocument", "99999999000199");
+    dados.append("items.productCode", "");
+    dados.append("items.quantity", "");
+
+    const estado = await criarCompra({ ok: null } as never, dados);
+    expect(estado.ok).toBe(false);
+    expect(estado.mensagem).toMatch(/Nenhum fornecedor com o documento/);
+  });
+
+  it("pede o fornecedor quando não veio nem lista nem documento", async () => {
+    const dados = new FormData();
+    dados.set("branchId", "01a0-matriz");
+    dados.append("items.productCode", "");
+    dados.append("items.quantity", "");
+
+    const estado = await criarCompra({ ok: null } as never, dados);
+    expect(estado.ok).toBe(false);
+    expect(estado.mensagem).toMatch(/Escolha o fornecedor na lista, ou informe o CNPJ\/CPF/);
   });
 });
 

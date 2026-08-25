@@ -102,6 +102,27 @@ export class CatalogoDoRegistryParaCompra implements CatalogoParaCompra {
       return { id: linha.id, name: linha.name };
     });
   }
+
+  async fornecedores(
+    companyId: string,
+    partnerIds: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    if (partnerIds.length === 0) return new Map();
+
+    return withTenantTransaction(this.db, companyId, async (tx) => {
+      const linhas = await tx
+        .select({ id: partners.id, name: partners.legalName })
+        .from(partners)
+        .where(
+          and(eq(partners.companyId, companyId), inArray(partners.id, [...new Set(partnerIds)])),
+        );
+      // Sem `deletedAt` e sem filtro de papel: a pergunta e "como se chama quem
+      // JA esta no documento". Um fornecedor removido do cadastro depois da
+      // compra continua sendo o nome certo daquele pedido, e esconde-lo faria a
+      // lista dizer "(fornecedor removido)" para uma compra que existe.
+      return new Map(linhas.map((l) => [l.id, l.name]));
+    });
+  }
 }
 
 @Injectable()

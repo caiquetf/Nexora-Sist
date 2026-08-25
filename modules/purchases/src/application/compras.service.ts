@@ -1291,16 +1291,20 @@ export class ComprasService {
     });
   }
 
+  /**
+   * O nome de cada fornecedor DISTINTO da pagina, numa consulta so.
+   *
+   * Era uma pergunta por fornecedor, e cada pergunta abre a transacao da porta:
+   * uma pagina de vinte e cinco fornecedores distintos fazia vinte e cinco idas
+   * ao banco em sequencia, cada uma pegando uma conexao do pool. Sob carga isso
+   * nao aparece como erro - aparece como lentidao que ninguem sabe de onde vem.
+   */
   private async nomesDosFornecedores(
     ator: Ator,
     supplierIds: readonly string[],
   ): Promise<ReadonlyMap<string, string>> {
-    const nomes = new Map<string, string>();
-    for (const supplierId of new Set(supplierIds)) {
-      const fornecedor = await this.catalogo.fornecedor(ator.companyId, supplierId);
-      if (fornecedor) nomes.set(supplierId, fornecedor.name);
-    }
-    return nomes;
+    if (supplierIds.length === 0) return new Map();
+    return this.catalogo.fornecedores(ator.companyId, [...new Set(supplierIds)]);
   }
 
   /**

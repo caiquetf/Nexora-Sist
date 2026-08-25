@@ -46,6 +46,16 @@ export function FormularioDeCompra({
   readonly acao: Acao;
 }) {
   const [estado, enviar, enviando] = useActionState(acao, ESTADO_INICIAL);
+
+  // O fornecedor DESTE documento entra na lista, mesmo fora dos primeiros
+  // duzentos. Sem isto, editar uma cotacao de um fornecedor que caiu da janela
+  // mostrava o campo vazio, e salvar trocaria o fornecedor sem ninguem pedir -
+  // ou, com o campo obrigatorio, travaria a edicao sem explicar por que.
+  const opcoesDeFornecedor =
+    compra && !fornecedores.some((f) => f.id === compra.supplierId)
+      ? [{ id: compra.supplierId, rotulo: compra.supplierName }, ...fornecedores]
+      : fornecedores;
+
   const [itens, definirItens] = useState<readonly LinhaDeItem[]>(() =>
     compra?.items.length
       ? compra.items.map((i) =>
@@ -67,17 +77,20 @@ export function FormularioDeCompra({
       <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
         <h2 className="text-lg">Documento</h2>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Fornecedor" required error={estado.campos?.supplierId}>
+          {/* Sem `required`: o fornecedor pode vir pelo documento, logo abaixo.
+              Com ele, o navegador barraria o envio antes de a acao ter a chance
+              de resolver o documento - e a pessoa ficaria presa num campo que
+              nao tem como preencher. */}
+          <Field label="Fornecedor" error={estado.campos?.supplierId}>
             {(controle) => (
               <select
                 {...controle}
                 name="supplierId"
-                required
                 defaultValue={compra?.supplierId ?? ""}
                 className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
               >
                 <option value="">Escolha</option>
-                {fornecedores.map((f) => (
+                {opcoesDeFornecedor.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.rotulo}
                   </option>
@@ -85,6 +98,17 @@ export function FormularioDeCompra({
               </select>
             )}
           </Field>
+
+          {/* A lista traz os primeiros duzentos, e num cadastro maior o
+              duzentos-e-um nao podia ser escolhido de jeito nenhum - a tela nao
+              dizia isso, e quem procurava concluia que o fornecedor nao existe.
+              O documento e a saida, e a correspondencia e exata. */}
+          <Field
+            label="Ou o CNPJ/CPF do fornecedor"
+            name="supplierDocument"
+            hint="Use quando ele não estiver na lista acima."
+            error={estado.campos?.supplierDocument}
+          />
 
           <Field label="Filial" required error={estado.campos?.branchId}>
             {(controle) => (

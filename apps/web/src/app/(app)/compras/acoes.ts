@@ -101,10 +101,59 @@ async function acharProduto(
   return { ok: false, mensagem: `Nenhum produto com o código "${termo}".` };
 }
 
-function corpo(dados: FormData, items: unknown[]) {
+/**
+ * O fornecedor: o escolhido na lista, ou o resolvido pelo documento.
+ *
+ * A lista traz os primeiros duzentos, e num cadastro maior o duzentos-e-um
+ * simplesmente nao podia ser escolhido - a tela nao dizia isso, e quem
+ * procurava concluia que o fornecedor nao existe. Afirmar que o dado sumiu e
+ * pior do que nao mostra-lo (CLAUDE.md, defeito 3).
+ *
+ * O campo de documento e a saida, e a correspondencia e EXATA: aproximacao nao
+ * serve, porque comprar do fornecedor errado poe um titulo a pagar no nome de
+ * quem nao vendeu nada.
+ */
+async function resolverFornecedor(
+  dados: FormData,
+): Promise<{ ok: true; id: string } | EstadoDeFormulario> {
+  const escolhido = texto(dados, "supplierId");
+  if (escolhido) return { ok: true, id: escolhido };
+
+  const documento = texto(dados, "supplierDocument");
+  if (!documento) {
+    return {
+      ok: false,
+      mensagem: "Escolha o fornecedor na lista, ou informe o CNPJ/CPF dele.",
+      campos: { supplierId: "Obrigatório." },
+      traceId: TRACE_LOCAL,
+    };
+  }
+
+  const limpo = documento.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+  const resposta = await chamarApi<{ items: { id: string; document: string | null }[] }>(
+    `/registry/partners?role=supplier&q=${encodeURIComponent(limpo)}&pageSize=5`,
+  );
+  if (!resposta.ok) {
+    return { ok: false, mensagem: resposta.error.message, traceId: resposta.error.traceId };
+  }
+
+  const exatos = resposta.data.items.filter((p) => (p.document ?? "").toUpperCase() === limpo);
+  if (exatos.length === 1) return { ok: true, id: exatos[0]!.id };
+  return {
+    ok: false,
+    mensagem:
+      exatos.length > 1
+        ? "Mais de um fornecedor com este documento."
+        : `Nenhum fornecedor com o documento "${documento}". Confira o cadastro.`,
+    campos: { supplierDocument: "Não encontrado." },
+    traceId: TRACE_LOCAL,
+  };
+}
+
+function corpo(dados: FormData, items: unknown[], supplierId: string) {
   return {
     branchId: texto(dados, "branchId"),
-    supplierId: texto(dados, "supplierId"),
+    supplierId,
     ...(texto(dados, "warehouseId") ? { warehouseId: texto(dados, "warehouseId") } : {}),
     paymentTerms: texto(dados, "paymentTerms"),
     expectedAt: texto(dados, "expectedAt"),
@@ -123,10 +172,12 @@ export async function criarCompra(
 ): Promise<EstadoDeFormulario> {
   const itens = await itensDoFormulario(dados);
   if (!("items" in itens)) return itens;
+  const fornecedor = await resolverFornecedor(dados);
+  if (!("id" in fornecedor)) return fornecedor;
 
   const resultado = await chamarApi<{ id: string }>("/purchases/orders", {
     method: "POST",
-    body: corpo(dados, itens.items),
+    body: corpo(dados, itens.items, fornecedor.id),
   });
   if (!resultado.ok) return falha(resultado.error);
 
@@ -143,10 +194,12 @@ export async function atualizarCompra(
   const id = texto(dados, "orderId");
   const itens = await itensDoFormulario(dados);
   if (!("items" in itens)) return itens;
+  const fornecedor = await resolverFornecedor(dados);
+  if (!("id" in fornecedor)) return fornecedor;
 
   const resultado = await chamarApi(`/purchases/orders/${id}`, {
     method: "PUT",
-    body: corpo(dados, itens.items),
+    body: corpo(dados, itens.items, fornecedor.id),
   });
   if (!resultado.ok) return falha(resultado.error);
 

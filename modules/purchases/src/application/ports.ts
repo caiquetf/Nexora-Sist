@@ -37,6 +37,23 @@ export interface CatalogoParaCompra {
    * conciliacao, quando um titulo a pagar esta no nome de quem devia dinheiro.
    */
   fornecedor(companyId: string, partnerId: string): Promise<{ id: string; name: string } | null>;
+
+  /**
+   * O mesmo, para VARIOS fornecedores numa consulta so.
+   *
+   * Existe pela lista: perguntar um por vez abria uma transacao por fornecedor
+   * distinto da pagina - ate duzentas em sequencia, cada uma pegando uma
+   * conexao do pool. A versao em lote e a mesma correcao que o catalogo de
+   * produtos ja tinha.
+   *
+   * Sem o filtro de papel, de proposito: aqui a pergunta e "como se chama quem
+   * ja esta no documento", e um parceiro que deixou de ser fornecedor depois da
+   * compra continua sendo o nome certo daquele pedido.
+   */
+  fornecedores(
+    companyId: string,
+    partnerIds: readonly string[],
+  ): Promise<ReadonlyMap<string, string>>;
 }
 
 export interface EntradaDeEstoque {

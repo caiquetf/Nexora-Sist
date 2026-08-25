@@ -101,6 +101,11 @@ describe("o fluxo de compra, do pedido ao recebimento", () => {
     async fornecedor(_companyId, partnerId) {
       return partnerId === fornecedor ? { id: fornecedor, name: "Fornecedor Acme" } : null;
     },
+    async fornecedores(_companyId, partnerIds) {
+      return new Map(
+        partnerIds.filter((id) => id === fornecedor).map((id) => [id, "Fornecedor Acme"]),
+      );
+    },
   };
 
   beforeAll(async () => {
