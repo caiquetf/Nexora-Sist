@@ -3,14 +3,29 @@ name: CI
 on:
   push:
     branches: [main]
+  # SEM `branches:` de proposito: dispara para PR com QUALQUER base.
+  #
+  # Restrito a `main`, o pipeline so via o codigo no ultimo salto - e o trabalho
+  # real acontece em cadeia (`fase-9` -> `fix/...` -> `main`), onde ele nao
+  # rodava nunca. Uma rede de seguranca que so cobre o degrau final e uma rede
+  # que nao pega ninguem: quando o PR para `main` finalmente reprovasse, seriam
+  # dezenas de commits para procurar. Push continua so em `main`, senao cada
+  # branch com PR aberto rodaria o pipeline duas vezes.
   pull_request:
-    branches: [main]
 
 # O pipeline impede que codigo quebrado chegue a branch principal (briefing 63).
 # Nenhum job aqui precisa de segredo: a chave privada de licenciamento nunca
 # entra no CI (LICENSING.md 4.4).
 permissions:
   contents: read
+
+# Um push novo cancela a execucao anterior da MESMA branch. Com o pipeline
+# rodando em todo PR, tres pushes seguidos manteriam tres pipelines completos
+# na fila - e so o ultimo interessa. `main` fica de fora: la cada commit e um
+# ponto do historico que se quer saber se passou.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
