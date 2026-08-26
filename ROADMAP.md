@@ -550,6 +550,15 @@ mais se beneficia de não ser escrita do zero.
   contrato e os campos do formulário travada por teste — sem ele, um campo novo
   no contrato seria **apagado** a cada gravação da filial, calado.
 
+- **Domínio: CFOP, CST/CSOSN e o cálculo (concluído).** Módulo `fiscal` criado
+  com o domínio puro: conferência de CFOP contra o que a operação é, separação
+  CST × CSOSN pelo regime, e o cálculo de ICMS, FCP, ST, IPI, PIS, COFINS e
+  DIFAL. 38 casos, cobertura de 98,5%. Ainda **não registrado** em
+  `installed.ts` — não há tabela, rota nem tela. Três pontos no `README.md` do
+  módulo: a ordem do arredondamento (a base declarada é que a SEFAZ reconfere),
+  o ICMS próprio abatido do ST no Simples sem ser destacado, e o CRT 2 tratado
+  como regime normal — este último **a confirmar com a contabilidade**.
+
 - **Em aberto: o runtime do sidecar.** `ARCHITECTURE.md` §2.3 decidiu o formato
   (contêiner separado, HTTP interno, certificado em volume do sidecar) e deixou
   Python × .NET/ACBr para esta fase. A decisão não bloqueia as fatias de

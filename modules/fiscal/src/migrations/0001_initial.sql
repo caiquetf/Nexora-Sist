@@ -1,0 +1,25 @@
+-- Primeira migration do modulo fiscal.
+--
+-- Toda tabela de modulo nasce com company_id e com Row Level Security: o
+-- isolamento multiempresa nao e responsabilidade de quem escreve a consulta.
+--
+-- CREATE TABLE "fiscal_examples" (
+--   "id"          uuid PRIMARY KEY NOT NULL,
+--   "company_id"  uuid NOT NULL REFERENCES "companies"("id"),
+--   "label"       text NOT NULL,
+--   "created_at"  timestamptz NOT NULL DEFAULT now(),
+--   "updated_at"  timestamptz NOT NULL DEFAULT now()
+-- );
+-- --> statement-breakpoint
+-- ALTER TABLE "fiscal_examples" ENABLE ROW LEVEL SECURITY;
+-- --> statement-breakpoint
+-- ALTER TABLE "fiscal_examples" FORCE ROW LEVEL SECURITY;
+-- --> statement-breakpoint
+-- CREATE POLICY tenant_isolation ON "fiscal_examples"
+--   USING (company_id = nexora_current_company())
+--   WITH CHECK (company_id = nexora_current_company());
+-- --> statement-breakpoint
+-- CREATE TRIGGER touch_updated BEFORE UPDATE ON "fiscal_examples"
+--   FOR EACH ROW EXECUTE FUNCTION nexora_touch_updated();
+
+SELECT 1;
