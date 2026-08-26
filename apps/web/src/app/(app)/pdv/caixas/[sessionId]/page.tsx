@@ -86,7 +86,11 @@ export default async function CaixaPage({
           <Linha rotulo="Contado" valor={sessao.conferencia.contado} moeda={moeda} destaque />
           <div>
             <dt className="text-sm text-text-muted">Diferença</dt>
+            {/* Rotulo proprio: "Diferença" aparece tambem na justificativa e no
+                texto explicativo, e quem usa leitor de tela precisa saber QUAL
+                numero esta ouvindo. O teste de navegador usa o mesmo rotulo. */}
             <dd
+              aria-label="Diferença apurada"
               className={`text-xl ${
                 diferenca !== null && Number.parseFloat(diferenca) !== 0
                   ? "font-semibold text-danger"

@@ -126,13 +126,12 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
   await expect(fechamento).toContainText("R$ 57,00");
   await fechamento.getByLabel(/Valor contado/).fill("55.00");
   await fechamento.getByLabel(/Justificativa/).fill("Falta de 2,00 sem explicação");
+  // Fechar leva para a FICHA do turno: a conferencia GRAVADA e o que o operador
+  // precisa ver, e ficar em `/pdv` mostraria o formulario de abertura no lugar.
   await fechamento.getByRole("button", { name: "Fechar caixa" }).click();
-  await expect(page.getByRole("status")).toContainText("Caixa fechado");
-
-  // A conferencia GRAVADA, na ficha do turno.
-  await page.goto("/pdv/caixas");
-  await page.getByRole("table").getByRole("link").first().click();
-  await expect(page.getByText("Diferença").locator("..")).toContainText("-R$ 2,00");
+  await expect(page.getByRole("heading", { name: /^Caixa CX/ })).toBeVisible();
+  await expect(page.getByText("Fechado", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Diferença apurada")).toHaveText("-R$ 2,00");
   await expect(page.getByText("Falta de 2,00 sem explicação")).toBeVisible();
   // Cartao e pix NAO entram na conferencia, e a tela diz isso: contá-los faria
   // toda sessao fechar com sobra do valor exato das vendas eletronicas.

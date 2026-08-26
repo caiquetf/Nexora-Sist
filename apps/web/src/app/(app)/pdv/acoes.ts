@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { chamarApi, falha, TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/acoes";
 import type { ProdutoNoBalcao } from "./tipos";
 
@@ -80,9 +81,16 @@ export async function fecharCaixa(
   revalidatePath("/pdv");
   revalidatePath("/pdv/caixas");
   revalidatePath(`/pdv/caixas/${sessionId}`);
-  // Sem `redirect`: a conferencia do fechamento e o que o operador precisa ver,
-  // e mandar a tela embora esconderia justamente o numero que ele assina.
-  return { ok: true, mensagem: "Caixa fechado." };
+
+  // Vai para a FICHA do turno, e nao fica onde estava.
+  //
+  // Ficar seria pior do que parece: fechado o caixa, `/pdv` volta a mostrar o
+  // formulario de abertura, e o formulario de fechamento - com o aviso que
+  // confirma a operacao - some da tela junto. O operador clicaria em "fechar",
+  // veria a tela trocar para "abrir caixa" e nao teria confirmacao nenhuma nem
+  // o numero que acabou de assinar. A ficha mostra exatamente esses tres:
+  // esperado, contado e diferenca.
+  redirect(`/pdv/caixas/${sessionId}`);
 }
 
 /**
