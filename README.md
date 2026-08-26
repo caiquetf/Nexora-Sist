@@ -140,6 +140,27 @@ memória e todo mundo é deslogado a cada restart — conveniente para desenvolv
 Para sessões que sobrevivem ao restart, `node scripts/generate-keys.mjs ./secrets`
 e descomente as duas variáveis no `.env`.
 
+### Dado de demonstração
+
+Para ter o que olhar no primeiro minuto, com a API já de pé:
+
+```bash
+pnpm nexora:demo
+```
+
+Cria a empresa, o usuário owner, unidades, categorias, cinco produtos com NCM,
+dois clientes, um fornecedor, um depósito com **saldo inicial lançado** e um
+terminal de PDV. Depois disso dá para vender no PDV e em Vendas imediatamente,
+sem cadastrar nada à mão.
+
+Fala com a **API por HTTP**, e não com o banco direto — de propósito: o dado
+semeado passa pelas mesmas validações, guards e regras de licença que o dado
+digitado na tela. Um seed que escreve direto no banco produz um sistema que só
+funciona com o dado que ele mesmo criou.
+
+**Recusa rodar com `NODE_ENV=production`.** Dado falso misturado ao dado real de
+um cliente não tem como ser separado depois.
+
 ```bash
 pnpm lint          # ESLint, incluindo as regras de fronteira entre módulos
 pnpm typecheck     # TypeScript strict
