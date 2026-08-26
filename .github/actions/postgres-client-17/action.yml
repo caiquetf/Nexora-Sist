@@ -1,0 +1,48 @@
+name: Ferramentas cliente do PostgreSQL 17
+description: >-
+  Instala `psql`, `pg_dump` e `pg_restore` da versao 17 e os coloca no PATH
+  ANTES do wrapper do Debian, que resolveria para a 16 do runner.
+
+runs:
+  using: composite
+  steps:
+    # `pg_dump` e `pg_restore` precisam ser da versao do SERVIDOR ou mais
+    # novos. O runner traz a 16; os servicos deste pipeline rodam a 17, e a
+    # combinacao falha com "aborting because of server version mismatch" - que
+    # e exatamente o erro que um cliente veria ao atualizar o PostgreSQL sem
+    # atualizar as ferramentas.
+    - shell: bash
+      run: |
+        set -euo pipefail
+        sudo install -d /usr/share/postgresql-common/pgdg
+        sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+          https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] \
+          https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+          | sudo tee /etc/apt/sources.list.d/pgdg.list
+        sudo apt-get update
+        sudo apt-get install -y postgresql-client-17
+
+    # INSTALAR NAO BASTA, e o log provou.
+    #
+    # `/usr/bin/pg_dump` no Debian nao e o binario: e o `pg_wrapper`, que
+    # escolhe a versao pelo cluster padrao da maquina. O runner ja tem um
+    # cluster 16, entao mesmo depois de instalar o cliente 17 o `pg_dump
+    # --version` continuava respondendo `16.15` - e era isso que o job de
+    # backup vinha fazendo, sem que ninguem visse, porque o pipeline nao
+    # rodava. O binario versionado precisa vir ANTES no PATH.
+    - shell: bash
+      run: echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+    # E a conferencia, porque a etapa acima e silenciosa quando erra: sem ela,
+    # uma mudanca no runner devolveria o 16 ao PATH e o unico sintoma seria o
+    # "version mismatch" de novo, tres jobs adiante.
+    - shell: bash
+      run: |
+        set -euo pipefail
+        versao=$(pg_dump --version | grep -oE '[0-9]+' | head -1)
+        echo "pg_dump em uso: $(pg_dump --version)"
+        test "$versao" = "17" || {
+          echo "PATH resolveu pg_dump $versao, e nao 17 - o wrapper venceu."
+          exit 1
+        }
