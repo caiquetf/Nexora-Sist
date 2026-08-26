@@ -2,3 +2,11 @@ export { default as manifest } from "./module.manifest.js";
 export * from "./domain/cfop.js";
 export * from "./domain/situacao.js";
 export * from "./domain/tributos.js";
+export * from "./schema/index.js";
+export {
+  RegrasTributariasService,
+  type AlvoDaRegra,
+  type Ator,
+  type EntradaDeRegra,
+  type RegraGravada,
+} from "./application/regras.service.js";

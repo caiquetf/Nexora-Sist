@@ -1,6 +1,18 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "outDir": "dist", "rootDir": "src", "types": ["node"] },
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    // O modulo traz os proprios controllers (MODULE_SYSTEM.md 2), e a injecao
+    // do NestJS depende dos metadados de decorador. `isolatedModules: false`
+    // vem junto de proposito: com ele ligado, um `import type` usado em
+    // parametro de construtor e apagado, e o metadado sai vazio - a DI falha em
+    // tempo de execucao com "Nest can't resolve dependencies", longe da causa.
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "isolatedModules": false,
+    "types": ["node"]
+  },
   "include": ["src/**/*"],
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "src/__tests__/**"]
 }

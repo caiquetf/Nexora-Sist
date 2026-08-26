@@ -559,6 +559,14 @@ mais se beneficia de não ser escrita do zero.
   o ICMS próprio abatido do ST no Simples sem ser destacado, e o CRT 2 tratado
   como regime normal — este último **a confirmar com a contabilidade**.
 
+- **Regra tributária (concluído).** A tabela que decide qual regra vale, com
+  dimensões curinga e precedência fixa (produto > NCM > UF > perfil > operação).
+  O peso é coluna **gerada pelo banco** e o índice único usa `NULLS NOT
+DISTINCT`: sem as duas, duas regras empatariam e o imposto sairia de uma delas
+  conforme a ordem física das linhas. 30 casos de integração, dois pontos
+  verificados por sabotagem. Sem vigência por data, e o porquê está no
+  `README.md` do módulo. Falta a borda HTTP e a tela.
+
 - **Em aberto: o runtime do sidecar.** `ARCHITECTURE.md` §2.3 decidiu o formato
   (contêiner separado, HTTP interno, certificado em volume do sidecar) e deixou
   Python × .NET/ACBr para esta fase. A decisão não bloqueia as fatias de

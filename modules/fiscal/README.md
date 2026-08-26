@@ -64,6 +64,49 @@ sublimite recolhe o ICMS fora da guia única, pelas regras normais.
 sentidos, então está isolada numa função só, com teste próprio. **Vale confirmar
 com a contabilidade do cliente antes da primeira emissão real.**
 
+## A regra tributária: como uma regra é escolhida
+
+Cada dimensão aceita **nulo como curinga**, e vence a mais específica que casa. A
+precedência é fixa:
+
+```
+produto > NCM > UF de destino > perfil do cliente > operação
+```
+
+"Mais específica" precisa ser uma **ordem total**, senão duas regras empatam e o
+banco devolve uma das duas conforme a ordem física das linhas — que muda com um
+`VACUUM`. O mesmo pedido daria impostos diferentes em dias diferentes, sem erro
+nenhum. Duas coisas garantem isso, e as duas ficam **no banco**:
+
+1. **`specificity` é coluna gerada.** A aplicação não a escreve e não tem como
+   esquecer de recalculá-la (defeito 4 do `CLAUDE.md`).
+2. **`NULLS NOT DISTINCT` no índice único.** O padrão do PostgreSQL trata cada
+   nulo como distinto de qualquer outro, então a unicidade comum deixaria entrar
+   **duas regras curinga idênticas** — as duas com especificidade zero, e o
+   imposto saindo de uma delas sem critério. Sem essa cláusula, a garantia 1 não
+   vale nada.
+
+As duas foram conferidas **por sabotagem**: sem a coluna gerada, a curinga passa
+a vencer a regra específica e seis casos reprovam.
+
+A resolução é **uma consulta**. A alternativa óbvia — trazer as regras da empresa
+e escolher em JavaScript — é o defeito 3, que já apareceu três vezes neste
+projeto: a janela some com a regra que estava fora dela, e o sistema afirma que
+"não há regra para este produto" enquanto ela existe. Há caso com **trezentas
+regras cadastradas** justamente para provar que o número não muda nada.
+
+### O que a tabela ainda não faz: vigência
+
+Não há `valid_from`/`valid_to`. Alíquota muda por lei, e uma mudança agendada
+para o dia 1 precisaria disso. Ficou de fora porque **período que se sobrepõe
+reabre exatamente o empate** que o resto da tabela existe para impedir, e
+impedi-lo de verdade pede constraint de exclusão com `btree_gist` — extensão que
+exige privilégio que a migration não tem no cliente.
+
+Não quebra documento antigo: o imposto calculado é gravado no documento como
+**fato daquela emissão**, e não recalculado na leitura. Trocar a alíquota hoje
+não mexe na nota de ontem.
+
 ## O que este módulo não faz
 
 **Não decide a alíquota.** Ele recebe a regra pronta e aplica. Qual regra vale
@@ -72,7 +115,7 @@ tributária — outra fatia, e outro tipo de erro.
 
 ## Pendente
 
-- Regra tributária por empresa (a tabela que decide a tributação)
+- Borda HTTP e tela da regra tributária
 - Schema: documento, itens, eventos e série
 - `FiscalDocumentPort` e o adaptador do sidecar — **o runtime (Python ×
   .NET/ACBr) ainda não está decidido**; `ARCHITECTURE.md` §2.3 fixou o formato e
