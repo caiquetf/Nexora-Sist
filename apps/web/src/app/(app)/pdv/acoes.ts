@@ -202,9 +202,13 @@ export async function definirConsumidorPadrao(
   dados: FormData,
 ): Promise<EstadoDeFormulario> {
   const escolhido = texto(dados, "defaultCustomerId");
+  const tolerancia = texto(dados, "differenceTolerance");
   const resultado = await chamarApi(`/pos/settings`, {
     method: "PUT",
-    body: { defaultCustomerId: escolhido === "" ? null : escolhido },
+    body: {
+      defaultCustomerId: escolhido === "" ? null : escolhido,
+      ...(tolerancia ? { differenceTolerance: tolerancia } : {}),
+    },
   });
   if (!resultado.ok) return falha(resultado.error);
 
@@ -216,4 +220,34 @@ export async function definirConsumidorPadrao(
       ? "Consumidor padrão definido."
       : "Consumidor padrão removido: cada cupom passa a identificar o cliente.",
   };
+}
+
+/**
+ * Corrige um terminal já cadastrado.
+ *
+ * O depósito é o campo que importa: o cadastro aceita terminal sem ele, e um
+ * terminal sem depósito não vende. Sem esta ação, um clique errado deixaria a
+ * filial com um caixa morto na lista e nenhum caminho na tela para consertar.
+ */
+export async function atualizarTerminal(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const terminalId = texto(dados, "terminalId");
+  const deposito = texto(dados, "warehouseId");
+  const resultado = await chamarApi(`/pos/terminals/${terminalId}`, {
+    method: "PUT",
+    body: {
+      name: texto(dados, "name"),
+      // Vazio APAGA o depósito, e não "não mexe": a diferença importa porque
+      // trocar de depósito e remover são as duas correções possíveis aqui.
+      warehouseId: deposito === "" ? null : deposito,
+      isActive: dados.get("isActive") === "on",
+    },
+  });
+  if (!resultado.ok) return falha(resultado.error);
+
+  revalidatePath("/pdv");
+  revalidatePath("/pdv/terminais");
+  return { ok: true, mensagem: "Terminal atualizado." };
 }

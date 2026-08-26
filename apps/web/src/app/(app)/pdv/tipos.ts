@@ -75,7 +75,27 @@ export interface ProdutoNoBalcao {
 export interface PreferenciasDoBalcao {
   readonly defaultCustomerId: string | null;
   readonly defaultCustomerName: string | null;
+  /** Até quanto de diferença fecha o caixa sem justificativa. */
+  readonly differenceTolerance: string;
 }
+
+/**
+ * As formas que mexem na gaveta. Segunda lista, e por um motivo concreto.
+ *
+ * O certo seria importar de `@nexora/module-pos/contracts`, como o
+ * `MODULE_SYSTEM.md` §2.2 promete. Não dá: `domain/caixa.ts` importa
+ * `@nexora/core` para a aritmética decimal, e o barril do kernel arrasta o
+ * binário NATIVO do argon2 — o build do Next falha, e falharia igual para
+ * Compras se alguém tentasse o mesmo. O caminho `/contracts` não é seguro para
+ * o navegador enquanto o kernel não tiver uma entrada sem `identity/`.
+ *
+ * Copiar sem rede seria o defeito que o comentário do domínio existe para
+ * evitar: uma forma nova em `FORMAS_DE_PAGAMENTO` faria as duas listas
+ * divergirem, e a divergência apareceria como caixa que não fecha, sem erro
+ * nenhum. Por isso `pdv.test.tsx` compara as duas — o teste roda em Node, onde
+ * importar o módulo é inofensivo, e reprova no dia em que discordarem.
+ */
+export const FORMAS_EM_ESPECIE: readonly string[] = Object.freeze(["cash"]);
 
 export const ROTULO_DA_FORMA: Readonly<Record<string, string>> = Object.freeze({
   cash: "Dinheiro",
@@ -85,9 +105,6 @@ export const ROTULO_DA_FORMA: Readonly<Record<string, string>> = Object.freeze({
   voucher: "Vale",
   other: "Outra",
 });
-
-/** Só o dinheiro mexe na gaveta — a mesma regra que o domínio aplica. */
-export const FORMAS_EM_ESPECIE: readonly string[] = Object.freeze(["cash"]);
 
 export const ROTULO_DO_MOVIMENTO: Readonly<Record<string, string>> = Object.freeze({
   withdrawal: "Sangria",

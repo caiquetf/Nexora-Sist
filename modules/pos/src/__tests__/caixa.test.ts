@@ -582,8 +582,99 @@ describe("o turno de caixa", () => {
   });
 
   // ---------------------------------------------------------------------------
+  // Terminais: correcao
+  // ---------------------------------------------------------------------------
+
+  it("corrige o terminal salvo SEM depósito, que sem isso nunca mais venderia", async () => {
+    const [semDeposito] = await admin
+      .insert(terminals)
+      .values({
+        companyId: ator.companyId,
+        branchId: filial,
+        code: "CX7",
+        name: "Caixa 7",
+        warehouseId: null,
+      })
+      .returning();
+
+    await servico.atualizarTerminal(ator, semDeposito!.id, { warehouseId: deposito });
+
+    const lista = await servico.listarTerminais(ator);
+    expect(lista.find((t) => t.id === semDeposito!.id)?.warehouseId).toBe(deposito);
+  });
+
+  it("recusa apontar o terminal para depósito que não existe", async () => {
+    await expect(
+      servico.atualizarTerminal(ator, terminal, { warehouseId: uuidv7() }),
+    ).rejects.toThrow(/Depósito não encontrado/);
+  });
+
+  it("desativar o terminal NÃO fecha o caixa aberto nele", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "10" });
+    await servico.atualizarTerminal(ator, terminal, { isActive: false });
+
+    // Um turno com dinheiro na gaveta precisa ser conferido e assinado, e
+    // desativar o terminal por engano nao pode apagar essa conferencia.
+    const aberta = await servico.detalhe(ator, sessao.id);
+    expect(aberta.status).toBe("open");
+  });
+
+  // ---------------------------------------------------------------------------
   // Fechamento
   // ---------------------------------------------------------------------------
+
+  it("a diferença acima da tolerância EXIGE justificativa", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+
+    // Tolerancia padrao e zero: qualquer diferenca pede explicacao.
+    await expect(servico.fechar(ator, sessao.id, { countedAmount: "95.00" })).rejects.toThrow(
+      /Explique a diferença/,
+    );
+
+    // A sessao continua ABERTA: recusar o fechamento nao pode deixar o turno
+    // num estado intermediario.
+    expect((await servico.detalhe(ator, sessao.id)).status).toBe("open");
+
+    const fechada = await servico.fechar(ator, sessao.id, {
+      countedAmount: "95.00",
+      differenceReason: "Faltou nota de 5 no fundo de troco",
+    });
+    expect(fechada.conferencia.diferenca).toBe("-5.000000");
+  });
+
+  it("dentro da tolerância configurada, fecha sem justificativa", async () => {
+    await servico.definirPreferencias(ator, cliente, "10.00");
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+
+    // 5 de falta, tolerancia 10: fecha. A tolerancia e da empresa, e nao do
+    // produto - uma padaria e uma concessionaria nao tem a mesma nocao de
+    // "diferenca relevante".
+    const fechada = await servico.fechar(ator, sessao.id, { countedAmount: "95.00" });
+    expect(fechada.status).toBe("closed");
+    expect(fechada.conferencia.diferenca).toBe("-5.000000");
+  });
+
+  it("tolerância gravada à mão com lixo NÃO libera qualquer diferença", async () => {
+    // `Number.parseFloat("sete")` e `NaN`, e `NaN` em comparacao e sempre
+    // falso: sem a validacao de formato, o lixo passaria a valer como
+    // "tolerancia infinita", em silencio (CLAUDE.md).
+    await admin.insert(settings).values({
+      companyId: ator.companyId,
+      key: "pos.difference_tolerance",
+      value: "sete",
+    });
+
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+    await expect(servico.fechar(ator, sessao.id, { countedAmount: "95.00" })).rejects.toThrow(
+      /Explique a diferença/,
+    );
+  });
+
+  it("caixa que bate fecha sem justificativa, com qualquer tolerância", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });
+    const fechada = await servico.fechar(ator, sessao.id, { countedAmount: "100.00" });
+    expect(fechada.conferencia.diferenca).toBe("0.000000");
+  });
 
   it("fecha gravando o esperado, o contado e a diferença", async () => {
     const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "100.00" });

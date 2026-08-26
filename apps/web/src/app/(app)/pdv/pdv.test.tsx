@@ -203,6 +203,61 @@ describe("frente de caixa", () => {
     expect(screen.getByText(/vêm do catálogo no servidor/i)).toBeInTheDocument();
   });
 
+  it("não finaliza enquanto FALTA pagar", async () => {
+    const usuario = userEvent.setup();
+    const fechar = vi.fn();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([AGUA])}
+        fecharCupom={fechar}
+      />,
+    );
+
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
+    await waitFor(() => expect(screen.getByText("Água 500ml")).toBeInTheDocument());
+    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
+
+    const valor = await screen.findByLabelText("Valor pago");
+    await usuario.clear(valor);
+    await usuario.type(valor, "1.00");
+
+    // O servidor cria a venda ANTES de conferir o pagamento - e a ordem certa,
+    // porque dinheiro na gaveta sem venda seria pior. Um valor digitado a menos
+    // viraria venda concluida, estoque baixado e titulo em aberto, sem
+    // pagamento. A API recusa; o que a tela evita e o operador chegar la.
+    expect(screen.getByRole("button", { name: /Pagamento incompleto/i })).toBeDisabled();
+    expect(fechar).not.toHaveBeenCalled();
+
+    await usuario.clear(valor);
+    await usuario.type(valor, "5.00");
+    expect(screen.getByRole("button", { name: /Finalizar venda/i })).toBeEnabled();
+  });
+
+  it("quantidade com vírgula não vira NaN na tela", async () => {
+    const usuario = userEvent.setup();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([BANANA])}
+        fecharCupom={vi.fn()}
+      />,
+    );
+
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "KG-BANANA{Enter}");
+    await waitFor(() => expect(screen.getByText("Banana")).toBeInTheDocument());
+    await usuario.type(screen.getByLabelText("Quantidade de Banana"), "1,5");
+
+    // `Number("1,5")` e `NaN`, e `NaN` contamina o total, a falta e o troco de
+    // uma vez: a tela mostraria "NaN" nos tres e preencheria a primeira forma
+    // de pagamento com ele.
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
+    expect(await screen.findByLabelText("Valor pago")).not.toHaveValue("NaN");
+  });
+
   it("não finaliza sem item nem sem pagamento", () => {
     render(
       <Balcao
@@ -304,5 +359,34 @@ describe("as ações falam com a API que existe", () => {
     // `null` explicito, e nao campo omitido: uma empresa que passa a
     // identificar todo cliente precisa conseguir desligar o padrao.
     expect(opcoes.body).toEqual({ defaultCustomerId: null });
+  });
+});
+
+/**
+ * A lista de formas em espécie NÃO pode divergir da do módulo.
+ *
+ * A tela repete a lista porque `@nexora/module-pos/contracts` arrasta o kernel
+ * — e com ele o binário nativo do argon2 — para o bundle do navegador. Repetir
+ * sem rede seria o defeito que o comentário do domínio existe para evitar: uma
+ * forma nova faria as duas divergirem, e a divergência apareceria como caixa
+ * que não fecha, sem erro nenhum.
+ *
+ * Este caso roda em Node, onde importar o módulo é inofensivo, e é a rede.
+ */
+describe("a tela concorda com o domínio", () => {
+  it("as formas em espécie são exatamente as do módulo", async () => {
+    const modulo = await import("@nexora/module-pos/contracts");
+    const { FORMAS_EM_ESPECIE: naTela } = await import("./tipos");
+    expect([...naTela].sort()).toEqual([...modulo.FORMAS_EM_ESPECIE].sort());
+  });
+
+  it("toda forma de pagamento do módulo tem rótulo na tela", async () => {
+    const modulo = await import("@nexora/module-pos/contracts");
+    const { ROTULO_DA_FORMA } = await import("./tipos");
+    // Sem isto, uma forma nova apareceria no `<select>` com o valor cru -
+    // "voucher" em vez de "Vale" - e ninguem repararia ate o balcao.
+    for (const forma of modulo.FORMAS_DE_PAGAMENTO) {
+      expect(ROTULO_DA_FORMA[forma], `falta rótulo para "${forma}"`).toBeTruthy();
+    }
   });
 });

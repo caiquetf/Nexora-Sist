@@ -1,9 +1,16 @@
 import { eq, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { branches, companies, withTenantTransaction, type Database } from "@nexora/core";
+import {
+  branches,
+  companies,
+  createDatabase,
+  createPool,
+  withTenantTransaction,
+  type Database,
+} from "@nexora/core";
 import { cashMovements, payments, sessions, terminals } from "../schema/index.js";
-import { bancoAdmin, bancoApp, fecharBancos, limparTudo } from "./support.js";
+import { bancoAdmin, bancoApp, fecharBancos, limparTudo, urlDoApp } from "./support.js";
 
 /**
  * As barreiras nas tabelas do PDV, e as tres que so este modulo tem.
@@ -170,6 +177,87 @@ describe("isolamento e integridade do turno", () => {
     it("aceita enquanto está aberta", async () => {
       const sessao = await abrirSessao(acme, cenarioAcme);
       await expect(sangrar(acme, sessao, "50")).resolves.toBeDefined();
+    });
+  });
+
+  /**
+   * A corrida entre pagar e fechar - e por que ela precisa do BANCO.
+   *
+   * O fechamento trava a sessao com `FOR UPDATE`, soma os pagamentos e grava o
+   * esperado. Um pagamento que chegue nesse intervalo lia `status = 'open'` com
+   * `SELECT` simples - que nao espera pelo `FOR UPDATE` - e entrava. O dinheiro
+   * ficava na gaveta e fora da conta, e a diferenca que o operador assina
+   * acusava uma sobra que ninguem explica.
+   *
+   * A migration 0003 fez o gatilho ler `FOR SHARE`. Este caso exercita as duas
+   * conexoes de verdade: na mesma conexao, duas transacoes apenas se enfileiram
+   * e nada seria provado.
+   */
+  describe("pagar e fechar ao mesmo tempo", () => {
+    it("o pagamento espera o fechamento, e é recusado", async () => {
+      const sessao = await abrirSessao(acme, cenarioAcme);
+      const venda = await criarVenda(acme, cenarioAcme);
+
+      const poolQueFecha = createPool(urlDoApp(), 2);
+      const poolQuePaga = createPool(urlDoApp(), 2);
+      try {
+        const queFecha = createDatabase(poolQueFecha);
+        const quePaga = createDatabase(poolQuePaga);
+
+        // Abre o fechamento e SEGURA a transacao: trava a sessao com
+        // `FOR UPDATE` e ainda nao commitou, que e exatamente a janela.
+        let liberar!: () => void;
+        const portao = new Promise<void>((resolve) => {
+          liberar = resolve;
+        });
+        const fechamento = withTenantTransaction(
+          queFecha,
+          acme,
+          async (tx) => {
+            await tx.execute(sql`SELECT status FROM pos_sessions WHERE id = ${sessao} FOR UPDATE`);
+            await portao;
+            await tx.execute(sql`
+              UPDATE pos_sessions
+              SET status = 'closed', closed_at = now(),
+                  counted_amount = 0, expected_amount = 0, difference_amount = 0
+              WHERE id = ${sessao}
+            `);
+          },
+          usuario,
+        );
+
+        // O pagamento tenta entrar enquanto o fechamento esta na mao.
+        const pagamento = withTenantTransaction(
+          quePaga,
+          acme,
+          async (tx) =>
+            tx.execute(sql`
+              INSERT INTO pos_payments
+                (id, company_id, session_id, sale_id, method, amount, change_amount,
+                 occurred_at, created_at)
+              VALUES (${uuidv7()}, ${acme}, ${sessao}, ${venda}, 'cash', 10, 0,
+                      now(), now())
+            `),
+          usuario,
+        );
+
+        // Da tempo de o INSERT chegar ao gatilho e ficar bloqueado.
+        await new Promise((r) => setTimeout(r, 250));
+        liberar();
+        await fechamento;
+
+        // Recusado, e nao aceito calado: o pagamento acordou depois do commit,
+        // leu `closed` e caiu. Sem o `FOR SHARE`, ele teria lido `open` e
+        // entrado numa sessao cujo esperado ja estava gravado.
+        await expect(pagamento).rejects.toThrow();
+
+        const { rows } = await admin.execute<{ total: string }>(
+          sql`SELECT count(*)::text AS total FROM pos_payments WHERE session_id = ${sessao}`,
+        );
+        expect(rows[0]!.total).toBe("0");
+      } finally {
+        await Promise.all([poolQueFecha.end(), poolQuePaga.end()]);
+      }
     });
   });
 

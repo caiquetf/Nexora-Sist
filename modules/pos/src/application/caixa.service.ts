@@ -26,6 +26,7 @@ import {
   aceitaMovimento,
   afetaGaveta,
   conferirCaixa,
+  exigeJustificativa,
   faltaPagar,
   trocoDe,
   type ConferenciaDeCaixa,
@@ -447,7 +448,18 @@ export class CaixaService {
         );
       });
 
-    const detalhe = await this.vendas.detalhe(ator, venda.id);
+    // O detalhe e so para IMPRIMIR o cupom, e a venda ja aconteceu: o dinheiro
+    // esta na gaveta e a mercadoria com o cliente. Deixar a falha subir
+    // devolveria erro para uma venda paga, e o operador a registraria de novo -
+    // duas vendas, dois titulos, uma mercadoria.
+    const detalhe = await this.vendas.detalhe(ator, venda.id).catch((erro: unknown) => {
+      this.log.error(
+        `Venda ${venda.numero} registrada, mas o cupom não pôde ser montado: ${
+          erro instanceof Error ? erro.message : String(erro)
+        }`,
+      );
+      return null;
+    });
     return {
       saleId: venda.id,
       numero: venda.numero,
@@ -471,6 +483,11 @@ export class CaixaService {
     sessionId: string,
     entrada: { countedAmount: string; differenceReason?: string | null },
   ): Promise<SessaoDetalhe> {
+    // ANTES da transacao: `PreferenciasDoBalcaoService` abre a propria, e
+    // chama-la de dentro pegaria uma segunda conexao do pool com a primeira na
+    // mao (CLAUDE.md, defeito 2).
+    const tolerancia = await this.preferencias.toleranciaDaDiferenca(ator);
+
     await withTenantTransaction(
       this.db,
       ator.companyId,
@@ -485,6 +502,24 @@ export class CaixaService {
           contado: entrada.countedAmount,
         });
 
+        // Diferenca acima da tolerancia EXIGE justificativa.
+        //
+        // A tolerancia vem das preferencias da empresa - o padrao e zero, e ai
+        // qualquer diferenca pede explicacao. Sem esta conferencia, "faltaram
+        // R$ 40" ficaria registrado sem uma linha dizendo por que, e a
+        // conferencia do turno viraria um numero sem historia: quem revisa
+        // meses depois nao tem como distinguir erro de troco de desvio.
+        const justificativa = (entrada.differenceReason ?? "").trim();
+        if (
+          conferencia.diferenca !== null &&
+          exigeJustificativa(conferencia.diferenca, tolerancia) &&
+          !justificativa
+        ) {
+          throw new BadRequestException(
+            `A gaveta fechou com diferença de ${conferencia.diferenca}. Explique a diferença para fechar o caixa.`,
+          );
+        }
+
         await escopo.update(
           sessions,
           {
@@ -494,7 +529,7 @@ export class CaixaService {
             expectedAmount: conferencia.esperado,
             countedAmount: conferencia.contado,
             differenceAmount: conferencia.diferenca,
-            differenceReason: entrada.differenceReason ?? null,
+            differenceReason: justificativa || null,
             updatedBy: ator.userId,
           },
           eq(sessions.id, sessionId),
@@ -510,7 +545,7 @@ export class CaixaService {
             esperado: conferencia.esperado,
             contado: conferencia.contado,
             diferenca: conferencia.diferenca,
-            motivo: entrada.differenceReason ?? null,
+            motivo: justificativa || null,
           },
           ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
         });
@@ -757,6 +792,67 @@ export class CaixaService {
     return { id };
   }
 
+  /**
+   * Corrige o terminal: nome, deposito, ativacao.
+   *
+   * O deposito e o campo que importa: o cadastro aceita terminal sem ele, e um
+   * terminal sem deposito nao vende. Sem esta correcao, um clique errado
+   * deixaria a filial com um caixa morto na lista e nenhum caminho na aplicacao
+   * para consertar.
+   *
+   * Desativar NAO fecha o caixa aberto: um turno com dinheiro na gaveta precisa
+   * ser conferido e assinado, e desativar o terminal por engano nao pode
+   * apagar essa conferencia.
+   */
+  async atualizarTerminal(
+    ator: Ator,
+    terminalId: string,
+    entrada: { name?: string; warehouseId?: string | null; isActive?: boolean },
+  ): Promise<{ id: string }> {
+    // Porta ANTES da transacao, sempre (CLAUDE.md, defeito 2).
+    if (
+      entrada.warehouseId &&
+      !(await this.estoque.depositoAtivo(ator.companyId, entrada.warehouseId))
+    ) {
+      throw new NotFoundException(
+        "Depósito não encontrado nesta empresa, ou desativado: o balcão não teria de onde tirar a mercadoria.",
+      );
+    }
+
+    await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        const antes = await this.exigirTerminal(tx, ator, terminalId);
+
+        await escopo.update(
+          terminals,
+          {
+            ...(entrada.name !== undefined ? { name: entrada.name.trim() } : {}),
+            ...(entrada.warehouseId !== undefined ? { warehouseId: entrada.warehouseId } : {}),
+            ...(entrada.isActive !== undefined ? { isActive: entrada.isActive } : {}),
+            updatedBy: ator.userId,
+          },
+          eq(terminals.id, terminalId),
+        );
+
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: "pos.terminal.update",
+          entityType: "pos_terminal",
+          entityId: terminalId,
+          before: { name: antes.name, warehouseId: antes.warehouseId, isActive: antes.isActive },
+          after: entrada,
+          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+        });
+      },
+      ator.userId,
+    );
+    return { id: terminalId };
+  }
+
   async listarTerminais(ator: Ator): Promise<
     readonly {
       id: string;
@@ -877,19 +973,35 @@ export class CaixaService {
   }
 
   /** O consumidor padrao para a tela, e a conferencia de quem pode ser um. */
-  async lerPreferencias(
-    ator: Ator,
-  ): Promise<{ defaultCustomerId: string | null; defaultCustomerName: string | null }> {
+  async lerPreferencias(ator: Ator): Promise<{
+    defaultCustomerId: string | null;
+    defaultCustomerName: string | null;
+    differenceTolerance: string;
+  }> {
+    const differenceTolerance = await this.preferencias.toleranciaDaDiferenca(ator);
     const configurado = await this.preferencias.consumidorPadrao(ator);
-    if (!configurado) return { defaultCustomerId: null, defaultCustomerName: null };
+    if (!configurado) {
+      return { defaultCustomerId: null, defaultCustomerName: null, differenceTolerance };
+    }
     const cliente = await this.catalogo.cliente(ator.companyId, configurado);
     // O id configurado continua aparecendo mesmo sem cliente valido: esconde-lo
     // faria a tela dizer "nao configurado" para uma empresa que configurou, e o
     // operador reconfiguraria sem entender o que tinha quebrado.
-    return { defaultCustomerId: configurado, defaultCustomerName: cliente?.name ?? null };
+    return {
+      defaultCustomerId: configurado,
+      defaultCustomerName: cliente?.name ?? null,
+      differenceTolerance,
+    };
   }
 
-  async definirPreferencias(ator: Ator, partnerId: string | null): Promise<void> {
+  async definirPreferencias(
+    ator: Ator,
+    partnerId: string | null,
+    tolerancia?: string,
+  ): Promise<void> {
+    if (tolerancia !== undefined) {
+      await this.preferencias.definirTolerancia(ator, tolerancia);
+    }
     if (partnerId) {
       const cliente = await this.catalogo.cliente(ator.companyId, partnerId);
       if (!cliente) {
@@ -909,7 +1021,7 @@ export class CaixaService {
           action: "pos.settings.default_customer",
           entityType: "pos_settings",
           entityId: ator.companyId,
-          after: { consumidorPadrao: partnerId },
+          after: { consumidorPadrao: partnerId, tolerancia },
           ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
         }),
       ator.userId,

@@ -134,6 +134,8 @@ export type ListSessionsQuery = z.infer<typeof listSessionsSchema>;
  */
 export const posSettingsSchema = z.object({
   defaultCustomerId: z.uuid().nullable(),
+  /** Até quanto de diferença fecha o caixa sem justificativa. Zero: nenhuma. */
+  differenceTolerance: valorNaoNegativo("tolerância").optional(),
 });
 export type PosSettingsInput = z.infer<typeof posSettingsSchema>;
 
@@ -142,3 +144,22 @@ export const lookupProductSchema = z.object({
   codigo: z.string().trim().min(1, "bipe ou digite o código").max(60),
 });
 export type LookupProductQuery = z.infer<typeof lookupProductSchema>;
+
+/**
+ * O que se pode corrigir num terminal ja cadastrado.
+ *
+ * Existe porque o cadastro aceita terminal SEM depósito - e um terminal sem
+ * depósito não vende. Sem esta rota, o conserto de um clique errado só
+ * existiria no banco, e a filial ficaria com um caixa morto na lista.
+ *
+ * A FILIAL não entra: mudá-la moveria os turnos já fechados de estabelecimento,
+ * e a numeração é por filial. Terminal na filial errada se desativa e se
+ * cadastra de novo.
+ */
+export const updateTerminalSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  /** `null` explícito remove o depósito; omitido não mexe. */
+  warehouseId: z.uuid().nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+export type UpdateTerminalInput = z.infer<typeof updateTerminalSchema>;

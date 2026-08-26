@@ -89,8 +89,12 @@ export function Balcao({
   const [ocupado, iniciar] = useTransition();
   const campoDoCodigo = useRef<HTMLInputElement>(null);
 
+  // `|| 0` na quantidade, como na linha: "1,5" digitado com vírgula vira `NaN`,
+  // e `NaN` contamina o total, a falta e o troco de uma vez — a tela mostraria
+  // "NaN" nos três e preencheria a primeira forma de pagamento com ele.
   const total = linhas.reduce(
-    (soma, l) => soma + Math.round(centavos(l.produto.salePrice ?? "0") * Number(l.quantity)),
+    (soma, l) =>
+      soma + Math.round(centavos(l.produto.salePrice ?? "0") * (Number(l.quantity) || 0)),
     0,
   );
   const pago = pagamentos.reduce((soma, p) => soma + centavos(p.amount), 0);
@@ -357,12 +361,18 @@ export function Balcao({
             </dd>
           </div>
         </dl>
+        {/* Bloqueado enquanto FALTA pagar, e não só quando não há pagamento.
+            O servidor cria a venda ANTES de conferir o pagamento — é a ordem
+            certa, porque dinheiro na gaveta sem venda seria pior —, então um
+            valor digitado a menos vira venda concluída, estoque baixado e
+            título em aberto, sem pagamento nenhum. A API recusa de todo jeito;
+            o que a tela evita é o operador chegar lá. */}
         <Button
           type="button"
           onClick={finalizar}
-          disabled={ocupado || linhas.length === 0 || pagamentos.length === 0}
+          disabled={ocupado || linhas.length === 0 || pagamentos.length === 0 || falta > 0}
         >
-          {ocupado ? "Registrando…" : "Finalizar venda"}
+          {ocupado ? "Registrando…" : falta > 0 ? "Pagamento incompleto" : "Finalizar venda"}
         </Button>
       </section>
 

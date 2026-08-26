@@ -28,6 +28,7 @@ import {
   openSessionSchema,
   posSettingsSchema,
   quickSaleSchema,
+  updateTerminalSchema,
   type CashMovementInput,
   type CloseSessionInput,
   type CreateTerminalInput,
@@ -36,6 +37,7 @@ import {
   type OpenSessionInput,
   type PosSettingsInput,
   type QuickSaleInput,
+  type UpdateTerminalInput,
 } from "./caixa.dto.js";
 
 /**
@@ -68,7 +70,11 @@ export class CaixaController {
     @Body(new ZodValidationPipe(posSettingsSchema)) corpo: PosSettingsInput,
     @Req() req: Request,
   ) {
-    await this.caixa.definirPreferencias(this.ator(ctx, req), corpo.defaultCustomerId);
+    await this.caixa.definirPreferencias(
+      this.ator(ctx, req),
+      corpo.defaultCustomerId,
+      corpo.differenceTolerance,
+    );
     return this.caixa.lerPreferencias(this.ator(ctx));
   }
 
@@ -90,6 +96,17 @@ export class CaixaController {
     @Req() req: Request,
   ) {
     return this.caixa.criarTerminal(this.ator(ctx, req), corpo);
+  }
+
+  @Put("terminals/:terminalId")
+  @RequiresPermission("pos.terminal.manage")
+  atualizarTerminal(
+    @Ctx() ctx: RequestContext,
+    @Param("terminalId", ParseUUIDPipe) terminalId: string,
+    @Body(new ZodValidationPipe(updateTerminalSchema)) corpo: UpdateTerminalInput,
+    @Req() req: Request,
+  ) {
+    return this.caixa.atualizarTerminal(this.ator(ctx, req), terminalId, corpo);
   }
 
   /**
@@ -183,7 +200,15 @@ export class CaixaController {
     return this.caixa.movimentar(this.ator(ctx, req), sessionId, corpo);
   }
 
-  /** A venda rapida: cupom, pagamento e troco, num passo so. */
+  /**
+   * A venda rapida: cupom, pagamento e troco, num passo so.
+   *
+   * O DESCONTO exige a mesma permissao que Vendas exige, e nao a de vender.
+   * Sem esta conferencia o balcao seria a porta dos fundos: quem opera o caixa
+   * tem `pos.sale.register` por padrao, e concederia pelo PDV o desconto que a
+   * rota de Vendas recusa com 403 - uma permissao com piso em gerencia,
+   * contornada por outro modulo.
+   */
   @Post("sessions/:sessionId/sales")
   @RequiresPermission("pos.sale.register")
   vender(
@@ -192,6 +217,9 @@ export class CaixaController {
     @Body(new ZodValidationPipe(quickSaleSchema)) corpo: QuickSaleInput,
     @Req() req: Request,
   ) {
+    if (temDesconto(corpo) && !ctx.pode("sales.discount.grant")) {
+      throw new ForbiddenException("Você não tem permissão para conceder desconto.");
+    }
     return this.caixa.vender(this.ator(ctx, req), sessionId, corpo);
   }
 
@@ -221,4 +249,17 @@ export class CaixaController {
       ...(req?.get("user-agent") ? { userAgent: req.get("user-agent")! } : {}),
     };
   }
+}
+
+/**
+ * O cupom carrega desconto - no total ou em qualquer item?
+ *
+ * Zero e ausencia sao a mesma coisa aqui, e string vazia tambem: um desconto de
+ * "0" nao e concessao nenhuma, e exigir permissao por causa dele travaria o
+ * balcao inteiro para quem so vende pelo preco de tabela.
+ */
+function temDesconto(cupom: QuickSaleInput): boolean {
+  const positivo = (valor: string | null | undefined): boolean =>
+    valor !== null && valor !== undefined && Number.parseFloat(valor) > 0;
+  return positivo(cupom.discount) || cupom.items.some((item) => positivo(item.discount));
 }

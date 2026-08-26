@@ -133,6 +133,21 @@ validação vêm do módulo, por um ponto de entrada **sem framework**
 NestJS — importá-lo do lado do navegador arrastaria megabytes de framework de
 servidor para o bundle de uma tela que só precisa de um schema.
 
+**E o `/contracts` ainda NÃO é seguro para o navegador — dívida aberta.** A
+Fase 10 tentou usá-lo e o build do Next quebrou: `pos/domain/caixa.ts` importa
+`@nexora/core` para a aritmética decimal, e o **barril do kernel** reexporta
+`identity/password.js`, que carrega o binário nativo do argon2. Vale para
+qualquer módulo cujo domínio faça contas com dinheiro — Compras quebraria
+igual, e só não quebrou porque nenhuma tela tentou.
+
+O conserto é no kernel, e não nos módulos: uma entrada sem `identity/`, ou o
+domínio importando um caminho estreito. Até lá, a tela que precisa de uma
+constante do domínio **repete a lista e cobre a repetição com um teste** que
+compara as duas — o teste roda em Node, onde importar o módulo é inofensivo, e
+reprova no dia em que divergirem (`apps/web/src/app/(app)/pdv/pdv.test.tsx`).
+Repetir sem essa rede é o defeito que o comentário do domínio existe para
+evitar.
+
 ---
 
 ## 3. Manifesto

@@ -5,10 +5,10 @@ import { chamarApi } from "../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../shell/sem-acesso";
 import { Badge } from "../../../../ui";
-import { criarTerminal, definirConsumidorPadrao } from "../acoes";
+import { atualizarTerminal, criarTerminal, definirConsumidorPadrao } from "../acoes";
 import { mensagemDeRecusa } from "../recusa";
 import type { PreferenciasDoBalcao, TerminalResumo } from "../tipos";
-import { FormularioDeConsumidor, FormularioDeTerminal } from "./formularios";
+import { FormularioDeConsumidor, FormularioDeEdicao, FormularioDeTerminal } from "./formularios";
 
 export const metadata: Metadata = { title: "Terminais do PDV · NEXORA" };
 
@@ -46,6 +46,11 @@ export default async function TerminaisPage() {
   }
 
   const podeConfigurar = pode(sessao, "pos.terminal.manage");
+  const depositosAtivos = depositos.ok
+    ? depositos.data
+        .filter((d) => d.isActive)
+        .map((d) => ({ id: d.id, rotulo: `${d.code} · ${d.name}` }))
+    : [];
 
   // A lista de clientes traz os primeiros duzentos, e por isso o valor JÁ
   // CONFIGURADO entra nela mesmo que não esteja entre eles: um `<select>` cujo
@@ -85,21 +90,30 @@ export default async function TerminaisPage() {
         ) : (
           <ul className="divide-y divide-border">
             {terminais.data.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center gap-3 p-3">
-                <span className="font-mono text-xs">{t.code}</span>
-                <span className="min-w-0 flex-1 font-medium">{t.name}</span>
-                {!t.warehouseId ? (
-                  <Badge tone="warning">sem depósito</Badge>
-                ) : (
-                  <span className="text-sm text-text-muted">
-                    {depositos.ok
-                      ? (depositos.data.find((d) => d.id === t.warehouseId)?.name ??
-                        "(depósito removido)")
-                      : "—"}
-                  </span>
-                )}
-                {t.sessaoAberta ? <Badge tone="success">caixa aberto</Badge> : null}
-                {!t.isActive ? <Badge tone="neutral">desativado</Badge> : null}
+              <li key={t.id}>
+                <div className="flex flex-wrap items-center gap-3 p-3">
+                  <span className="font-mono text-xs">{t.code}</span>
+                  <span className="min-w-0 flex-1 font-medium">{t.name}</span>
+                  {!t.warehouseId ? (
+                    <Badge tone="warning">sem depósito</Badge>
+                  ) : (
+                    <span className="text-sm text-text-muted">
+                      {depositos.ok
+                        ? (depositos.data.find((d) => d.id === t.warehouseId)?.name ??
+                          "(depósito removido)")
+                        : "—"}
+                    </span>
+                  )}
+                  {t.sessaoAberta ? <Badge tone="success">caixa aberto</Badge> : null}
+                  {!t.isActive ? <Badge tone="neutral">desativado</Badge> : null}
+                </div>
+                {podeConfigurar ? (
+                  <FormularioDeEdicao
+                    acao={atualizarTerminal}
+                    terminal={t}
+                    depositos={depositosAtivos}
+                  />
+                ) : null}
               </li>
             ))}
           </ul>
@@ -111,17 +125,12 @@ export default async function TerminaisPage() {
           <FormularioDeTerminal
             acao={criarTerminal}
             filiais={filiais.ok ? filiais.data.map((f) => ({ id: f.id, rotulo: f.name })) : []}
-            depositos={
-              depositos.ok
-                ? depositos.data
-                    .filter((d) => d.isActive)
-                    .map((d) => ({ id: d.id, rotulo: `${d.code} · ${d.name}` }))
-                : []
-            }
+            depositos={depositosAtivos}
           />
           <FormularioDeConsumidor
             acao={definirConsumidorPadrao}
             atual={configurado}
+            tolerancia={preferencias.ok ? preferencias.data.differenceTolerance : "0"}
             clientes={opcoesDeCliente.map((c) => ({
               id: c.id,
               rotulo: c.document ? `${c.legalName} · ${c.document}` : c.legalName,

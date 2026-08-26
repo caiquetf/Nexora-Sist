@@ -331,6 +331,54 @@ describe("pdv, de ponta a ponta", () => {
       .expect(400);
   });
 
+  it("o balcão NÃO é a porta dos fundos do desconto", async () => {
+    // `sales.discount.grant` tem piso em GERENCIA, e quem opera o caixa tem
+    // `pos.sale.register` por padrao. Sem a conferencia na rota do PDV, o
+    // operador concederia pelo balcao o desconto que a rota de Vendas recusa -
+    // uma permissao com piso, contornada por outro modulo.
+    const operador = await seedUser(h.db, { role: "operator", companyId });
+    const entrada = await request(h.app.getHttpServer())
+      .post(`${api}/auth/login`)
+      .send({ email: operador.email, password: operador.password })
+      .expect(200);
+    const comoOperador = `Bearer ${entrada.body.accessToken}`;
+
+    const sessao = await abrir();
+
+    // Vender, ele pode.
+    await request(h.app.getHttpServer())
+      .post(`${api}/pos/sessions/${sessao.id}/sales`)
+      .set("Authorization", comoOperador)
+      .send({
+        items: [{ codigo: "AGUA-500", quantity: "1" }],
+        payments: [{ method: "cash", amount: "3.50" }],
+      })
+      .expect(201);
+
+    // Descontar, nao.
+    const recusa = await request(h.app.getHttpServer())
+      .post(`${api}/pos/sessions/${sessao.id}/sales`)
+      .set("Authorization", comoOperador)
+      .send({
+        discount: "1.00",
+        items: [{ codigo: "AGUA-500", quantity: "1" }],
+        payments: [{ method: "cash", amount: "2.50" }],
+      })
+      .expect(403);
+    expect(recusa.body.message).toMatch(/desconto/i);
+
+    // E o dono, sim: o que muda e a permissao, e nao a rota.
+    await request(h.app.getHttpServer())
+      .post(`${api}/pos/sessions/${sessao.id}/sales`)
+      .set("Authorization", auth)
+      .send({
+        discount: "1.00",
+        items: [{ codigo: "AGUA-500", quantity: "1" }],
+        payments: [{ method: "cash", amount: "2.50" }],
+      })
+      .expect(201);
+  });
+
   it("sem o módulo ativo, o PDV responde 403 - e o menu não o oferece", async () => {
     await h.db
       .update(companyModules)

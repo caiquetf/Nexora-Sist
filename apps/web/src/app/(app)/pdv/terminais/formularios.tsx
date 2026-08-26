@@ -93,10 +93,12 @@ export function FormularioDeTerminal({
 export function FormularioDeConsumidor({
   acao,
   atual,
+  tolerancia,
   clientes,
 }: {
   readonly acao: Acao;
   readonly atual: string | null;
+  readonly tolerancia: string;
   readonly clientes: readonly Opcao[];
 }) {
   const [estado, enviar, enviando] = useActionState(acao, ESTADO_INICIAL);
@@ -108,10 +110,10 @@ export function FormularioDeConsumidor({
     >
       <Aviso estado={estado} />
       <div>
-        <h2 className="text-lg">Consumidor padrão</h2>
+        <h2 className="text-lg">Preferências do balcão</h2>
         <p className="text-sm text-text-muted">
-          O cliente usado quando a venda de balcão não identifica ninguém. Em branco, cada cupom
-          passa a exigir o cliente.
+          O <strong>consumidor padrão</strong> é o cliente usado quando a venda de balcão não
+          identifica ninguém. Em branco, cada cupom passa a exigir o cliente.
         </p>
       </div>
       <Field label="Cliente" error={estado.campos?.defaultCustomerId}>
@@ -131,11 +133,95 @@ export function FormularioDeConsumidor({
           </select>
         )}
       </Field>
+      <Field
+        label="Tolerância de diferença no fechamento"
+        name="differenceTolerance"
+        inputMode="decimal"
+        defaultValue={tolerancia}
+        hint="Acima disso, fechar o caixa exige justificativa. Zero: qualquer diferença exige."
+        error={estado.campos?.differenceTolerance}
+      />
       <div>
         <Button type="submit" variant="secondary" busy={enviando}>
           Salvar
         </Button>
       </div>
+    </form>
+  );
+}
+
+/**
+ * Corrigir um terminal já cadastrado.
+ *
+ * Existe porque o cadastro aceita terminal SEM depósito — e um terminal sem
+ * depósito não vende. Sem este formulário, o conserto de um clique errado só
+ * existiria no banco.
+ */
+export function FormularioDeEdicao({
+  acao,
+  terminal,
+  depositos,
+}: {
+  readonly acao: Acao;
+  readonly terminal: {
+    readonly id: string;
+    readonly code: string;
+    readonly name: string;
+    readonly warehouseId: string | null;
+    readonly isActive: boolean;
+  };
+  readonly depositos: readonly Opcao[];
+}) {
+  const [estado, enviar, enviando] = useActionState(acao, ESTADO_INICIAL);
+
+  // O depósito JÁ CONFIGURADO entra na lista mesmo que não esteja entre os
+  // ativos: um `<select>` cujo `defaultValue` não casa com opção nenhuma
+  // aparece vazio, e salvar removeria o depósito sem ninguém pedir
+  // (CLAUDE.md, defeito 3).
+  const opcoes =
+    terminal.warehouseId && !depositos.some((d) => d.id === terminal.warehouseId)
+      ? [{ id: terminal.warehouseId, rotulo: "(depósito desativado ou removido)" }, ...depositos]
+      : depositos;
+
+  return (
+    <form
+      action={enviar}
+      className="flex flex-wrap items-end gap-3 border-t border-border p-3"
+      aria-label={`Editar terminal ${terminal.code}`}
+    >
+      <input type="hidden" name="terminalId" value={terminal.id} />
+      <Aviso estado={estado} />
+      <Field
+        label="Nome"
+        name="name"
+        required
+        defaultValue={terminal.name}
+        error={estado.campos?.name}
+      />
+      <Field label="Depósito" error={estado.campos?.warehouseId}>
+        {(controle) => (
+          <select
+            {...controle}
+            name="warehouseId"
+            defaultValue={terminal.warehouseId ?? ""}
+            className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
+          >
+            <option value="">Sem depósito</option>
+            {opcoes.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.rotulo}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" name="isActive" defaultChecked={terminal.isActive} />
+        <span>Ativo</span>
+      </label>
+      <Button type="submit" variant="secondary" size="sm" busy={enviando}>
+        Salvar
+      </Button>
     </form>
   );
 }

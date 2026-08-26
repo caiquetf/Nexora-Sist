@@ -22,12 +22,27 @@ import type { Ator } from "./caixa.service.js";
  */
 export const CHAVE_DO_CONSUMIDOR = "pos.default_customer";
 
+/**
+ * Ate quanto de diferenca fecha o caixa sem justificativa.
+ *
+ * Vem de fora porque e configuracao da empresa, e nao regra do produto: uma
+ * padaria e uma concessionaria nao tem a mesma nocao de "diferenca relevante".
+ * O padrao e ZERO - qualquer diferenca pede explicacao -, que e a escolha
+ * segura: afrouxar e decisao de quem responde pelo caixa, e nao um valor que o
+ * produto inventa.
+ */
+export const CHAVE_DA_TOLERANCIA = "pos.difference_tolerance";
+
 @Injectable()
 export class PreferenciasDoBalcaoService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   /** O id do parceiro configurado, sem conferir se ele ainda existe. */
   async consumidorPadrao(ator: Ator): Promise<string | null> {
+    return this.ler(ator, CHAVE_DO_CONSUMIDOR);
+  }
+
+  private async ler(ator: Ator, chave: string): Promise<string | null> {
     return withTenantTransaction(
       this.db,
       ator.companyId,
@@ -43,7 +58,7 @@ export class PreferenciasDoBalcaoService {
               eq(settings.companyId, ator.companyId),
               isNull(settings.branchId),
               isNull(settings.userId),
-              eq(settings.key, CHAVE_DO_CONSUMIDOR),
+              eq(settings.key, chave),
             ),
           )
           .limit(1);
@@ -57,8 +72,24 @@ export class PreferenciasDoBalcaoService {
     );
   }
 
+  /** A tolerancia configurada, ou `"0"`. */
+  async toleranciaDaDiferenca(ator: Ator): Promise<string> {
+    const valor = await this.ler(ator, CHAVE_DA_TOLERANCIA);
+    // `Number.parseFloat` sozinho aceitaria "sete" como `NaN` e o `>` seguinte
+    // seria falso em silencio, liberando qualquer diferenca (CLAUDE.md).
+    return valor && /^\d+(\.\d{1,6})?$/.test(valor) ? valor : "0";
+  }
+
+  async definirTolerancia(ator: Ator, valor: string): Promise<void> {
+    await this.gravar(ator, CHAVE_DA_TOLERANCIA, valor);
+  }
+
   /** `null` apaga a preferencia: a partir dai todo cupom identifica o cliente. */
   async definirConsumidorPadrao(ator: Ator, partnerId: string | null): Promise<void> {
+    await this.gravar(ator, CHAVE_DO_CONSUMIDOR, partnerId);
+  }
+
+  private async gravar(ator: Ator, chave: string, valor: string | null): Promise<void> {
     await withTenantTransaction(
       this.db,
       ator.companyId,
@@ -72,7 +103,7 @@ export class PreferenciasDoBalcaoService {
               eq(settings.companyId, ator.companyId),
               isNull(settings.branchId),
               isNull(settings.userId),
-              eq(settings.key, CHAVE_DO_CONSUMIDOR),
+              eq(settings.key, chave),
             ),
           )
           .limit(1);
@@ -80,14 +111,14 @@ export class PreferenciasDoBalcaoService {
         if (existente) {
           await escopo.update(
             settings,
-            { value: partnerId ?? "", updatedBy: ator.userId },
+            { value: valor ?? "", updatedBy: ator.userId },
             eq(settings.id, existente.id),
           );
-        } else if (partnerId) {
+        } else if (valor) {
           await escopo.insertInto(settings, {
             id: uuidv7(),
-            key: CHAVE_DO_CONSUMIDOR,
-            value: partnerId,
+            key: chave,
+            value: valor,
             updatedBy: ator.userId,
           });
         }
