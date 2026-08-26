@@ -546,6 +546,9 @@ importers:
 
   packages/core:
     dependencies:
+      '@nexora/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@node-rs/argon2':
         specifier: ^2.1.0
         version: 2.1.0

@@ -14,6 +14,7 @@ import type {
   UpdateBranchInput,
   UpdateCompanyInput,
 } from "@nexora/contracts";
+import { CAMPOS_DO_EMITENTE } from "@nexora/contracts";
 import {
   branches,
   companies,
@@ -38,6 +39,60 @@ import { LicenseService } from "../licensing/license.service";
  * - `branches` tem RLS comum, entao toda leitura e escrita passa por
  *   `withTenantTransaction`.
  */
+
+/**
+ * O resumo da filial, num lugar so.
+ *
+ * Estava escrito quatro vezes - listar, criar, atualizar sem mudanca e
+ * atualizar com mudanca - e a Fase 11 acrescentou treze campos de emitente. A
+ * quinta copia seria a garantia de que uma delas esqueceria um campo, e o
+ * sintoma seria a tela dizendo que a inscricao estadual esta em branco logo
+ * depois de o usuario grava-la.
+ */
+function resumoDaFilial(row: typeof branches.$inferSelect): BranchSummary {
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    document: row.document,
+    isHeadquarters: row.isHeadquarters,
+    isActive: row.isActive,
+
+    stateRegistration: row.stateRegistration,
+    municipalRegistration: row.municipalRegistration,
+    stRegistration: row.stRegistration,
+    cnae: row.cnae,
+
+    zipCode: row.zipCode,
+    street: row.street,
+    number: row.number,
+    complement: row.complement,
+    district: row.district,
+    cityCode: row.cityCode,
+    city: row.city,
+    state: row.state,
+    phone: row.phone,
+  };
+}
+
+/**
+ * Os campos de emitente presentes na entrada, prontos para o `set` do drizzle.
+ *
+ * Percorre `CAMPOS_DO_EMITENTE` em vez de listar campo a campo: a lista vive no
+ * contrato, e um campo novo la passa a ser gravado aqui sem edicao. `undefined`
+ * fica de fora - nao informado nao e o mesmo que apagado.
+ */
+function emitenteInformado(
+  input: Partial<Record<(typeof CAMPOS_DO_EMITENTE)[number], string | null | undefined>>,
+): Record<string, string | null> {
+  const valores: Record<string, string | null> = {};
+  for (const campo of CAMPOS_DO_EMITENTE) {
+    const valor = input[campo];
+    if (valor !== undefined) valores[campo] = valor;
+  }
+  return valores;
+}
+
 @Injectable()
 export class CompaniesService {
   constructor(
@@ -100,6 +155,7 @@ export class CompaniesService {
       document: row.document,
       baseCurrency: row.baseCurrency,
       isActive: row.isActive,
+      taxRegime: row.taxRegime,
     };
   }
 
@@ -208,7 +264,8 @@ export class CompaniesService {
         const mudancas =
           input.legalName !== undefined ||
           input.tradeName !== undefined ||
-          input.baseCurrency !== undefined;
+          input.baseCurrency !== undefined ||
+          input.taxRegime !== undefined;
         if (!mudancas) return this.toSummary(antes);
 
         const [depois] = await tx
@@ -217,6 +274,7 @@ export class CompaniesService {
             ...(input.legalName !== undefined ? { legalName: input.legalName } : {}),
             ...(input.tradeName !== undefined ? { tradeName: input.tradeName } : {}),
             ...(input.baseCurrency !== undefined ? { baseCurrency: input.baseCurrency } : {}),
+            ...(input.taxRegime !== undefined ? { taxRegime: input.taxRegime } : {}),
           })
           .where(eq(companies.id, companyId))
           .returning();
@@ -227,8 +285,16 @@ export class CompaniesService {
           action: "core.company.update",
           entityType: "company",
           entityId: companyId,
-          before: { legalName: antes.legalName, baseCurrency: antes.baseCurrency },
-          after: { legalName: depois!.legalName, baseCurrency: depois!.baseCurrency },
+          before: {
+            legalName: antes.legalName,
+            baseCurrency: antes.baseCurrency,
+            taxRegime: antes.taxRegime,
+          },
+          after: {
+            legalName: depois!.legalName,
+            baseCurrency: depois!.baseCurrency,
+            taxRegime: depois!.taxRegime,
+          },
           ipAddress: meta.ipAddress,
         });
 
@@ -249,14 +315,7 @@ export class CompaniesService {
         .orderBy(branches.code);
     });
 
-    return linhas.map((b) => ({
-      id: b.id,
-      code: b.code,
-      name: b.name,
-      document: b.document,
-      isHeadquarters: b.isHeadquarters,
-      isActive: b.isActive,
-    }));
+    return linhas.map(resumoDaFilial);
   }
 
   async createBranch(
@@ -294,6 +353,7 @@ export class CompaniesService {
             code: input.code,
             name: input.name,
             document: input.document ?? null,
+            ...emitenteInformado(input),
             createdBy: actorId,
           })
           .returning();
@@ -308,14 +368,7 @@ export class CompaniesService {
           ipAddress: meta.ipAddress,
         });
 
-        return {
-          id: criada!.id,
-          code: criada!.code,
-          name: criada!.name,
-          document: criada!.document,
-          isHeadquarters: criada!.isHeadquarters,
-          isActive: criada!.isActive,
-        };
+        return resumoDaFilial(criada!);
       },
       actorId,
     );
@@ -361,18 +414,15 @@ export class CompaniesService {
           }
         }
 
+        const emitente = emitenteInformado(input);
         const mudancas =
-          input.name !== undefined || input.document !== undefined || input.isActive !== undefined;
-        if (!mudancas) {
-          return {
-            id: antes.id,
-            code: antes.code,
-            name: antes.name,
-            document: antes.document,
-            isHeadquarters: antes.isHeadquarters,
-            isActive: antes.isActive,
-          };
-        }
+          input.name !== undefined ||
+          input.document !== undefined ||
+          input.isActive !== undefined ||
+          Object.keys(emitente).length > 0;
+        // Sem nada a mudar, nao escreve: um `update` vazio giraria o
+        // `updated_at` pelo gatilho e registraria auditoria de nada.
+        if (!mudancas) return resumoDaFilial(antes);
 
         const [depois] = await tx
           .update(branches)
@@ -380,6 +430,7 @@ export class CompaniesService {
             ...(input.name !== undefined ? { name: input.name } : {}),
             ...(input.document !== undefined ? { document: input.document } : {}),
             ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+            ...emitente,
           })
           .where(eq(branches.id, branchId))
           .returning();
@@ -395,14 +446,7 @@ export class CompaniesService {
           ipAddress: meta.ipAddress,
         });
 
-        return {
-          id: depois!.id,
-          code: depois!.code,
-          name: depois!.name,
-          document: depois!.document,
-          isHeadquarters: depois!.isHeadquarters,
-          isActive: depois!.isActive,
-        };
+        return resumoDaFilial(depois!);
       },
       actorId,
     );

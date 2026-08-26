@@ -1,3 +1,4 @@
+import type { RegimeTributario, UnidadeDaFederacao } from "@nexora/contracts";
 import { boolean, index, pgTable, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { auditColumns, idRef, instant, primaryId, softDelete } from "../persistence/columns.js";
 
@@ -18,6 +19,17 @@ export const companies = pgTable(
     document: varchar("document", { length: 32 }).notNull(),
     /** Moeda dos livros. Toda conversao cambial aterrissa nela. */
     baseCurrency: varchar("base_currency", { length: 3 }).notNull().default("BRL"),
+    /**
+     * CRT da NF-e - e o regime decide a TRIBUTACAO inteira, nao um campo do XML.
+     *
+     * No Simples a mercadoria sai com CSOSN e sem ICMS destacado; fora dele,
+     * com CST e ICMS destacado. Errar aqui nao produz numero errado: produz
+     * nota que a SEFAZ autoriza e o fisco glosa depois.
+     *
+     * Nulo enquanto a empresa nao emite nota: quem exige e a emissao, e nao o
+     * cadastro de quem nem chegou na Fase 11.
+     */
+    taxRegime: varchar("tax_regime", { length: 1 }).$type<RegimeTributario>(),
     isActive: boolean("is_active").notNull().default(true),
     ...auditColumns,
     ...softDelete,
@@ -41,6 +53,31 @@ export const branches = pgTable(
     code: varchar("code", { length: 16 }).notNull(),
     name: text("name").notNull(),
     document: varchar("document", { length: 32 }),
+
+    /**
+     * O ESTABELECIMENTO emitente. Mora na filial, e nao na empresa.
+     *
+     * Quem emite a nota e o estabelecimento, e duas filiais tem enderecos,
+     * inscricoes e municipios diferentes - e o municipio determina a aliquota
+     * interna do ICMS e o DIFAL da operacao interestadual.
+     */
+    stateRegistration: varchar("state_registration", { length: 20 }),
+    municipalRegistration: varchar("municipal_registration", { length: 20 }),
+    /** Inscricao de substituto tributario na UF de destino. */
+    stRegistration: varchar("st_registration", { length: 20 }),
+    cnae: varchar("cnae", { length: 7 }),
+
+    zipCode: varchar("zip_code", { length: 8 }),
+    street: text("street"),
+    number: varchar("number", { length: 60 }),
+    complement: text("complement"),
+    district: text("district"),
+    /** `cMun` do IBGE. O nome e acompanhamento: "Santa Luzia" existe em oito UFs. */
+    cityCode: varchar("city_code", { length: 7 }),
+    city: text("city"),
+    state: varchar("state", { length: 2 }).$type<UnidadeDaFederacao>(),
+    phone: varchar("phone", { length: 20 }),
+
     isHeadquarters: boolean("is_headquarters").notNull().default(false),
     isActive: boolean("is_active").notNull().default(true),
     ...auditColumns,

@@ -19,6 +19,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@nexora/contracts": "workspace:*",
     "@node-rs/argon2": "^2.1.0",
     "decimal.js": "^10.6.0",
     "drizzle-orm": "^0.44.7",

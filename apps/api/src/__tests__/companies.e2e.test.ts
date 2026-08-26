@@ -279,6 +279,128 @@ describe("empresas e filiais", () => {
     });
   });
 
+  describe("emitente fiscal", () => {
+    // Fase 11. O emitente e o que a NF-e exige do estabelecimento, e cada campo
+    // recusado AQUI - no cadastro, com a frase certa - e uma recusa da SEFAZ
+    // que nao acontece depois da venda, com o cliente esperando a nota.
+
+    const EMITENTE = {
+      stateRegistration: "isento",
+      municipalRegistration: "123456",
+      cnae: "4712-1/00",
+      zipCode: "01310-100",
+      street: "Avenida Paulista",
+      number: "1000",
+      district: "Bela Vista",
+      cityCode: "3550308",
+      city: "Sao Paulo",
+      state: "sp",
+      phone: "1130000000",
+    };
+
+    it("guarda o emitente e devolve o que guardou, sem a pontuacao", async () => {
+      const { auth } = await entrar();
+      const criada = await criarFilial(auth, EMITENTE).expect(201);
+
+      // Pontuacao e formatacao de tela: `01310-100` e `01310100` sao o mesmo
+      // CEP, e guardar os dois faria a comparacao mentir.
+      expect(criada.body.zipCode).toBe("01310100");
+      expect(criada.body.cnae).toBe("4712100");
+      // `ISENTO` em maiusculas e a UF em maiusculas: e o que o XML espera, e
+      // recusar o usuario por caixa seria recusa-lo por algo corrigivel aqui.
+      expect(criada.body.stateRegistration).toBe("ISENTO");
+      expect(criada.body.state).toBe("SP");
+      expect(criada.body.cityCode).toBe("3550308");
+
+      // A LISTA precisa trazer os mesmos campos. O resumo da filial era escrito
+      // em quatro lugares, e um deles esquecer o emitente apareceria como a
+      // tela dizendo que a inscricao esta em branco logo depois de grava-la.
+      const lista = await request(h.app.getHttpServer())
+        .get(`${api}/companies/current/branches`)
+        .set("Authorization", auth)
+        .expect(200);
+      const nalista = lista.body.find((f: { id: string }) => f.id === criada.body.id);
+      expect(nalista.stateRegistration).toBe("ISENTO");
+      expect(nalista.city).toBe("Sao Paulo");
+    });
+
+    it("edita o emitente sem apagar o que nao foi enviado", async () => {
+      const { auth } = await entrar();
+      const criada = await criarFilial(auth, EMITENTE).expect(201);
+
+      const res = await request(h.app.getHttpServer())
+        .patch(`${api}/companies/current/branches/${criada.body.id}`)
+        .set("Authorization", auth)
+        .send({ number: "2000" })
+        .expect(200);
+
+      expect(res.body.number).toBe("2000");
+      // Nao informado nao e o mesmo que apagado: um PATCH parcial que zerasse
+      // o resto apagaria o endereco de quem so corrigiu o numero.
+      expect(res.body.street).toBe("Avenida Paulista");
+      expect(res.body.zipCode).toBe("01310100");
+    });
+
+    it("apaga o campo quando o valor enviado e nulo", async () => {
+      const { auth } = await entrar();
+      const criada = await criarFilial(auth, EMITENTE).expect(201);
+
+      const res = await request(h.app.getHttpServer())
+        .patch(`${api}/companies/current/branches/${criada.body.id}`)
+        .set("Authorization", auth)
+        .send({ complement: null, stRegistration: null })
+        .expect(200);
+
+      expect(res.body.complement).toBeNull();
+    });
+
+    it("cria filial sem emitente nenhum", async () => {
+      // Quem ainda nao emite nota nao pode ser impedido de cadastrar filial:
+      // um `NOT NULL` aqui quebraria o cadastro de quem nem contratou o fiscal.
+      const { auth } = await entrar();
+      const res = await criarFilial(auth).expect(201);
+      expect(res.body.zipCode).toBeNull();
+      expect(res.body.state).toBeNull();
+    });
+
+    it.each([
+      ["state", "XX"],
+      ["zipCode", "1310100"],
+      ["cityCode", "355030"],
+      ["cnae", "471210"],
+    ])("recusa %s invalido", async (campo, valor) => {
+      const { auth } = await entrar();
+      await criarFilial(auth, { [campo]: valor }).expect(400);
+    });
+
+    it("guarda o regime tributario da empresa, e recusa codigo fora do CRT", async () => {
+      const { auth } = await entrar();
+
+      const res = await request(h.app.getHttpServer())
+        .patch(`${api}/companies/current`)
+        .set("Authorization", auth)
+        .send({ taxRegime: "1" })
+        .expect(200);
+      expect(res.body.taxRegime).toBe("1");
+
+      // "5" nao existe no CRT. Aceita-lo produziria uma nota que a SEFAZ
+      // recusa por codigo numerico, longe da causa.
+      await request(h.app.getHttpServer())
+        .patch(`${api}/companies/current`)
+        .set("Authorization", auth)
+        .send({ taxRegime: "5" })
+        .expect(400);
+
+      // E nulo volta a ser "nao declarado", sem virar a string vazia.
+      const limpa = await request(h.app.getHttpServer())
+        .patch(`${api}/companies/current`)
+        .set("Authorization", auth)
+        .send({ taxRegime: null })
+        .expect(200);
+      expect(limpa.body.taxRegime).toBeNull();
+    });
+  });
+
   describe("permissao", () => {
     it("viewer nao ve o cadastro da empresa", async () => {
       // `core.company.view` vale a partir de viewer no catalogo, mas

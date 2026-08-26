@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import type { CompanySummary } from "@nexora/contracts";
+import { REGIMES_TRIBUTARIOS, ROTULO_DO_REGIME } from "@nexora/contracts";
 import { Aviso, Button, Field } from "../../../ui";
 import { ESTADO_INICIAL, type EstadoDeFormulario } from "../../../lib/formulario";
 import { documento } from "../../../lib/rotulos";
@@ -32,6 +33,10 @@ export function DadosDaEmpresa({
         <Linha rotulo="Nome fantasia" valor={empresa.tradeName ?? "—"} />
         <Linha rotulo="CNPJ / CPF" valor={documento(empresa.document)} mono />
         <Linha rotulo="Moeda base" valor={empresa.baseCurrency} mono />
+        <Linha
+          rotulo="Regime tributário"
+          valor={empresa.taxRegime ? ROTULO_DO_REGIME[empresa.taxRegime] : "Não declarado"}
+        />
       </dl>
     );
   }
@@ -90,6 +95,33 @@ export function DadosDaEmpresa({
             maxLength={3}
             className="min-h-11 w-24 rounded-md border border-border-control bg-surface px-3 font-mono uppercase"
           />
+        )}
+      </Field>
+
+      {/* O regime decide a tributacao inteira: no Simples a mercadoria sai com
+          CSOSN e sem ICMS destacado, fora dele com CST e ICMS destacado. Fica
+          em branco enquanto nao for declarado - um padrao escolhido por nos
+          seria um palpite sobre o regime do cliente, e o palpite sai numa nota
+          que a SEFAZ autoriza e o fisco glosa depois. */}
+      <Field
+        label="Regime tributário"
+        error={estado.campos?.taxRegime}
+        hint="Exigido para emitir nota fiscal. Confira no cartão do CNPJ antes de escolher."
+      >
+        {(props) => (
+          <select
+            {...props}
+            name="taxRegime"
+            defaultValue={empresa.taxRegime ?? ""}
+            className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
+          >
+            <option value="">Não declarado</option>
+            {REGIMES_TRIBUTARIOS.map((crt) => (
+              <option key={crt} value={crt}>
+                {ROTULO_DO_REGIME[crt]}
+              </option>
+            ))}
+          </select>
         )}
       </Field>
 

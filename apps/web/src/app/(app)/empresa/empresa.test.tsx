@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { BranchSummary, CompanySummary } from "@nexora/contracts";
+import { CAMPOS_DO_EMITENTE } from "@nexora/contracts";
 import type { Sessao } from "../../../lib/sessao-servidor";
 import { ESTADO_INICIAL } from "../../../lib/formulario";
+import { empresaDeTeste, filialDeTeste } from "../../../test/tenancy";
 
 /**
  * Tela de empresa e filiais.
@@ -51,25 +53,17 @@ const { DadosDaEmpresa } = await import("./dados");
 const { FormularioDeFilial } = await import("./formulario-de-filial");
 const { atualizarEmpresa } = await import("./acoes");
 
-const empresa: CompanySummary = {
-  id: "c1",
-  legalName: "Comercio Exemplo LTDA",
-  tradeName: "Exemplo",
-  document: "12345678000190",
-  baseCurrency: "BRL",
-  isActive: true,
-};
+const empresa: CompanySummary = empresaDeTeste();
 
 const filiais: readonly BranchSummary[] = [
-  { id: "f1", code: "001", name: "Matriz", document: null, isHeadquarters: true, isActive: true },
-  {
+  filialDeTeste(),
+  filialDeTeste({
     id: "f2",
     code: "002",
     name: "Loja Centro",
-    document: null,
     isHeadquarters: false,
     isActive: false,
-  },
+  }),
 ];
 
 const sessao = (permissions: readonly string[]): Sessao => ({
@@ -271,5 +265,59 @@ describe("depois de criar a filial", () => {
     await criarFilial({ ok: true }, dados);
 
     expect(redirecionou).toHaveBeenCalledWith("/empresa");
+  });
+});
+
+describe("emitente fiscal", () => {
+  it("todo campo do contrato tem um campo na tela", () => {
+    // A acao de servidor monta o corpo percorrendo `CAMPOS_DO_EMITENTE` e manda
+    // `null` para o que nao veio no formulario. Um campo que existisse no
+    // contrato e NAO na tela seria portanto APAGADO a cada gravacao da filial,
+    // calado - o usuario salvaria o telefone e perderia a inscricao estadual.
+    //
+    // Este teste e a metade adversaria: acrescente um campo ao contrato sem
+    // acrescentar o input, e ele reprova aqui em vez de apagar dado em
+    // producao. Verificado por sabotagem.
+    render(<FormularioDeFilial acao={vi.fn(async () => ESTADO_INICIAL)} />);
+
+    const naTela = new Set(
+      Array.from(document.querySelectorAll<HTMLElement>("[name]")).map((e) =>
+        e.getAttribute("name"),
+      ),
+    );
+    const ausentes = CAMPOS_DO_EMITENTE.filter((campo) => !naTela.has(campo));
+    expect(ausentes).toEqual([]);
+  });
+
+  it("mostra o que a filial já tem, e não um formulário vazio", () => {
+    render(
+      <FormularioDeFilial
+        acao={vi.fn(async () => ESTADO_INICIAL)}
+        filial={filialDeTeste({
+          stateRegistration: "ISENTO",
+          zipCode: "01310100",
+          city: "São Paulo",
+          state: "SP",
+        })}
+      />,
+    );
+
+    expect(screen.getByLabelText(/inscrição estadual/i)).toHaveProperty("value", "ISENTO");
+    expect(screen.getByLabelText("CEP")).toHaveProperty("value", "01310100");
+    // Defeito 3 do CLAUDE.md, na variante que TRAVA: um `<select>` cujo
+    // `defaultValue` nao casa com nenhuma opcao aparece vazio, e o usuario
+    // perde a UF ao salvar sem perceber que a perdeu.
+    expect(screen.getByLabelText("UF")).toHaveProperty("value", "SP");
+  });
+
+  it("o regime já declarado aparece selecionado", () => {
+    render(
+      <DadosDaEmpresa
+        empresa={empresaDeTeste({ taxRegime: "3" })}
+        acao={vi.fn(async () => ESTADO_INICIAL)}
+        somenteLeitura={false}
+      />,
+    );
+    expect(screen.getByLabelText(/regime tributário/i)).toHaveProperty("value", "3");
   });
 });

@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import type { BranchSummary } from "@nexora/contracts";
 import { Aviso, Button, Field } from "../../../ui";
 import { ESTADO_INICIAL, type EstadoDeFormulario } from "../../../lib/formulario";
+import { EmitenteFiscal } from "./emitente";
 
 /**
  * Cadastro de filial.
@@ -25,7 +26,7 @@ export function FormularioDeFilial({
   const edicao = filial !== undefined;
 
   return (
-    <form action={enviar} className="flex max-w-2xl flex-col gap-4">
+    <form action={enviar} className="flex max-w-3xl flex-col gap-4">
       {filial ? <input type="hidden" name="branchId" value={filial.id} /> : null}
 
       <Aviso estado={estado} />
@@ -78,6 +79,8 @@ export function FormularioDeFilial({
           />
         )}
       </Field>
+
+      <EmitenteFiscal filial={filial} campos={estado.campos} />
 
       {edicao ? (
         <label className="flex min-h-11 items-center gap-2">

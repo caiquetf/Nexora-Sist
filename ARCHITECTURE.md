@@ -374,6 +374,27 @@ caso de uso — o esquecimento não pode ser possível por descuido. Complementa
 por Row Level Security no PostgreSQL como segunda barreira, e por teste
 automatizado que falha se qualquer query de negócio sair sem escopo.
 
+**O emitente fiscal mora aqui, e não no módulo fiscal.** O regime tributário
+(CRT da NF-e) é da **empresa**; o endereço, a inscrição estadual, a inscrição
+municipal e o CNAE são da **filial** — quem emite a nota é o estabelecimento, e
+o município dele determina o ISS, a alíquota interna do ICMS e o DIFAL da
+operação interestadual. Guardar o endereço na empresa faria a segunda filial
+emitir com o endereço da primeira, e o erro só apareceria na fiscalização.
+
+Estão no kernel (migration `0011`) porque `companies` e `branches` são do kernel
+e um módulo não altera tabela de outro (MODULE_SYSTEM.md §6). Nenhum campo é
+`NOT NULL`, e isso é deliberado: uma instalação que ainda não emite nota não
+pode ser impedida de cadastrar filial. Quem exige o preenchimento é a **emissão**,
+que recusa dizendo qual campo falta. O que o banco garante é que o valor
+_presente_ tem a forma que o XML aceita — UF entre as 27, CEP com oito dígitos,
+código de município com sete —, porque a alternativa é a SEFAZ recusar depois da
+venda concluída, por código numérico, longe da causa.
+
+O vocabulário (códigos do CRT, lista de UFs, rótulos) vive em
+`@nexora/contracts`, e não em `@nexora/core`: a tela precisa dele para montar os
+`<select>`, e `@nexora/core` arrasta binário nativo que quebra a build do
+navegador.
+
 **Preparação para SaaS (§48):** o modelo já é multiempresa dentro de uma
 instalação. A migração futura para multi-tenant é uma decisão de infraestrutura
 (banco por tenant ou schema por tenant), não de modelo de domínio. Nada nesta

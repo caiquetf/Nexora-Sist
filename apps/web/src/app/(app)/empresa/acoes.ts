@@ -2,7 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createBranchSchema, updateBranchSchema, updateCompanySchema } from "@nexora/contracts";
+import {
+  CAMPOS_DO_EMITENTE,
+  createBranchSchema,
+  updateBranchSchema,
+  updateCompanySchema,
+} from "@nexora/contracts";
 import { chamarApi, falha } from "../../../lib/acoes";
 import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
 
@@ -17,6 +22,24 @@ import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
 function texto(dados: FormData, campo: string): string {
   const valor = dados.get(campo);
   return typeof valor === "string" ? valor : "";
+}
+
+/**
+ * Os campos do emitente vindos do formulario, com vazio virando `null`.
+ *
+ * Percorre `CAMPOS_DO_EMITENTE` em vez de listar os treze: a lista vive no
+ * contrato, e um campo novo la passa a ser enviado daqui sem edicao. Vazio vira
+ * `null` e nao `""` porque no banco a ausencia e nula, e `""` apareceria na
+ * tela como um valor em branco que o usuario nao digitou - e passaria pelo
+ * CHECK do CEP como se fosse um CEP.
+ */
+function emitenteDoFormulario(dados: FormData): Record<string, string | null> {
+  const valores: Record<string, string | null> = {};
+  for (const campo of CAMPOS_DO_EMITENTE) {
+    const bruto = texto(dados, campo).trim();
+    valores[campo] = bruto.length > 0 ? bruto : null;
+  }
+  return valores;
 }
 
 function doZod(erro: {
@@ -41,6 +64,8 @@ export async function atualizarEmpresa(
     // nome fantasia e nula, e "" apareceria como um nome em branco na tela.
     tradeName: nomeFantasia.length > 0 ? nomeFantasia : null,
     baseCurrency: texto(dados, "baseCurrency"),
+    // Igual ao nome fantasia: "Nao declarado" e ausencia, e nao a string "".
+    taxRegime: texto(dados, "taxRegime").trim() || null,
   });
   if (!entrada.success) return doZod(entrada.error);
 
@@ -63,6 +88,7 @@ export async function criarFilial(
     code: texto(dados, "code"),
     name: texto(dados, "name"),
     ...(doc.length > 0 ? { document: doc } : {}),
+    ...emitenteDoFormulario(dados),
   });
   if (!entrada.success) return doZod(entrada.error);
 
@@ -90,6 +116,7 @@ export async function atualizarFilial(
     name: texto(dados, "name"),
     document: doc.length > 0 ? doc : null,
     isActive: dados.get("isActive") === "on",
+    ...emitenteDoFormulario(dados),
   });
   if (!entrada.success) return doZod(entrada.error);
 

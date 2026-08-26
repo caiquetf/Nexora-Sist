@@ -539,6 +539,24 @@ carta de correção; cancelamento; inutilização; contingência; regras tribut�
 inteiramente da decisão tomada na Fase 0 (`ARCHITECTURE.md` §2.3). É a fase que
 mais se beneficia de não ser escrita do zero.
 
+### Andamento
+
+- **O emitente (concluído).** `companies.tax_regime` (CRT da NF-e) e os treze
+  campos de emitente na filial — inscrições, CNAE e endereço com código do IBGE
+  —, no kernel (migration `0011`), com CHECK no banco para UF, CEP, código de
+  município e CNAE. Nada obrigatório: quem ainda não emite nota continua
+  cadastrando filial sem endereço, e quem exige o preenchimento é a emissão.
+  Telas de empresa e de filial ligadas, e a divergência entre os campos do
+  contrato e os campos do formulário travada por teste — sem ele, um campo novo
+  no contrato seria **apagado** a cada gravação da filial, calado.
+
+- **Em aberto: o runtime do sidecar.** `ARCHITECTURE.md` §2.3 decidiu o formato
+  (contêiner separado, HTTP interno, certificado em volume do sidecar) e deixou
+  Python × .NET/ACBr para esta fase. A decisão não bloqueia as fatias de
+  domínio: CFOP, CST/CSOSN e o cálculo dos tributos são independentes dela, e
+  ela só precisa estar tomada quando o adaptador da `FiscalDocumentPort` for
+  escrito.
+
 ---
 
 ## Fase 12 — E-commerce (`ecommerce`) (5–6 semanas)

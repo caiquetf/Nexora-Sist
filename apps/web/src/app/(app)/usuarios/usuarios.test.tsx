@@ -4,6 +4,7 @@ import type { UserSummary } from "@nexora/contracts";
 import { ListaDeUsuarios } from "./lista";
 import { FormularioDeUsuario } from "./formulario";
 import { ESTADO_INICIAL, TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
+import { filialDeTeste } from "../../../test/tenancy";
 
 /**
  * Tela de usuarios.
@@ -174,14 +175,13 @@ describe("formulario", () => {
       <FormularioDeUsuario
         acao={vi.fn(async () => ESTADO_INICIAL)}
         filiais={[
-          {
+          filialDeTeste({
             id: "f1",
             code: "001",
             name: "Matriz",
-            document: null,
             isHeadquarters: true,
             isActive: true,
-          },
+          }),
         ]}
       />,
     );
