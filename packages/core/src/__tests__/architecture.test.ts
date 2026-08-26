@@ -114,6 +114,50 @@ describe("fronteiras da arquitetura", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("todo modulo de negocio entra na etapa de dependencias dos dois Dockerfiles", () => {
+    // O comentario acima da lista, nos dois arquivos, diz "MODULO NOVO
+    // ACRESCENTA UMA LINHA AQUI" - e descreve o modo de falha com precisao: o
+    // `pnpm install` NAO reclama do projeto ausente, deixa um link quebrado, e
+    // o erro so aparece na compilacao dentro da imagem.
+    //
+    // Aconteceu assim mesmo, com o `pos`: o comentario estava la, foi lido, e a
+    // linha ficou de fora. Um aviso que depende de alguem lembrar e um aviso
+    // que sera esquecido; a diferenca entre este caso e aquele comentario e que
+    // este reprova.
+    //
+    // A etapa `build` ja resolveu o mesmo problema sem lista - `--filter
+    // "@nexora/api..."` -, mas a etapa `deps` precisa dos package.json ANTES do
+    // codigo-fonte, senao qualquer mudanca em `src/` invalida a camada de
+    // instalacao. Enquanto a lista existir, ela e conferida aqui.
+    // Pasta com `package.json`: e o que faz dela um pacote do workspace, e
+    // portanto o que a etapa `deps` precisa conhecer.
+    const modulos = readdirSync(join(ROOT, "modules")).filter((d) => {
+      try {
+        return statSync(join(ROOT, "modules", d, "package.json")).isFile();
+      } catch {
+        return false;
+      }
+    });
+    expect(modulos.length).toBeGreaterThan(0);
+
+    const faltando: string[] = [];
+    for (const arquivo of [
+      "infrastructure/docker/api.Dockerfile",
+      "infrastructure/docker/web.Dockerfile",
+    ]) {
+      const texto = readFileSync(join(ROOT, arquivo), "utf8");
+      // So a etapa `deps` importa: dali para baixo `COPY modules/ modules/` traz
+      // tudo, e e justamente por isso que a falta passa despercebida ate o build.
+      const deps = texto.slice(0, texto.indexOf("FROM deps AS build"));
+      for (const modulo of modulos) {
+        if (!deps.includes(`COPY modules/${modulo}/package.json`)) {
+          faltando.push(`${arquivo} -> modules/${modulo}`);
+        }
+      }
+    }
+    expect(faltando).toEqual([]);
+  });
+
   it("o .dockerignore protege segredo e ferramenta", () => {
     const ignore = readFileSync(join(ROOT, ".dockerignore"), "utf8");
     for (const entrada of ["secrets/", "*.pem", "tools/", "*.nexora-license"]) {

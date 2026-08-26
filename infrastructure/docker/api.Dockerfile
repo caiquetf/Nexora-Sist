@@ -24,6 +24,7 @@ COPY modules/inventory/package.json modules/inventory/
 COPY modules/sales/package.json modules/sales/
 COPY modules/finance/package.json modules/finance/
 COPY modules/purchases/package.json modules/purchases/
+COPY modules/pos/package.json modules/pos/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 

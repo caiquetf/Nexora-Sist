@@ -51,9 +51,18 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+      # SEM `version:`, e nao por descuido. A acao REPROVA quando a versao vem
+      # dos dois lugares - dela e do `packageManager` da raiz -, e era isso que
+      # derrubava todo job antes de a primeira linha de codigo rodar. Passou
+      # despercebido porque o gatilho so disparava para PR com base `main`, e o
+      # trabalho acontece em cadeia: os oito runs historicos falharam todos
+      # aqui, e ninguem via.
+      #
+      # Ler do `packageManager` tambem e melhor do que "10": "10" aceita
+      # qualquer minor futura, e a versao do gerenciador de pacotes e
+      # justamente o que precisa ser identica a que roda na maquina de quem
+      # desenvolve - senao o lockfile diverge.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -124,8 +133,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -179,8 +186,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -286,8 +291,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
