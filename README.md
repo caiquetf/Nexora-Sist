@@ -126,6 +126,20 @@ docker compose up          # postgres + api + web
 
 Interface em http://localhost:3000, API em http://localhost:3001/api/v1/health.
 
+Na primeira subida a interface abre em **`/instalacao`**: ali se cria a empresa,
+a filial matriz e o primeiro usuário (owner). A rota se fecha sozinha assim que
+existe um usuário — não há como criar um segundo dono por ela.
+
+A instalação já nasce com os **módulos que a licença cobre ligados**. Fora de
+produção e sem arquivo de licença, isso é tudo: o sistema abre com Cadastros,
+Estoque, Vendas, Compras, PDV e Financeiro no menu. Em `Módulos` se desliga o
+que a empresa não usa.
+
+Sem `JWT_PRIVATE_KEY_PATH` configurado, um par de chaves efêmero é gerado em
+memória e todo mundo é deslogado a cada restart — conveniente para desenvolver.
+Para sessões que sobrevivem ao restart, `node scripts/generate-keys.mjs ./secrets`
+e descomente as duas variáveis no `.env`.
+
 ```bash
 pnpm lint          # ESLint, incluindo as regras de fronteira entre módulos
 pnpm typecheck     # TypeScript strict

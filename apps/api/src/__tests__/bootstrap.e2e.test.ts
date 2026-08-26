@@ -58,6 +58,49 @@ describe("instalacao inicial", () => {
     expect(acesso!.role).toBe("owner");
   });
 
+  it("a instalacao ja nasce com os modulos contratados LIGADOS", async () => {
+    // Instalar um ERP e encontrar um sistema sem funcionalidade nenhuma e um
+    // chamado de suporte, nao uma decisao comercial: o cliente ja contratou
+    // estes modulos. Antes desta correcao, o menu de uma instalacao nova
+    // trazia apenas "Administracao", e nenhuma tela de negocio existia ate
+    // alguem descobrir a tela de Modulos e ligar um por um, na ordem certa.
+    const res = await request(h.app.getHttpServer())
+      .post(`${api}/bootstrap`)
+      .send(payload)
+      .expect(201);
+
+    const { body: sessao } = await request(h.app.getHttpServer())
+      .post(`${api}/auth/login`)
+      .send({ email: payload.owner.email, password: payload.owner.password })
+      .expect(200);
+    const auth = `Bearer ${sessao.accessToken}`;
+
+    const modulos = await request(h.app.getHttpServer())
+      .get(`${api}/modules`)
+      .set("Authorization", auth)
+      .expect(200);
+
+    const negocio = modulos.body.filter((m: { licensable: boolean }) => m.licensable);
+    expect(negocio.length).toBeGreaterThan(0);
+    for (const m of negocio) {
+      // A licenca de desenvolvimento cobre tudo, entao tudo entra ligado.
+      expect({ id: m.moduleId, ativo: m.activatedAt !== null }).toEqual({
+        id: m.moduleId,
+        ativo: true,
+      });
+    }
+
+    // E o menu chega povoado: sem isso o dono entra num ERP vazio.
+    const menu = await request(h.app.getHttpServer())
+      .get(`${api}/modules/navigation`)
+      .set("Authorization", auth)
+      .expect(200);
+    const grupos = new Set(menu.body.nav.map((i: { group: string }) => i.group));
+    expect(grupos.size).toBeGreaterThan(1);
+
+    expect(res.body.companyId).toBeTruthy();
+  });
+
   it("o owner criado entra e opera imediatamente", async () => {
     await request(h.app.getHttpServer()).post(`${api}/bootstrap`).send(payload).expect(201);
 

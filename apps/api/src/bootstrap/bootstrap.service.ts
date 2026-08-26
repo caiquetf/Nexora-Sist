@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable } from "@nestjs/common";
+import { ConflictException, Inject, Injectable, Logger } from "@nestjs/common";
 import {
   branches,
   companies,
@@ -10,6 +10,8 @@ import {
 } from "@nexora/core";
 import { sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
+import { LicenseService } from "../licensing/license.service";
+import { ModulesService } from "../modules/modules.service";
 import { DATABASE } from "../persistence/database.module";
 import type { BootstrapInput } from "./bootstrap.dto";
 
@@ -28,7 +30,13 @@ const BOOTSTRAP_LOCK_KEY = 8_147_233_902;
 
 @Injectable()
 export class BootstrapService {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  private readonly logger = new Logger(BootstrapService.name);
+
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly modules: ModulesService,
+    private readonly license: LicenseService,
+  ) {}
 
   /** Ja existe alguem? E o que decide se a rota de instalacao ainda responde. */
   async isPending(): Promise<boolean> {
@@ -52,7 +60,7 @@ export class BootstrapService {
   ): Promise<BootstrapResult> {
     const passwordHash = await hashPassword(input.owner.password);
 
-    return this.db.transaction(async (tx) => {
+    const resultado = await this.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_KEY})`);
 
       const { rows } = await tx.execute<{ existe: boolean }>(
@@ -120,5 +128,54 @@ export class BootstrapService {
 
       return { companyId: company!.id, branchId: branch!.id, userId: user!.id };
     });
+
+    // DEPOIS do commit, e nao dentro dele.
+    //
+    // `activate` abre a propria transacao com escopo; chama-la de dentro da
+    // transacao acima pegaria uma segunda conexao do pool com a primeira ainda
+    // na mao, e com `max` instalacoes simultaneas a API travaria inteira, sem
+    // erro e sem log (CLAUDE.md, defeito 2). Aqui a empresa ja existe e o
+    // escopo ja e legivel por qualquer conexao.
+    await this.ativarOContratado(resultado.companyId, resultado.userId);
+
+    return resultado;
+  }
+
+  /**
+   * Liga os modulos que a licenca permite.
+   *
+   * Instalar um ERP e encontrar um sistema sem nenhuma funcionalidade e um
+   * chamado de suporte, nao uma decisao comercial: o cliente ja contratou estes
+   * modulos, e a tela de Modulos continua ali para desligar o que ele nao usa.
+   *
+   * Ativacao NAO e licenca. O que a licenca nao cobre nem entra nesta lista, e
+   * o gate continua respondendo 403 para modulo nao contratado - a diferenca
+   * entre "nao contratado" e "contratado e desligado" permanece intacta.
+   *
+   * Ordem topologica porque `activateModule` recusa ativar um modulo antes das
+   * dependencias dele: Estoque sem Cadastros nao liga. `this.modules.installed`
+   * ja vem resolvido na partida.
+   *
+   * A falha aqui NAO derruba a instalacao. A empresa e o dono ja existem e
+   * estao commitados; desfaze-los porque um modulo nao ligou deixaria o sistema
+   * sem ninguem para entrar e religar. Fica o aviso, e a tela de Modulos
+   * resolve.
+   */
+  private async ativarOContratado(companyId: string, userId: string): Promise<void> {
+    const contratados = this.license.capabilities().licensedModules;
+
+    for (const manifesto of this.modules.installed) {
+      if (!manifesto.licensable) continue;
+      if (!contratados.has(manifesto.id)) continue;
+      try {
+        await this.modules.activate(companyId, userId, manifesto.id);
+      } catch (erro) {
+        this.logger.warn(
+          `Modulo "${manifesto.id}" nao foi ativado na instalacao inicial: ` +
+            `${erro instanceof Error ? erro.message : String(erro)}. ` +
+            "Ative-o na tela de Modulos.",
+        );
+      }
+    }
   }
 }

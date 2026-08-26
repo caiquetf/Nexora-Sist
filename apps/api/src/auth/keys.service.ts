@@ -11,10 +11,17 @@ const ALG = "EdDSA";
  *
  * A chave privada vem de arquivo apontado por variavel de ambiente e NUNCA do
  * repositorio, da imagem ou do CI (LICENSING.md 4.4). Em desenvolvimento, sem
- * arquivo configurado, gera um par efemero em memoria e avisa: e conveniente
- * para rodar local e inutil como brecha, porque o par morre com o processo -
- * todo mundo e deslogado a cada restart, o que torna impossivel usar isso em
+ * chave utilizavel, gera um par efemero em memoria e avisa: e conveniente para
+ * rodar local e inutil como brecha, porque o par morre com o processo - todo
+ * mundo e deslogado a cada restart, o que torna impossivel usar isso em
  * producao sem perceber.
+ *
+ * "Sem chave utilizavel" cobre DOIS casos, e nao um: a variavel ausente e a
+ * variavel apontando para arquivo que nao existe. So o primeiro era tratado, e
+ * o segundo e justamente o que o `.env.example` produzia - ele define o
+ * caminho, entao quem seguia o README ao pe da letra (`cp .env.example .env`)
+ * via a API morrer no boot com um `ENOENT` cru, sem uma linha dizendo o que
+ * fazer. O comentario acima prometia o contrario desde sempre.
  */
 @Injectable()
 export class KeysService implements OnModuleInit {
@@ -25,20 +32,27 @@ export class KeysService implements OnModuleInit {
   async onModuleInit(): Promise<void> {
     const env = loadEnv();
 
-    if (env.JWT_PRIVATE_KEY_PATH && env.JWT_PUBLIC_KEY_PATH) {
-      const [privatePem, publicPem] = await Promise.all([
-        readFile(env.JWT_PRIVATE_KEY_PATH, "utf8"),
-        readFile(env.JWT_PUBLIC_KEY_PATH, "utf8"),
-      ]);
-      this.privateKeyValue = (await importPKCS8(privatePem, ALG)) as SigningKey;
-      this.publicKeyValue = (await importSPKI(publicPem, ALG)) as SigningKey;
-      return;
+    const producao = env.NODE_ENV === "production";
+    const caminhos =
+      env.JWT_PRIVATE_KEY_PATH && env.JWT_PUBLIC_KEY_PATH
+        ? { privado: env.JWT_PRIVATE_KEY_PATH, publico: env.JWT_PUBLIC_KEY_PATH }
+        : null;
+
+    if (caminhos) {
+      const par = await this.lerDoDisco(caminhos.privado, caminhos.publico, producao);
+      if (par) {
+        this.privateKeyValue = par.privateKey;
+        this.publicKeyValue = par.publicKey;
+        return;
+      }
+      // Fora de producao, arquivo ausente cai no par efemero abaixo - com o
+      // aviso que a leitura ja registrou dizendo qual arquivo faltou.
     }
 
-    if (env.NODE_ENV === "production") {
+    if (producao) {
       throw new Error(
         "JWT_PRIVATE_KEY_PATH e JWT_PUBLIC_KEY_PATH são obrigatórios em produção. " +
-          "Gere o par com `node scripts/generate-keys.mjs`.",
+          "Gere o par com `node scripts/generate-keys.mjs ./secrets`.",
       );
     }
 
@@ -49,6 +63,41 @@ export class KeysService implements OnModuleInit {
       "Par de chaves EFEMERO gerado em memoria (sem JWT_PRIVATE_KEY_PATH). " +
         "Todo token perde a validade ao reiniciar o processo. Apenas para desenvolvimento.",
     );
+  }
+
+  /**
+   * Le o par do disco. `null` quando o arquivo nao existe FORA de producao.
+   *
+   * Em producao a ausencia continua sendo falha de partida - e tem de ser: uma
+   * instalacao que degradasse para chave efemera deslogaria todo mundo a cada
+   * restart e ninguem descobriria o porque. O que muda e a MENSAGEM: nomeia o
+   * arquivo e o comando que o gera, em vez de um `ENOENT` com pilha de Node.
+   */
+  private async lerDoDisco(
+    caminhoPrivado: string,
+    caminhoPublico: string,
+    producao: boolean,
+  ): Promise<{ privateKey: SigningKey; publicKey: SigningKey } | null> {
+    try {
+      const [privatePem, publicPem] = await Promise.all([
+        readFile(caminhoPrivado, "utf8"),
+        readFile(caminhoPublico, "utf8"),
+      ]);
+      return {
+        privateKey: (await importPKCS8(privatePem, ALG)) as SigningKey,
+        publicKey: (await importSPKI(publicPem, ALG)) as SigningKey,
+      };
+    } catch (erro) {
+      if ((erro as { code?: string } | null)?.code !== "ENOENT") throw erro;
+
+      const frase =
+        `Par de chaves nao encontrado em "${caminhoPrivado}" e "${caminhoPublico}". ` +
+        "Gere com `node scripts/generate-keys.mjs ./secrets`.";
+      if (producao) throw new Error(frase);
+
+      this.logger.warn(frase);
+      return null;
+    }
   }
 
   get privateKey(): SigningKey {
