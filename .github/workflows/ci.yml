@@ -208,7 +208,17 @@ jobs:
           sudo apt-get install -y postgresql-client-17
           pg_dump --version
 
-      - run: pnpm --filter @nexora/contracts --filter @nexora/core --filter @nexora/api build
+      # `@nexora/api...` - com as reticencias - e a API MAIS tudo de que ela
+      # depende, em ordem topologica. A lista explicita que estava aqui nomeava
+      # tres pacotes e esquecia o `api-kit` e os SEIS modulos de negocio, entao
+      # o `tsc` da API morria com "Cannot find module '@nexora/api-kit'" antes
+      # de chegar ao backup.
+      #
+      # E o terceiro lugar onde a mesma lista explicita esqueceu um pacote novo:
+      # o `api.Dockerfile` ja tinha trocado a dele por este filtro, com o
+      # comentario que descreve o problema. Aqui ninguem viu porque o pipeline
+      # nao rodava.
+      - run: pnpm --filter "@nexora/api..." build
 
       # O criterio de saida da fase, exatamente como o roadmap o define: um
       # backup tirado, restaurado num banco VAZIO e verificado - por maquina,
