@@ -306,7 +306,15 @@ jobs:
   ci:
     name: CI
     needs: [verify, e2e, backup, docker, licenses]
-    if: always()
+    # `!cancelled()` e nao `always()`: `always()` INCLUI cancelado, e o laco
+    # abaixo trata qualquer resultado diferente de `success` como falha - entao
+    # todo run que o `concurrency` cancelasse deixava um "CI" VERMELHO num head
+    # ja superado. Vermelho que nao significa nada e pior do que ausencia de
+    # sinal: ensina a ignorar o unico check que a protecao de branch exige.
+    #
+    # Com `!cancelled()`, o run cancelado deixa o agregado como `skipped`, e o
+    # push que o substituiu produz o proprio.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Verificar resultados
