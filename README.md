@@ -77,6 +77,18 @@ abaixo:
   módulo de Vendas por porta — e o troco sai da gaveta sem ser sangria, que é a
   linha que faz o turno fechar.
 
+- **Fiscal (`fiscal`)** — NF-e a partir de uma venda: CFOP conferido contra o que
+  a operação **é**, CST ou CSOSN conforme o regime, e o cálculo de ICMS, FCP, ST,
+  IPI, PIS, COFINS e DIFAL a partir de uma regra tributária cuja precedência é
+  decidida **no banco**, não em JavaScript. A regra que desenha o resto: **o
+  número não volta** — rejeitada, denegada ou cancelada, a nota fica com o número
+  que recebeu, e a lacuna só existe com inutilização registrada. A emissão em si
+  não é escrita em Node: vive num **sidecar** com o certificado A1 num volume só
+  dele (`ARCHITECTURE.md` §2.3), e ausência de resposta da SEFAZ **nunca** vira
+  falha — vira `indeterminado`, porque ler o silêncio como falha é o que duplica
+  nota. O sidecar ainda não existe; sem ele, transmitir responde
+  `indeterminado`.
+
 A fundação:
 
 - **Kernel** — empresas e filiais, usuários, autenticação (Argon2id, tokens

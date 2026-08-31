@@ -23,6 +23,8 @@ import { PontesDeCompraModule } from "./compras/pontes.adapter";
 import { FinanceiroDeCompraModule } from "./compras/financeiro.adapter";
 import { PosModule } from "@nexora/module-pos";
 import { PontesDoBalcaoModule } from "./pdv/pontes.adapter";
+import { FiscalModule } from "@nexora/module-fiscal";
+import { PontesDoFiscalModule } from "./fiscal/pontes.adapter";
 import { FinanceiroDoBalcaoModule } from "./pdv/financeiro.adapter";
 
 /**
@@ -66,6 +68,7 @@ import { FinanceiroDoBalcaoModule } from "./pdv/financeiro.adapter";
     SalesModule,
     PurchasesModule,
     PosModule,
+    FiscalModule,
     FinanceModule,
     FinanceiroDeVendaModule,
     FinanceiroDeCompraModule,
@@ -82,6 +85,7 @@ import { FinanceiroDoBalcaoModule } from "./pdv/financeiro.adapter";
     PontesDeVendaModule,
     PontesDeCompraModule,
     PontesDoBalcaoModule,
+    PontesDoFiscalModule,
   ],
 })
 export class AppModule implements NestModule {

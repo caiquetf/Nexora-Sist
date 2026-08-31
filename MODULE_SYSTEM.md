@@ -133,20 +133,35 @@ validação vêm do módulo, por um ponto de entrada **sem framework**
 NestJS — importá-lo do lado do navegador arrastaria megabytes de framework de
 servidor para o bundle de uma tela que só precisa de um schema.
 
-**E o `/contracts` ainda NÃO é seguro para o navegador — dívida aberta.** A
-Fase 10 tentou usá-lo e o build do Next quebrou: `pos/domain/caixa.ts` importa
+**E um `/contracts` só é seguro para o navegador se alguém garantir que ele é.**
+A Fase 10 tentou usá-lo e o build do Next quebrou: `pos/domain/caixa.ts` importa
 `@nexora/core` para a aritmética decimal, e o **barril do kernel** reexporta
-`identity/password.js`, que carrega o binário nativo do argon2. Vale para
-qualquer módulo cujo domínio faça contas com dinheiro — Compras quebraria
-igual, e só não quebrou porque nenhuma tela tentou.
+`identity/password.js`, que carrega o binário nativo do argon2. O erro que o Next
+dá não fala de argon2 nenhum. Vale para qualquer módulo cujo domínio faça contas
+com dinheiro — Compras quebraria igual, e só não quebrou porque nenhuma tela
+tentou.
 
-O conserto é no kernel, e não nos módulos: uma entrada sem `identity/`, ou o
-domínio importando um caminho estreito. Até lá, a tela que precisa de uma
-constante do domínio **repete a lista e cobre a repetição com um teste** que
-compara as duas — o teste roda em Node, onde importar o módulo é inofensivo, e
-reprova no dia em que divergirem (`apps/web/src/app/(app)/pdv/pdv.test.tsx`).
-Repetir sem essa rede é o defeito que o comentário do domínio existe para
-evitar.
+A Fase 11 resolveu o caso concreto sem esperar o conserto do kernel:
+`modules/fiscal/src/contracts.ts` reexporta **apenas** os arquivos de domínio que
+não tocam o kernel — `tributos.ts`, o único que importa a aritmética decimal,
+fica de fora de propósito, porque a tela não calcula imposto, ela mostra o que
+foi calculado.
+
+O que faz essa fronteira valer é o teste, e não a intenção: `contracts.test.ts`
+**percorre o grafo de imports** a partir de `contracts.ts` e afirma que o único
+pacote externo alcançado é `@nexora/contracts`. Conferir só o arquivo de entrada
+não bastaria — a Fase 10 quebrou por um import a dois saltos de distância, dentro
+de um arquivo de domínio que já estava exportado.
+
+Um módulo cujo domínio inteiro precise do kernel ainda não tem essa saída, e para
+ele a regra antiga continua: a tela **repete a lista e cobre a repetição com um
+teste** que compara as duas — o teste roda em Node, onde importar o módulo é
+inofensivo, e reprova no dia em que divergirem
+(`apps/web/src/app/(app)/pdv/pdv.test.tsx`). Repetir sem essa rede é o defeito que
+o comentário do domínio existe para evitar.
+
+O conserto de raiz continua sendo no kernel, e não nos módulos: uma entrada sem
+`identity/`, ou o domínio importando um caminho estreito.
 
 ---
 

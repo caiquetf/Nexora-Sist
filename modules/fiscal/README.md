@@ -6,15 +6,35 @@ uma nota que a SEFAZ autoriza e o fisco glosa meses depois, pelo cliente.
 
 ## O que já existe
 
-Só o **domínio puro** (`src/domain/`): regra de negócio sem NestJS, sem ORM e sem
-HTTP. Nada aqui toca banco ou rede, e o módulo ainda **não está registrado** em
-`apps/api/src/modules/installed.ts` — não há tabela, rota nem tela.
+O módulo está **registrado** em `apps/api/src/modules/installed.ts`, com
+`dependsOn: ["registry", "sales"]`: tem tabela, rota e tela. O que ainda não
+existe é o **sidecar** — sem ele de pé, toda transmissão volta `indeterminado`,
+que é o comportamento certo (ver abaixo) e não é uma nota emitida.
 
-| Arquivo       | O que decide                                            |
-| ------------- | ------------------------------------------------------- |
-| `cfop.ts`     | Se o CFOP escolhido corresponde ao que a operação **é** |
-| `situacao.ts` | CST × CSOSN, e qual dos dois o regime da empresa usa    |
-| `tributos.ts` | ICMS, FCP, ST, IPI, PIS, COFINS e DIFAL de um item      |
+O **domínio** (`src/domain/`) é regra de negócio pura: sem NestJS, sem ORM e sem
+HTTP. Nada ali toca banco ou rede.
+
+| Arquivo          | O que decide                                                  |
+| ---------------- | ------------------------------------------------------------- |
+| `cfop.ts`        | Se o CFOP escolhido corresponde ao que a operação **é**       |
+| `situacao.ts`    | CST × CSOSN, e qual dos dois o regime da empresa usa          |
+| `tributos.ts`    | ICMS, FCP, ST, IPI, PIS, COFINS e DIFAL de um item            |
+| `chave.ts`       | A chave de acesso de 44 dígitos e o dígito verificador        |
+| `documento.ts`   | Quais transições de situação existem, e o que cada uma proíbe |
+| `transmissao.ts` | O que fazer com cada resposta da SEFAZ — inclusive nenhuma    |
+
+### O que a tela pode importar
+
+`src/contracts.ts` reexporta **só** os arquivos de domínio que não tocam o
+kernel. `tributos.ts` fica de fora de propósito: ele importa a aritmética decimal
+do `@nexora/core`, cujo barril carrega o binário nativo do argon2 — importá-lo de
+um componente de cliente quebra a build do Next, com um erro que não fala de
+argon2 nenhum. Foi assim que a Fase 10 quebrou.
+
+`contracts.test.ts` **percorre o grafo de imports** a partir dessa entrada e
+afirma que o único pacote externo alcançado é `@nexora/contracts`. Conferir só o
+arquivo de entrada não valeria nada: a fronteira fura de longe, com um `import`
+novo dentro de um arquivo que já estava exportado.
 
 ## Três decisões que valem revisão
 
@@ -191,10 +211,49 @@ da UF do primeiro cliente. O raciocínio inteiro está em `ARCHITECTURE.md` §2.
 para este produto, nesta operação, para este destino é assunto da tabela de regra
 tributária — outra fatia, e outro tipo de erro.
 
+## A ordem em que a emissão escreve
+
+`EmissaoService` é curto e a ordem dele é a regra inteira:
+
+1. numera o documento e grava `pendente` — **COMMIT**;
+2. grava `transmitido` — **COMMIT**, antes de qualquer rede;
+3. chama o sidecar, **fora de toda transação** (defeito 2 do `CLAUDE.md`: porta
+   chamada de dentro de transação trava a API inteira quando o pool esgota);
+4. grava o desfecho e o evento, os dois na mesma transação.
+
+O passo 2 existir sozinho parece desperdício de um `COMMIT` e não é: se o
+processo morrer entre o envio e a resposta, o documento precisa estar registrado
+como **enviado**. Um documento que ficasse `pendente` convidaria a próxima pessoa
+a transmitir de novo — e a nota já pode estar autorizada do outro lado.
+
+### O defeito que apareceu aqui, e que valia caro
+
+Retransmitir uma nota rejeitada pedia um número **novo**. É o caminho legal do
+documento recusado — corrigir e mandar de novo —, então aconteceria já no
+primeiro mês de uso, e deixaria o número anterior sem destino: exatamente a
+lacuna na numeração que a fiscalização cobra, e que só se fecha com inutilização
+formal. Hoje o serviço checa `number !== null` antes de qualquer coisa e reabre o
+documento com o número que ele já tem. Verificado por sabotagem.
+
+## As quatro permissões, e por que os pisos são diferentes
+
+| Permissão                | Piso                             |
+| ------------------------ | -------------------------------- |
+| `fiscal.document.view`   | `viewer`                         |
+| `fiscal.document.issue`  | `operator` — é a operação do dia |
+| `fiscal.document.cancel` | `manager`                        |
+| `fiscal.rule.manage`     | `admin`                          |
+
+Cancelar desfaz um documento que **já existe perante o fisco**, dentro de um
+prazo legal, com efeito sobre estoque e faturamento — não é o mesmo ato que
+emitir, e não pode ter o mesmo piso. E mexer na regra tributária muda o imposto
+de **toda** nota daqui para a frente, com o erro aparecendo só na apuração; quem
+opera o balcão não precisa disso.
+
 ## Pendente
 
-- Borda HTTP e telas do módulo (é o que falta para ele deixar de ser código
-  inalcançável e virar produto)
-- O sidecar em si, e a escolha do runtime
-- Emissão de verdade: montar o documento a partir de uma venda, numerar,
-  transmitir e registrar o evento
+- **O sidecar em si**, e a escolha do runtime (ver acima)
+- **O CRT 2**, a confirmar com a contabilidade do cliente antes da primeira
+  emissão real
+- Contingência (SVC/offline), carta de correção pela tela e inutilização pela
+  tela — o domínio e a porta já as suportam; falta a borda

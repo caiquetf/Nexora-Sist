@@ -553,8 +553,7 @@ mais se beneficia de não ser escrita do zero.
 - **Domínio: CFOP, CST/CSOSN e o cálculo (concluído).** Módulo `fiscal` criado
   com o domínio puro: conferência de CFOP contra o que a operação é, separação
   CST × CSOSN pelo regime, e o cálculo de ICMS, FCP, ST, IPI, PIS, COFINS e
-  DIFAL. 38 casos, cobertura de 98,5%. Ainda **não registrado** em
-  `installed.ts` — não há tabela, rota nem tela. Três pontos no `README.md` do
+  DIFAL. 38 casos, cobertura de 98,5%. Três pontos no `README.md` do
   módulo: a ordem do arredondamento (a base declarada é que a SEFAZ reconfere),
   o ICMS próprio abatido do ST no Simples sem ser destacado, e o CRT 2 tratado
   como regime normal — este último **a confirmar com a contabilidade**.
@@ -565,7 +564,7 @@ mais se beneficia de não ser escrita do zero.
 DISTINCT`: sem as duas, duas regras empatariam e o imposto sairia de uma delas
   conforme a ordem física das linhas. 30 casos de integração, dois pontos
   verificados por sabotagem. Sem vigência por data, e o porquê está no
-  `README.md` do módulo. Falta a borda HTTP e a tela.
+  `README.md` do módulo.
 
 - **Documento fiscal (concluído).** Documento, itens, eventos e série, com o
   ciclo de vida completo (rascunho → pendente → transmitido → autorizado /
@@ -588,10 +587,36 @@ DISTINCT`: sem as duas, duas regras empatariam e o imposto sairia de uma delas
   homologação da SEFAZ da UF do primeiro cliente). O contrato já está fechado,
   então trocar de runtime é trocar de contêiner.
 
-- **Falta para a Fase 11 fechar:** montar o documento a partir de uma venda,
-  numerar, transmitir e registrar o evento; a borda HTTP e as telas; e o sidecar
-  em si. Hoje o módulo ainda **não está registrado** em `installed.ts` — o código
-  existe, testado, e não é alcançável pela aplicação.
+- **A emissão (concluída).** Da venda à nota: monta o documento com os itens e
+  os tributos calculados, numera, transmite e registra o evento. O que desenha o
+  serviço é a **ordem em que ele escreve** — o número e o `pendente` são
+  gravados e commitados antes de qualquer rede, o `transmitido` é commitado
+  **antes** da chamada ao sidecar, e a chamada acontece fora de toda transação.
+  Assim, se o processo morrer no meio, o documento fica registrado como enviado,
+  e não como rascunho que alguém retransmitiria. Um defeito grave apareceu aqui e
+  foi corrigido: retransmitir uma nota rejeitada pedia um número **novo**, o que
+  abre exatamente a lacuna na numeração que a fiscalização cobra. Verificado por
+  sabotagem.
+
+- **Borda HTTP e telas (concluído).** Oito rotas sob `/fiscal`, com três
+  permissões de pisos diferentes — emitir é a operação do dia, cancelar desfaz um
+  documento que já existe perante o fisco, e mexer na regra tributária muda o
+  imposto de toda nota daqui para a frente. A lista, a ficha da nota e as ações
+  (transmitir, consultar, cancelar) no `apps/web`. O módulo está **registrado**
+  em `installed.ts`, com `dependsOn: ["registry", "sales"]`, e as pontes com
+  Vendas, Cadastros e Parceiros ficam na aplicação, como manda o
+  `MODULE_SYSTEM.md` §6.
+
+  A tela importa as constantes do domínio de `@nexora/module-fiscal/contracts`,
+  uma entrada de propósito estreita: só os arquivos que não tocam o kernel. Um
+  teste percorre o grafo de imports e reprova se qualquer um deles alcançar
+  `@nexora/core` — que é como a Fase 10 quebrou a build do Next.
+
+- **Falta para a Fase 11 fechar:** o **sidecar em si** — o contêiner que assina
+  e conversa com a SEFAZ. O contrato está fechado e o adaptador HTTP existe, com
+  17 casos; sem o sidecar de pé, toda transmissão volta `indeterminado`, que é o
+  comportamento certo e não é uma nota emitida. E o **CRT 2** continua pendente
+  de confirmação com a contabilidade do cliente antes da primeira emissão real.
 
 ---
 

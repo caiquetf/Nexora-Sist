@@ -15,7 +15,7 @@ export default defineModule({
   engine: "^0.1.0",
 
   // Sem estes, o modulo nao ativa.
-  dependsOn: [],
+  dependsOn: ["registry", "sales"],
   // Se presentes, integra; se nao, funciona sem.
   softDependsOn: [],
 
@@ -51,10 +51,10 @@ export default defineModule({
     nav: [
       {
         group: "Fiscal",
-        key: "fiscal",
+        key: "fiscal.documents",
         href: "/fiscal",
-        label: "Fiscal",
-        order: 50,
+        label: "Notas fiscais",
+        order: 10,
         permission: "fiscal.document.view",
       },
     ],

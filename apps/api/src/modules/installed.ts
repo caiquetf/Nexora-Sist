@@ -5,6 +5,7 @@ import { manifest as finance } from "@nexora/module-finance";
 import { manifest as sales } from "@nexora/module-sales";
 import { manifest as purchases } from "@nexora/module-purchases";
 import { manifest as pos } from "@nexora/module-pos";
+import { manifest as fiscal } from "@nexora/module-fiscal";
 
 /**
  * Modulos presentes nesta instalacao.
@@ -123,6 +124,12 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
   // propria - ter documento proprio criaria dois lugares para responder
   // "quanto vendi hoje".
   pos,
+
+  // Fiscal depende de Cadastros (produto tem NCM e origem; destinatario tem
+  // documento e endereco) e de Vendas (a nota nasce de uma venda concluida).
+  // Nao depende de Estoque: a nota descreve o que saiu, e quem baixou o estoque
+  // foi a venda.
+  fiscal,
 
   // Financeiro depende de Cadastros (o titulo e de alguem) e conhece Vendas de
   // forma FRACA: ele funciona sozinho - lancamento manual, balancete - e ganha
