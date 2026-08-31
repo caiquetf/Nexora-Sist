@@ -193,6 +193,37 @@ describe("isolamento e integridade do turno", () => {
    * conexoes de verdade: na mesma conexao, duas transacoes apenas se enfileiram
    * e nada seria provado.
    */
+  /**
+   * Espera o INSERT ficar de fato BLOQUEADO, em vez de dormir um numero magico.
+   *
+   * O que este caso precisa provar e que o gatilho ESPERA pela trava do
+   * fechamento. Um `setTimeout` fixo nao prova isso: se a maquina estiver
+   * lenta, o tempo acaba antes de o INSERT sequer sair, e o teste passa a
+   * medir a carga do CI. Aqui a condicao e observada no proprio PostgreSQL -
+   * ha uma conexao esperando por `Lock` na consulta que toca a tabela.
+   *
+   * Se o bloqueio NAO acontecer, falha dizendo isso: seguir em frente
+   * produziria um verde que nao testou a janela nenhuma.
+   */
+  async function esperarBloqueadoEm(tabela: string, limiteMs = 10_000): Promise<void> {
+    const limite = Date.now() + limiteMs;
+    while (Date.now() < limite) {
+      const { rows } = await admin.execute<{ total: string }>(sql`
+        SELECT count(*)::text AS total
+        FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND wait_event_type = 'Lock'
+          AND query ILIKE ${`%${tabela}%`}
+      `);
+      if (Number(rows[0]?.total ?? "0") > 0) return;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error(
+      `Nada ficou bloqueado em "${tabela}" em ${limiteMs} ms. ` +
+        "Sem o bloqueio, este caso nao exercita a janela que ele existe para cobrir.",
+    );
+  }
+
   describe("pagar e fechar ao mesmo tempo", () => {
     it("o pagamento espera o fechamento, e é recusado", async () => {
       const sessao = await abrirSessao(acme, cenarioAcme);
@@ -206,15 +237,30 @@ describe("isolamento e integridade do turno", () => {
 
         // Abre o fechamento e SEGURA a transacao: trava a sessao com
         // `FOR UPDATE` e ainda nao commitou, que e exatamente a janela.
+        //
+        // Os dois portoes abaixo existem porque a JANELA precisa ser montada, e
+        // nao esperada. A primeira versao disparava as duas transacoes e dormia
+        // 250 ms; sob carga o pagamento chegava ao gatilho ANTES de o
+        // fechamento pegar o `FOR UPDATE`, lia `open` legitimamente, entrava, e
+        // o caso reprovava sem que nada estivesse errado no produto - foi assim
+        // que ele quebrou no CI depois de passar aqui. Um teste de concorrencia
+        // que depende de quem chega primeiro nao testa concorrencia: testa a
+        // carga da maquina.
+        let travou!: () => void;
+        const travado = new Promise<void>((resolve) => {
+          travou = resolve;
+        });
         let liberar!: () => void;
         const portao = new Promise<void>((resolve) => {
           liberar = resolve;
         });
+
         const fechamento = withTenantTransaction(
           queFecha,
           acme,
           async (tx) => {
             await tx.execute(sql`SELECT status FROM pos_sessions WHERE id = ${sessao} FOR UPDATE`);
+            travou();
             await portao;
             await tx.execute(sql`
               UPDATE pos_sessions
@@ -226,7 +272,9 @@ describe("isolamento e integridade do turno", () => {
           usuario,
         );
 
-        // O pagamento tenta entrar enquanto o fechamento esta na mao.
+        // So depois de a trava estar NA MAO o pagamento tenta entrar.
+        await travado;
+
         const pagamento = withTenantTransaction(
           quePaga,
           acme,
@@ -241,8 +289,7 @@ describe("isolamento e integridade do turno", () => {
           usuario,
         );
 
-        // Da tempo de o INSERT chegar ao gatilho e ficar bloqueado.
-        await new Promise((r) => setTimeout(r, 250));
+        await esperarBloqueadoEm("pos_payments");
         liberar();
         await fechamento;
 
