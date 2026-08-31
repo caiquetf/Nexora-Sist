@@ -56,7 +56,13 @@ const TRANSICOES: Readonly<Record<EstadoDoDocumento, readonly EstadoDoDocumento[
     // Um pendente que nunca sera enviado se resolve INUTILIZANDO o numero: ele
     // ja foi tirado da sequencia, e a sequencia nao anda para tras.
     pendente: ["transmitido", "inutilizado"],
-    transmitido: ["autorizado", "rejeitado", "denegado"],
+    // `pendente` esta aqui por UM caminho so: a consulta por chave voltou
+    // `inexistente`, ou seja, a SEFAZ nunca recebeu esta nota e o numero
+    // continua livre do lado de la. Fora dessa prova, voltar de `transmitido`
+    // seria retransmitir as cegas - e e assim que se duplica nota. Quem faz a
+    // volta e `estadoDepoisDaConsulta`, e nenhum outro caminho do servico chega
+    // a esta transicao.
+    transmitido: ["autorizado", "rejeitado", "denegado", "pendente"],
     // O caminho legal do recusado: corrigir e mandar de novo, MESMO numero.
     rejeitado: ["pendente", "inutilizado"],
     autorizado: ["cancelado"],

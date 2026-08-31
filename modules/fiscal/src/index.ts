@@ -7,6 +7,7 @@ export * from "./domain/situacao.js";
 export * from "./domain/tributos.js";
 export * from "./schema/index.js";
 export * from "./application/ports.js";
+export { EmissaoService } from "./application/emissao.service.js";
 export {
   RegrasTributariasService,
   type AlvoDaRegra,

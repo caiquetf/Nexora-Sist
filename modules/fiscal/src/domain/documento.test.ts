@@ -68,8 +68,10 @@ describe("o ciclo de vida do documento fiscal", () => {
 
   it("do transmitido nao se adivinha: consulta-se", () => {
     // Retransmitir as cegas duplicaria o envio de um documento cujo destino
-    // ninguem sabe ainda.
-    expect(motivoDeNaoPoder("transmitido", "pendente")).toContain("Consulte a situação");
+    // ninguem sabe ainda. A volta para `pendente` existe, mas so pela consulta -
+    // ver `estadoDepoisDaConsulta`.
+    expect(motivoDeNaoPoder("transmitido", "cancelado")).toContain("Consulte a situação");
+    expect(motivoDeNaoPoder("transmitido", "inutilizado")).toContain("Consulte a situação");
   });
 
   it("so a autorizada e cancelavel", () => {

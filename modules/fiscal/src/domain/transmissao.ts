@@ -91,6 +91,35 @@ export function estadoDepoisDaTransmissao(
   }
 }
 
+/**
+ * O que a CONSULTA por chave diz sobre o estado do documento.
+ *
+ * E a saida do `indeterminado`, e a unica. O caso que so existe aqui e
+ * `inexistente`: a SEFAZ nao conhece a chave, entao a nota nunca chegou e o
+ * numero continua livre do lado de la - o documento volta para `pendente` e
+ * pode ser transmitido de novo, com o MESMO numero.
+ *
+ * Essa volta nao esta disponivel por nenhum outro caminho, e e de proposito:
+ * voltar de `transmitido` sem a prova da consulta e exatamente retransmitir as
+ * cegas.
+ */
+export function estadoDepoisDaConsulta(situacao: {
+  readonly tipo: "autorizado" | "cancelado" | "denegado" | "inexistente" | "indeterminado";
+}): EstadoDoDocumento | null {
+  switch (situacao.tipo) {
+    case "autorizado":
+      return "autorizado";
+    case "cancelado":
+      return "cancelado";
+    case "denegado":
+      return "denegado";
+    case "inexistente":
+      return "pendente";
+    case "indeterminado":
+      return null;
+  }
+}
+
 /** O resultado exige consulta pela chave antes de qualquer nova tentativa? */
 export function exigeConsulta(resultado: ResultadoDaTransmissao | ResultadoDeEvento): boolean {
   return resultado.tipo === "indeterminado";

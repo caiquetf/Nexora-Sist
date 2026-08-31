@@ -198,3 +198,88 @@ export interface EmissorFiscal {
 
 /** O token de injecao. A aplicacao liga a implementacao a ele. */
 export const EMISSOR_FISCAL = Symbol("NEXORA_EMISSOR_FISCAL");
+
+// ---------------------------------------------------------------------------
+// O que o Fiscal precisa de OUTROS modulos - e nao vai buscar
+// ---------------------------------------------------------------------------
+//
+// Um modulo nunca importa outro (MODULE_SYSTEM.md 6). Quem consome declara a
+// interface no proprio pacote; a aplicacao liga as pontas. `companies` e
+// `branches` sao do KERNEL e por isso sao lidas direto - o emitente nao passa
+// por porta nenhuma.
+
+export interface ItemDaVenda {
+  readonly productId: string;
+  readonly descricao: string;
+  readonly unidade: string;
+  readonly quantidade: string;
+  readonly valorUnitario: string;
+  readonly desconto: string;
+  readonly total: string;
+}
+
+export interface VendaParaEmitir {
+  readonly id: string;
+  readonly branchId: string;
+  readonly customerId: string;
+  readonly numero: string | null;
+  readonly emitidaEm: Date;
+  readonly itemsTotal: string;
+  readonly desconto: string;
+  readonly frete: string;
+  readonly total: string;
+  readonly itens: readonly ItemDaVenda[];
+}
+
+export interface VendasParaFiscal {
+  /**
+   * A venda pronta para virar nota, ou `null`.
+   *
+   * So a venda CONCLUIDA e emitivel: emitir de um orcamento produziria uma nota
+   * de algo que o cliente ainda nao comprou, e a nota nao se desfaz - ela se
+   * cancela, com justificativa e dentro do prazo.
+   */
+  vendaEmitivel(companyId: string, saleId: string): Promise<VendaParaEmitir | null>;
+}
+
+export interface ProdutoParaNota {
+  readonly id: string;
+  readonly sku: string;
+  readonly name: string;
+  readonly ncm: string | null;
+  readonly cest: string | null;
+  readonly origem: string | null;
+  readonly barcode: string | null;
+  readonly unitCode: string;
+}
+
+export interface CatalogoParaFiscal {
+  /** Em lote: uma consulta para a nota inteira, e nao uma por item. */
+  produtos(
+    companyId: string,
+    productIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ProdutoParaNota>>;
+}
+
+export interface DestinatarioParaNota {
+  readonly id: string;
+  readonly nome: string;
+  readonly documento: string | null;
+  readonly inscricaoEstadual: string | null;
+  readonly indicadorDeIe: "contribuinte" | "isento" | "nao_contribuinte";
+  readonly logradouro: string | null;
+  readonly numero: string | null;
+  readonly bairro: string | null;
+  readonly codigoMunicipio: string | null;
+  readonly municipio: string | null;
+  readonly uf: string | null;
+  readonly cep: string | null;
+}
+
+export interface ParceirosParaFiscal {
+  destinatario(companyId: string, partnerId: string): Promise<DestinatarioParaNota | null>;
+}
+
+export const VENDAS_PARA_FISCAL = Symbol("NEXORA_VENDAS_PARA_FISCAL");
+export const CATALOGO_PARA_FISCAL = Symbol("NEXORA_CATALOGO_PARA_FISCAL");
+export const PARCEIROS_PARA_FISCAL = Symbol("NEXORA_PARCEIROS_PARA_FISCAL");

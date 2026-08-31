@@ -135,3 +135,26 @@ describe("os codigos que dizem 'ja existe'", () => {
     }
   });
 });
+
+describe("a consulta por chave", () => {
+  it("chave que a SEFAZ nao conhece devolve o documento para pendente", async () => {
+    // A nota nunca chegou, e o numero continua livre do lado de la: da para
+    // transmitir de novo, com o MESMO numero.
+    const { estadoDepoisDaConsulta } = await import("./transmissao.js");
+    expect(estadoDepoisDaConsulta({ tipo: "inexistente" })).toBe("pendente");
+  });
+
+  it("essa volta NAO existe por nenhum outro caminho", async () => {
+    // Voltar de `transmitido` sem a prova da consulta e retransmitir as cegas.
+    const { estadoDepoisDaTransmissao } = await import("./transmissao.js");
+    expect(estadoDepoisDaTransmissao({ tipo: "indeterminado", motivo: "x" })).toBeNull();
+  });
+
+  it("a consulta resolve os demais estados de uma vez", async () => {
+    const { estadoDepoisDaConsulta } = await import("./transmissao.js");
+    expect(estadoDepoisDaConsulta({ tipo: "autorizado" })).toBe("autorizado");
+    expect(estadoDepoisDaConsulta({ tipo: "cancelado" })).toBe("cancelado");
+    expect(estadoDepoisDaConsulta({ tipo: "denegado" })).toBe("denegado");
+    expect(estadoDepoisDaConsulta({ tipo: "indeterminado" })).toBeNull();
+  });
+});
