@@ -152,6 +152,39 @@ Trocar a série para produção não pode reescrever a história das notas de
 homologação que já saíram: elas continuam sem valor fiscal, e a tela precisa
 continuar dizendo isso.
 
+## O contrato com o sidecar, e a regra que ele não pode quebrar
+
+A emissão não é escrita em Node (`ARCHITECTURE.md` §2.3): vive num contêiner
+separado, com o certificado A1 num volume só dele, alcançável apenas pela rede
+interna. `EmissorFiscal` é a única coisa que o módulo sabe sobre ele — assinar,
+transmitir, consultar, cancelar, corrigir, inutilizar.
+
+**Ausência de resposta não é falha.** Tempo esgotado, conexão recusada, 502 do
+proxy, JSON ilegível, situação desconhecida: tudo volta como
+`{ tipo: "indeterminado" }`, porque do outro lado a nota **pode** ter sido
+autorizada.
+
+É o defeito clássico de integração fiscal, e ele custa nota duplicada: o código
+lê o silêncio como falha, alguém manda de novo, e agora há duas notas para a
+mesma venda — a segunda só sai com cancelamento, justificativa e dentro do prazo.
+
+Por isso `indeterminado` é um resultado de primeira classe, e não um `catch` no
+chamador: um erro lançado convida ao retry, e o retry é exatamente o que não pode
+acontecer. A única saída é **consultar pela chave**. Dezessete casos cobrem cada
+forma de não-resposta contra um servidor HTTP de verdade, e a garantia foi
+conferida por sabotagem.
+
+Lançar continua certo para o que nunca chegou à SEFAZ — corpo malformado,
+documento sem itens. Esses são defeito nosso.
+
+### O runtime ainda não está escolhido, e isso é deliberado
+
+O contrato está fechado; o runtime é troca de contêiner. A recomendação é **.NET
+8** (assinatura XMLDSig na biblioteca padrão, cauda longa de contingência e
+eventos mais coberta, binário auto-contido), mas ela não deve ser tomada por
+leitura de documentação: pede duas semanas de teste contra a homologação da SEFAZ
+da UF do primeiro cliente. O raciocínio inteiro está em `ARCHITECTURE.md` §2.3.1.
+
 ## O que este módulo não faz
 
 **Não decide a alíquota.** Ele recebe a regra pronta e aplica. Qual regra vale
@@ -160,8 +193,8 @@ tributária — outra fatia, e outro tipo de erro.
 
 ## Pendente
 
-- Borda HTTP e tela da regra tributária
-- Schema: documento, itens, eventos e série
-- `FiscalDocumentPort` e o adaptador do sidecar — **o runtime (Python ×
-  .NET/ACBr) ainda não está decidido**; `ARCHITECTURE.md` §2.3 fixou o formato e
-  deixou o runtime para esta fase.
+- Borda HTTP e telas do módulo (é o que falta para ele deixar de ser código
+  inalcançável e virar produto)
+- O sidecar em si, e a escolha do runtime
+- Emissão de verdade: montar o documento a partir de uma venda, numerar,
+  transmitir e registrar o evento

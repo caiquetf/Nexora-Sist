@@ -106,6 +106,24 @@ const envSchema = z.object({
    * licenca. O boot recusa esta variavel quando NODE_ENV=production.
    */
   LICENSE_PUBLIC_KEYS: z.string().optional(),
+
+  /**
+   * Endereco INTERNO do sidecar fiscal (ARCHITECTURE.md 2.3).
+   *
+   * Vazio = emissao desligada, que e o estado de quem ainda nao contratou o
+   * fiscal - e nao uma falha. O sidecar nunca publica porta no host: ele existe
+   * so na rede interna do compose, porque e ele que guarda o certificado A1.
+   */
+  FISCAL_SIDECAR_URL: z.string().optional(),
+
+  /**
+   * Quanto esperar pelo sidecar, em milissegundos.
+   *
+   * Generoso de proposito: a SEFAZ e lenta em horario de pico, e um limite
+   * curto transforma emissao que teria dado certo em "nao sei" - que custa uma
+   * consulta e a atencao de quem esta com o cliente na frente.
+   */
+  FISCAL_SIDECAR_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
 });
 
 export type Env = z.infer<typeof envSchema>;

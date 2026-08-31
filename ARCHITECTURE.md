@@ -111,12 +111,69 @@ módulo de vendas. Consequências fixadas agora:
 - O sidecar **nunca** publica porta no host: só a rede interna do Compose.
 - O certificado A1/A3 do cliente vive em volume do sidecar, no ambiente do
   cliente, e nunca transita para o fabricante (`LICENSING.md` §2).
-- Runtime do sidecar (Python ou .NET/ACBr) fica em aberto até a Fase 11; a
-  fronteira é HTTP, então a escolha não contamina o restante da arquitetura.
+- Runtime do sidecar (Python ou .NET/ACBr): ver §2.3.1.
 
 Isso é a única exceção deliberada ao monólito modular, e ela é justificada: não é
 separação por moda arquitetural, é separação por incompatibilidade de ecossistema
 de runtime.
+
+#### 2.3.1 O runtime do sidecar — o contrato primeiro, a escolha depois
+
+**Decidido em 2026-08-31: o contrato está fechado; o runtime não, e por escolha.**
+
+A `EmissorFiscal` (`modules/fiscal/src/application/ports.ts`) já existe, com
+adaptador HTTP e 17 casos cobrindo cada forma de falha. Isso é o que precisava
+ser decidido: a fronteira. O runtime atrás dela é uma troca de contêiner.
+
+**Recomendação: .NET 8 com uma biblioteca DF-e mantida, e não Python.** Três
+razões, em ordem de peso:
+
+1. **Assinatura é onde integração fiscal quebra.** XMLDSig com certificado
+   ICP-Brasil A1 é implementado na biblioteca padrão do .NET (`SignedXml`,
+   `X509Certificate2` lendo PKCS#12 direto). Em Python o caminho passa por
+   `signxml` + `cryptography`, que funcionam mas deixam mais decisões
+   criptográficas na nossa mão — e é exatamente a parte em que errar produz
+   rejeição que não fala de assinatura.
+2. **A cauda longa é o custo real.** Contingência, eventos, NFC-e com suas
+   variações por UF, e uma nota técnica nova por semestre. O ecossistema
+   Delphi/.NET carrega essa cauda há mais tempo, e é para não reescrevê-la que
+   o sidecar existe.
+3. **Empacotamento.** Um binário auto-contido num contêiner, sem interpretador
+   nem dependências nativas de sistema para casar.
+
+**O que pesaria para o outro lado:** se você ou quem for manter isso for muito
+mais produtivo em Python, isso vale mais do que os três pontos acima juntos —
+o sidecar é o componente que mais vai receber manutenção regulatória, e um
+runtime que ninguém depura confortavelmente é pior do que um menos maduro.
+
+**Esta escolha não está tomada, e não deve ser tomada por leitura de
+documentação.** O que ela pede é um teste de campo, contra o ambiente de
+homologação da SEFAZ da UF do primeiro cliente: emitir, cancelar, corrigir e
+inutilizar uma nota real em homologação, com cada candidato, cronometrado. Duas
+semanas resolvem, e é o único jeito de saber qual biblioteca ainda é mantida de
+verdade — informação que envelhece rápido e que nenhuma análise de escrivaninha
+entrega.
+
+**O que já é definitivo, independentemente do runtime:**
+
+- O sidecar **não numera**. A chave chega montada, porque o número vem da
+  sequência sem lacuna do banco (`fiscal_documents`). Deixar o sidecar numerar
+  tiraria a numeração de onde ela é garantida.
+- O sidecar **não decide imposto**. Ele recebe os valores já calculados e
+  gravados; a regra tributária é do módulo.
+- Ausência de resposta **nunca** vira falha. Ver abaixo.
+
+##### A regra que o adaptador não pode quebrar
+
+`transmitir`, `cancelar`, `corrigir` e `inutilizar` não lançam quando a resposta
+não chega. Tempo esgotado, conexão recusada, 502 do proxy, JSON ilegível,
+situação desconhecida: tudo vira `{ tipo: "indeterminado" }`, porque do outro
+lado a nota **pode** ter sido autorizada.
+
+É o defeito clássico de integração fiscal: o código lê o silêncio como falha,
+alguém manda de novo, e agora há duas notas para a mesma venda — e a segunda só
+sai com cancelamento, justificativa e dentro do prazo. A única saída de
+`indeterminado` é **consultar pela chave**, nunca reenviar.
 
 ### 2.4 Ressalva 2 — Drizzle, não Prisma
 

@@ -575,12 +575,23 @@ DISTINCT`: sem as duas, duas regras empatariam e o imposto sairia de uma delas
   situação, e a unicidade inclui a filial. Três garantias verificadas por
   sabotagem. 52 casos novos, 120 no módulo.
 
-- **Em aberto: o runtime do sidecar.** `ARCHITECTURE.md` §2.3 decidiu o formato
-  (contêiner separado, HTTP interno, certificado em volume do sidecar) e deixou
-  Python × .NET/ACBr para esta fase. A decisão não bloqueia as fatias de
-  domínio: CFOP, CST/CSOSN e o cálculo dos tributos são independentes dela, e
-  ela só precisa estar tomada quando o adaptador da `FiscalDocumentPort` for
-  escrito.
+- **A porta do sidecar (concluída).** `EmissorFiscal` e o adaptador HTTP, com a
+  regra que o define: **ausência de resposta nunca vira falha**. Tempo esgotado,
+  502, JSON ilegível e situação desconhecida voltam como `indeterminado`, porque
+  do outro lado a nota pode ter sido autorizada — ler o silêncio como falha é o
+  defeito que duplica nota. 17 casos contra um servidor HTTP de verdade,
+  verificados por sabotagem.
+
+- **O runtime do sidecar: recomendado, não decidido.** A recomendação é .NET 8, e
+  o raciocínio está em `ARCHITECTURE.md` §2.3.1 — junto com o que pesaria para
+  Python e com o teste de campo que a decisão pede (duas semanas contra a
+  homologação da SEFAZ da UF do primeiro cliente). O contrato já está fechado,
+  então trocar de runtime é trocar de contêiner.
+
+- **Falta para a Fase 11 fechar:** montar o documento a partir de uma venda,
+  numerar, transmitir e registrar o evento; a borda HTTP e as telas; e o sidecar
+  em si. Hoje o módulo ainda **não está registrado** em `installed.ts` — o código
+  existe, testado, e não é alcançável pela aplicação.
 
 ---
 
