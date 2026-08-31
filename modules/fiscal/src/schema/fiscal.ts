@@ -1,6 +1,22 @@
 import { sql } from "drizzle-orm";
-import { boolean, integer, pgTable, varchar } from "drizzle-orm/pg-core";
-import { auditColumns, companies, idRef, primaryId, rate } from "@nexora/core";
+import { boolean, integer, pgTable, text, varchar } from "drizzle-orm/pg-core";
+import {
+  auditColumns,
+  branches,
+  companies,
+  idRef,
+  instant,
+  money,
+  primaryId,
+  quantity,
+  rate,
+} from "@nexora/core";
+import type {
+  AmbienteFiscal,
+  EstadoDoDocumento,
+  ModeloFiscal,
+  TipoDeEvento,
+} from "../domain/documento.js";
 
 /**
  * A regra tributaria: a tabela que decide o imposto.
@@ -67,3 +83,174 @@ function sqlDaEspecificidade() {
     (CASE WHEN "operation"         IS NULL THEN 0 ELSE  1 END)
   `;
 }
+
+/**
+ * A serie de numeracao fiscal.
+ *
+ * Uma por (filial, modelo, serie). O `environment` aqui e a configuracao de
+ * HOJE; o do documento e o fato daquela emissao - ver a migration 0002.
+ */
+export const fiscalSeries = pgTable("fiscal_series", {
+  id: primaryId(),
+  companyId: idRef("company_id")
+    .notNull()
+    .references(() => companies.id),
+  branchId: idRef("branch_id")
+    .notNull()
+    .references(() => branches.id),
+
+  model: varchar("model", { length: 2 }).notNull().$type<ModeloFiscal>(),
+  series: integer("series").notNull(),
+  environment: varchar("environment", { length: 1 }).notNull().$type<AmbienteFiscal>(),
+  isActive: boolean("is_active").notNull().default(true),
+
+  /** Prazo de cancelamento em horas. Vem da UF, e nao do software. */
+  cancelWindowHours: integer("cancel_window_hours").notNull().default(24),
+
+  ...auditColumns,
+});
+
+/**
+ * O documento fiscal.
+ *
+ * Totais e tributos sao FATO da emissao, e nao valor derivado: uma regra
+ * tributaria corrigida amanha nao muda o imposto de uma nota autorizada ontem.
+ */
+export const fiscalDocuments = pgTable("fiscal_documents", {
+  id: primaryId(),
+  companyId: idRef("company_id")
+    .notNull()
+    .references(() => companies.id),
+  branchId: idRef("branch_id")
+    .notNull()
+    .references(() => branches.id),
+  seriesId: idRef("series_id").notNull(),
+
+  model: varchar("model", { length: 2 }).notNull().$type<ModeloFiscal>(),
+  series: integer("series").notNull(),
+  /** Nulo apenas em rascunho: numerar um rascunho gastaria numero. */
+  number: integer("number"),
+  environment: varchar("environment", { length: 1 }).notNull().$type<AmbienteFiscal>(),
+
+  status: varchar("status", { length: 20 })
+    .notNull()
+    .$type<EstadoDoDocumento>()
+    .default("rascunho"),
+
+  accessKey: varchar("access_key", { length: 44 }),
+  numericCode: varchar("numeric_code", { length: 8 }),
+
+  customerId: idRef("customer_id"),
+  customerName: text("customer_name"),
+  customerDocument: varchar("customer_document", { length: 20 }),
+
+  issuedAt: instant("issued_at"),
+  authorizedAt: instant("authorized_at"),
+
+  protocol: varchar("protocol", { length: 20 }),
+  sefazStatus: varchar("sefaz_status", { length: 4 }),
+  sefazMessage: text("sefaz_message"),
+  xml: text("xml"),
+
+  origin: varchar("origin", { length: 20 }),
+  originId: idRef("origin_id"),
+
+  itemsTotal: money("items_total").notNull(),
+  discountTotal: money("discount_total").notNull(),
+  freightTotal: money("freight_total").notNull(),
+  insuranceTotal: money("insurance_total").notNull(),
+  otherTotal: money("other_total").notNull(),
+  icmsBaseTotal: money("icms_base_total").notNull(),
+  icmsTotal: money("icms_total").notNull(),
+  icmsStTotal: money("icms_st_total").notNull(),
+  fcpTotal: money("fcp_total").notNull(),
+  ipiTotal: money("ipi_total").notNull(),
+  pisTotal: money("pis_total").notNull(),
+  cofinsTotal: money("cofins_total").notNull(),
+  documentTotal: money("document_total").notNull(),
+
+  ...auditColumns,
+});
+
+/** Uma linha da nota, com o imposto DELA calculado na emissao. */
+export const fiscalDocumentItems = pgTable("fiscal_document_items", {
+  id: primaryId(),
+  companyId: idRef("company_id")
+    .notNull()
+    .references(() => companies.id),
+  documentId: idRef("document_id").notNull(),
+  lineNumber: integer("line_number").notNull(),
+
+  productId: idRef("product_id"),
+  productCode: varchar("product_code", { length: 60 }).notNull(),
+  description: text("description").notNull(),
+  ncm: varchar("ncm", { length: 8 }),
+  cest: varchar("cest", { length: 7 }),
+  unit: varchar("unit", { length: 6 }).notNull(),
+  barcode: varchar("barcode", { length: 20 }),
+
+  cfop: varchar("cfop", { length: 4 }).notNull(),
+  quantity: quantity("quantity").notNull(),
+  unitPrice: money("unit_price").notNull(),
+  lineTotal: money("line_total").notNull(),
+  discount: money("discount").notNull(),
+  freight: money("freight").notNull(),
+  insurance: money("insurance").notNull(),
+  other: money("other").notNull(),
+
+  taxOrigin: varchar("tax_origin", { length: 1 }).notNull(),
+  icmsSituation: varchar("icms_situation", { length: 3 }).notNull(),
+
+  icmsBase: money("icms_base").notNull(),
+  icmsRate: rate("icms_rate").notNull(),
+  icmsValue: money("icms_value").notNull(),
+  fcpBase: money("fcp_base").notNull(),
+  fcpValue: money("fcp_value").notNull(),
+  icmsStBase: money("icms_st_base").notNull(),
+  icmsStValue: money("icms_st_value").notNull(),
+  ipiBase: money("ipi_base").notNull(),
+  ipiRate: rate("ipi_rate").notNull(),
+  ipiValue: money("ipi_value").notNull(),
+  pisBase: money("pis_base").notNull(),
+  pisValue: money("pis_value").notNull(),
+  cofinsBase: money("cofins_base").notNull(),
+  cofinsValue: money("cofins_value").notNull(),
+
+  createdAt: instant("created_at")
+    .notNull()
+    .default(sql`now()`),
+  updatedAt: instant("updated_at")
+    .notNull()
+    .default(sql`now()`),
+});
+
+/**
+ * O que a SEFAZ respondeu, em ordem.
+ *
+ * Append-only garantido por gatilho: reescrever um evento apagaria a prova de
+ * que ele aconteceu, e e essa prova que a fiscalizacao pede.
+ */
+export const fiscalEvents = pgTable("fiscal_events", {
+  id: primaryId(),
+  companyId: idRef("company_id")
+    .notNull()
+    .references(() => companies.id),
+  documentId: idRef("document_id").notNull(),
+
+  kind: varchar("kind", { length: 30 }).notNull().$type<TipoDeEvento>(),
+  sequence: integer("sequence").notNull().default(1),
+
+  protocol: varchar("protocol", { length: 20 }),
+  sefazStatus: varchar("sefaz_status", { length: 4 }),
+  sefazMessage: text("sefaz_message"),
+  reason: text("reason"),
+  xml: text("xml"),
+
+  occurredAt: instant("occurred_at")
+    .notNull()
+    .default(sql`now()`),
+  createdAt: instant("created_at")
+    .notNull()
+    .default(sql`now()`),
+  createdBy: idRef("created_by"),
+});

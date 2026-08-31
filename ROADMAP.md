@@ -567,6 +567,14 @@ DISTINCT`: sem as duas, duas regras empatariam e o imposto sairia de uma delas
   verificados por sabotagem. Sem vigência por data, e o porquê está no
   `README.md` do módulo. Falta a borda HTTP e a tela.
 
+- **Documento fiscal (concluído).** Documento, itens, eventos e série, com o
+  ciclo de vida completo (rascunho → pendente → transmitido → autorizado /
+  rejeitado / denegado, mais cancelamento e inutilização) e a chave de acesso de
+  44 dígitos com dígito verificador. A regra que desenha tudo: **o número não
+  volta** — a linha numerada não é apagada, o índice único não filtra por
+  situação, e a unicidade inclui a filial. Três garantias verificadas por
+  sabotagem. 52 casos novos, 120 no módulo.
+
 - **Em aberto: o runtime do sidecar.** `ARCHITECTURE.md` §2.3 decidiu o formato
   (contêiner separado, HTTP interno, certificado em volume do sidecar) e deixou
   Python × .NET/ACBr para esta fase. A decisão não bloqueia as fatias de

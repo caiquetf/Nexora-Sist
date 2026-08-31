@@ -107,6 +107,51 @@ Não quebra documento antigo: o imposto calculado é gravado no documento como
 **fato daquela emissão**, e não recalculado na leitura. Trocar a alíquota hoje
 não mexe na nota de ontem.
 
+## O documento fiscal: o número não volta
+
+Assim que um documento existe com número, aquele número é dele **para sempre** —
+rejeitado, denegado ou cancelado. A numeração é sem lacuna por exigência legal, e
+o buraco só é aceito quando existe uma **inutilização** registrada junto à SEFAZ
+dizendo que aquele número nunca virou nota.
+
+Três consequências, todas no banco:
+
+1. **A linha do documento não é apagada.** Um gatilho recusa o `DELETE` de
+   qualquer documento numerado — rascunho pode sumir, porque nunca teve número.
+   A linha é a prova de onde o número foi parar.
+2. **O índice único do número não filtra por situação.** Um índice parcial que
+   ignorasse cancelada deixaria o número ser reemitido, e a SEFAZ recusaria a
+   segunda com um código que não fala de numeração.
+3. **A unicidade inclui a filial.** Sem ela, a primeira nota da segunda loja
+   colide com a primeira da matriz — o defeito 4.1 do `CLAUDE.md`, que já travou
+   cinco séries de três módulos. Aqui seria pior: a filial ficaria sem conseguir
+   emitir, e emitir é faturar.
+
+As três foram conferidas **por sabotagem**.
+
+### O rejeitado volta com o mesmo número
+
+É o caminho legal do documento recusado: corrigir e retransmitir. Emitir outro
+deixaria o número anterior sem destino.
+
+### A denegada não se cancela nem se inutiliza
+
+O caso que mais gera tentativa errada. A nota nunca foi autorizada, então não há
+o que cancelar; e para a SEFAZ o número **já consta como usado**, então também
+não se inutiliza. A frase de recusa diz isso e manda emitir outra.
+
+### O prazo de cancelamento vem da UF
+
+24 horas na maioria dos estados, diferente em alguns — é coluna da série, não
+constante no código. Fixá-lo aceitaria um cancelamento vencido em algum estado, e
+aí a SEFAZ recusa **depois** de o operador já ter avisado o cliente.
+
+### O ambiente é gravado na nota, não só na série
+
+Trocar a série para produção não pode reescrever a história das notas de
+homologação que já saíram: elas continuam sem valor fiscal, e a tela precisa
+continuar dizendo isso.
+
 ## O que este módulo não faz
 
 **Não decide a alíquota.** Ele recebe a regra pronta e aplica. Qual regra vale
