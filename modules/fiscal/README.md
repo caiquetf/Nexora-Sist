@@ -235,6 +235,45 @@ lacuna na numeração que a fiscalização cobra, e que só se fecha com inutili
 formal. Hoje o serviço checa `number !== null` antes de qualquer coisa e reabre o
 documento com o número que ele já tem. Verificado por sabotagem.
 
+## Como se configura o fiscal
+
+Três coisas, nesta ordem, e o sistema recusa emitir enquanto faltar qualquer uma
+delas — sempre com a frase que diz o que fazer:
+
+1. **O emitente**, em Empresa e filiais: CNPJ, inscrição estadual, endereço com
+   código do IBGE e UF. A chave de acesso carrega UF e CNPJ; sem eles ela não se
+   monta.
+2. **A série** (`POST /fiscal/series`). Nasce em **homologação** de propósito —
+   uma série que nascesse em produção emitiria nota com valor fiscal no primeiro
+   teste de quem está conhecendo o sistema.
+3. **A regra tributária** (`POST /fiscal/tax-rules`). É a única das três que o
+   semeador de demonstração **não** preenche, e isso é decisão: alíquota é
+   assunto do contador do cliente, e um "18% para tudo" semeado aqui atravessaria
+   a conferência sem ninguém olhar e sobreviveria até a produção — imposto errado
+   numa nota autorizada é cobrado depois, com multa.
+
+### O que a rota de série NÃO deixa mudar, e por quê
+
+Depois de criada, mudam três campos: ambiente, prazo de cancelamento e
+ligado/desligado. Modelo e número da série ficam de fora — trocá-los numa linha
+que já emitiu faria os documentos antigos apontarem para uma série que não é a
+deles, e a chave de acesso já gravada, que carrega a série dentro dela, passaria
+a discordar do cadastro. Série errada se **desativa**, e cria-se outra.
+
+O próximo número não está lá, e nunca vai estar: a numeração mora em
+`document_sequences`, com trava de linha e sem lacuna. Uma rota que a ajustasse
+seria um botão para abrir buraco na numeração fiscal — e buraco só é aceito com
+inutilização registrada junto à SEFAZ. Há um caso que lê o catálogo do banco e
+reprova se aparecer coluna de número nesta tabela.
+
+### Como estas rotas apareceram
+
+Uma conferência de integridade (`pnpm nexora:conferir`) tentou emitir uma nota e
+não conseguiu: não havia série, e **não havia como criar uma**. O módulo tinha
+tela, permissão e rota de emissão — e a permissão `fiscal.rule.manage`, cujo
+rótulo é "Configurar regras tributárias", protegia apenas um `GET`. Configurar o
+fiscal exigia `INSERT` manual no banco, que não é auditável nem repetível.
+
 ## As quatro permissões, e por que os pisos são diferentes
 
 | Permissão                | Piso                             |

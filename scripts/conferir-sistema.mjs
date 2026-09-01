@@ -393,11 +393,14 @@ async function main() {
     }
   } else {
     notaId = emissao.dados.id;
+    // `== null` cobre `null` E `undefined`: o resumo do rascunho OMITE o campo
+    // em vez de traze-lo nulo, e comparar com a string "null" acusaria defeito
+    // onde ha apenas uma forma diferente de dizer "nao tem numero".
     conferir(
       "venda -> nota",
       "a nota nasce sem numero (rascunho)",
-      "null",
-      String(emissao.dados.number),
+      "true",
+      String(emissao.dados.number == null),
       "Numero so na transmissao: numerar um rascunho consome numero que pode nunca virar nota.",
     );
 

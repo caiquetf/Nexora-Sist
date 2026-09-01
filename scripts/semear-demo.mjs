@@ -113,6 +113,36 @@ async function main() {
   const matriz = filiais[0];
   passo(`filial: ${matriz.name} (${matriz.code})`);
 
+  // O EMITENTE: sem ele nao ha emissao.
+  //
+  // A chave de acesso da NF-e carrega UF, CNPJ, modelo, serie e numero. Sem UF
+  // e CNPJ na filial ela nao se monta, e a emissao recusa - com a frase certa,
+  // mas recusa. Preencher aqui e o que separa "o modulo fiscal existe" de "da
+  // para emitir uma nota de teste".
+  //
+  // Dados de FICCAO, de proposito: CNPJ e IE que nao pertencem a ninguem, e o
+  // ambiente da serie e homologacao. Uma demonstracao com documento real de
+  // empresa real seria dado de terceiro num banco de teste.
+  await api(`/companies/current/branches/${matriz.id}`, {
+    metodo: "PATCH",
+    corpo: {
+      document: "11222333000181",
+      stateRegistration: "1234567890",
+      street: "Rua da Demonstracao",
+      number: "100",
+      district: "Centro",
+      city: "Sao Paulo",
+      state: "SP",
+      cityCode: "3550308",
+      zipCode: "01001000",
+      cnae: "4711302",
+    },
+  }).catch((erro) => {
+    passo(`emitente nao preenchido: ${erro.message}`);
+    return null;
+  });
+  passo("emitente da matriz preenchido (dados de ficcao, para homologacao)");
+
   // ---------------------------------------------------------------------
   // Cadastros
   // ---------------------------------------------------------------------
@@ -252,6 +282,78 @@ async function main() {
   passo("saldo inicial lancado para todos os produtos");
 
   // ---------------------------------------------------------------------
+  // Financeiro: o plano de contas e as contas padrao
+  // ---------------------------------------------------------------------
+  //
+  // ISTO NAO E ENFEITE DA DEMONSTRACAO. Sem as contas padrao configuradas, a
+  // venda acontece e NAO gera titulo - por desenho, porque derrubar a venda
+  // porque a contabilidade nao foi configurada seria o modulo errado dando a
+  // palavra final. O `doctor` aponta a venda sem titulo depois.
+  //
+  // O efeito para quem instala e testa: ele vende, e o faturamento nao aparece
+  // no Financeiro. O sistema esta certo e a experiencia e pessima - a pessoa
+  // procura defeito onde ha instalacao incompleta. Uma conferencia de
+  // integridade encontrou exatamente isso.
+  //
+  // O plano abaixo e o MINIMO que faz a venda chegar ao caixa. Nao pretende ser
+  // um plano contabil de verdade: o do cliente vem do contador dele, e as
+  // contas padrao sao reapontadas na tela do Financeiro.
+  const PLANO = [
+    { code: "1.1.1", name: "Caixa e bancos", kind: "asset", papel: "caixa" },
+    { code: "1.1.2", name: "Clientes", kind: "asset", papel: "clientes" },
+    { code: "1.1.3", name: "Estoque", kind: "asset", papel: "estoque" },
+    { code: "2.1.1", name: "Fornecedores", kind: "liability", papel: "fornecedores" },
+    { code: "3.1.1", name: "Receita de vendas", kind: "revenue", papel: "receitaDeVendas" },
+  ];
+
+  const contas = {};
+  for (const conta of PLANO) {
+    const criada = await api("/finance/accounts", {
+      metodo: "POST",
+      corpo: { code: conta.code, name: conta.name, kind: conta.kind },
+    }).catch((erro) => {
+      passo(`conta ${conta.code} nao criada: ${erro.message}`);
+      return null;
+    });
+    if (criada) contas[conta.papel] = criada.id;
+  }
+
+  if (Object.keys(contas).length === PLANO.length) {
+    await api("/finance/preferences/accounts", { metodo: "POST", corpo: contas });
+    passo("plano de contas e contas padrao configurados: a venda chega ao Financeiro");
+  } else {
+    passo("AVISO: contas padrao incompletas - a venda nao vai gerar titulo");
+  }
+
+  // ---------------------------------------------------------------------
+  // Fiscal: a serie
+  // ---------------------------------------------------------------------
+  //
+  // Sem serie nao ha emissao. Ela nasce em HOMOLOGACAO (`2`): uma serie que
+  // nascesse em producao emitiria nota com valor fiscal no primeiro teste de
+  // quem esta conhecendo o sistema.
+  const serie = await api("/fiscal/series", {
+    metodo: "POST",
+    corpo: { branchId: matriz.id, model: "55", series: 1, environment: "2" },
+  }).catch((erro) => {
+    passo(`serie fiscal nao criada: ${erro.message}`);
+    return null;
+  });
+  if (serie) passo("serie fiscal 1 (modelo 55) em HOMOLOGACAO - sem valor fiscal");
+
+  // A REGRA TRIBUTARIA NAO E SEMEADA, e isso e decisao e nao esquecimento.
+  //
+  // Aliquota de ICMS e decisao do contador do cliente. Semear "18% para tudo"
+  // criaria o numero plausivel-e-errado que atravessa a conferencia sem ninguem
+  // olhar e sobrevive ate a producao - e imposto errado numa nota autorizada e
+  // cobrado depois, com multa.
+  //
+  // O sistema ja recusa emitir sem regra, com a frase que diz o que fazer. Essa
+  // recusa e o comportamento certo, e esconde-la seria trocar um aprendizado de
+  // trinta segundos por um risco fiscal.
+  passo("regra tributaria NAO semeada de proposito - ver o aviso no fim");
+
+  // ---------------------------------------------------------------------
   // PDV
   // ---------------------------------------------------------------------
   const terminal = await api("/pos/terminals", {
@@ -272,6 +374,16 @@ Pronto. Entre em http://localhost:3000
 
   usuario  ${DONO.email}
   senha    ${DONO.password}
+
+Para emitir uma nota de teste, falta UMA coisa: a regra tributaria. Ela nao e
+semeada de proposito - a aliquota e decisao do seu contador, e um numero
+plausivel semeado aqui sobreviveria ate a producao. Cadastre em
+Fiscal > Regras tributarias, ou pela API:
+
+  POST /api/v1/fiscal/tax-rules
+  {"icmsSituation":"00","icmsRate":"0.18","pisRate":"0.0165","cofinsRate":"0.076"}
+
+A serie nasce em HOMOLOGACAO: as notas emitidas nao tem valor fiscal.
 
 O deposito ja tem saldo, entao da para vender no PDV e no modulo de Vendas
 imediatamente. Para comecar de novo do zero, recrie o banco e rode isto outra

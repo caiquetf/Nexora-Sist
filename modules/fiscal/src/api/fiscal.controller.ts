@@ -1,4 +1,16 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
 import {
   Ctx,
   RequiresModule,
@@ -9,13 +21,20 @@ import {
 import type { Request } from "express";
 import { EmissaoService, type Ator } from "../application/emissao.service.js";
 import { RegrasTributariasService } from "../application/regras.service.js";
+import { SeriesService } from "../application/series.service.js";
 import {
+  atualizarSerieSchema,
   cancelamentoSchema,
+  criarSerieSchema,
   listarDocumentosSchema,
   rascunhoDeVendaSchema,
+  regraTributariaSchema,
+  type AtualizarSerieInput,
   type CancelamentoInput,
+  type CriarSerieInput,
   type ListarDocumentosQuery,
   type RascunhoDeVendaInput,
+  type RegraTributariaInput,
 } from "./fiscal.dto.js";
 
 /**
@@ -34,6 +53,7 @@ export class FiscalController {
   constructor(
     private readonly emissao: EmissaoService,
     private readonly regras: RegrasTributariasService,
+    private readonly seriesFiscais: SeriesService,
   ) {}
 
   private ator(ctx: RequestContext, req: Request): Ator {
@@ -112,9 +132,91 @@ export class FiscalController {
     return this.emissao.cancelar(this.ator(ctx, req), documentId, corpo.justificativa);
   }
 
+  // -------------------------------------------------------------------------
+  // Configuracao: series e regras tributarias
+  // -------------------------------------------------------------------------
+  //
+  // ESTAS ROTAS NASCERAM DE UMA CONFERENCIA que tentou emitir uma nota e nao
+  // conseguiu: nao havia serie, e nao havia como criar uma. O modulo tinha tela,
+  // permissao e rota de emissao - e configura-lo exigia escrever no banco a mao,
+  // que nao e auditavel nem repetivel. A permissao `fiscal.rule.manage`, cujo
+  // rotulo e "Configurar regras tributarias", protegia apenas um GET.
+
+  @Post("series")
+  @RequiresPermission("fiscal.rule.manage")
+  criarSerie(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(criarSerieSchema)) corpo: CriarSerieInput,
+    @Req() req: Request,
+  ) {
+    return this.seriesFiscais.criar(this.ator(ctx, req), corpo);
+  }
+
+  /**
+   * Muda ambiente, prazo de cancelamento e ligado/desligado - e mais nada.
+   *
+   * Modelo e numero da serie nao entram: troca-los numa linha que ja emitiu
+   * faria os documentos antigos apontarem para uma serie que nao e a deles. E o
+   * proximo numero nunca vai entrar - ele mora em `document_sequences`, sem
+   * lacuna, e uma rota que o ajustasse seria um botao para abrir buraco na
+   * numeracao fiscal.
+   */
+  @Patch("series/:seriesId")
+  @RequiresPermission("fiscal.rule.manage")
+  atualizarSerie(
+    @Ctx() ctx: RequestContext,
+    @Param("seriesId", ParseUUIDPipe) seriesId: string,
+    @Body(new ZodValidationPipe(atualizarSerieSchema)) corpo: AtualizarSerieInput,
+    @Req() req: Request,
+  ) {
+    return this.seriesFiscais.atualizar(this.ator(ctx, req), seriesId, corpo);
+  }
+
   @Get("tax-rules")
   @RequiresPermission("fiscal.rule.manage")
   listarRegras(@Ctx() ctx: RequestContext) {
     return this.regras.listar(ctx.companyId);
+  }
+
+  @Post("tax-rules")
+  @RequiresPermission("fiscal.rule.manage")
+  criarRegra(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(regraTributariaSchema)) corpo: RegraTributariaInput,
+    @Req() req: Request,
+  ) {
+    // O REGIME NAO VEM DO CONTEXTO de proposito: ele carrega identidade e
+    // permissao, e nao dado cadastral. O servico o busca da empresa.
+    return this.regras.criar(this.ator(ctx, req), corpo);
+  }
+
+  @Patch("tax-rules/:ruleId")
+  @RequiresPermission("fiscal.rule.manage")
+  atualizarRegra(
+    @Ctx() ctx: RequestContext,
+    @Param("ruleId", ParseUUIDPipe) ruleId: string,
+    @Body(new ZodValidationPipe(regraTributariaSchema)) corpo: RegraTributariaInput,
+    @Req() req: Request,
+  ) {
+    return this.regras.atualizar(this.ator(ctx, req), ruleId, corpo);
+  }
+
+  /**
+   * Remove a regra.
+   *
+   * Remover e seguro aqui, ao contrario de quase tudo neste modulo: o imposto
+   * calculado e gravado no DOCUMENTO como fato daquela emissao, e nao lido da
+   * regra na hora de imprimir. Apagar a regra de hoje nao mexe na nota de
+   * ontem.
+   */
+  @Delete("tax-rules/:ruleId")
+  @HttpCode(204)
+  @RequiresPermission("fiscal.rule.manage")
+  async removerRegra(
+    @Ctx() ctx: RequestContext,
+    @Param("ruleId", ParseUUIDPipe) ruleId: string,
+    @Req() req: Request,
+  ) {
+    await this.regras.excluir(this.ator(ctx, req), ruleId);
   }
 }

@@ -10,6 +10,7 @@ export * from "./application/ports.js";
 export * from "./api/fiscal.dto.js";
 export { FiscalModule } from "./fiscal.module.js";
 export { EmissaoService } from "./application/emissao.service.js";
+export { SeriesService } from "./application/series.service.js";
 export {
   RegrasTributariasService,
   type AlvoDaRegra,

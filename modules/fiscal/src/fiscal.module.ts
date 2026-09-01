@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { FiscalController } from "./api/fiscal.controller.js";
 import { EmissaoService } from "./application/emissao.service.js";
 import { RegrasTributariasService } from "./application/regras.service.js";
+import { SeriesService } from "./application/series.service.js";
 
 /**
  * Ponto de entrada do modulo Fiscal para o NestJS.
@@ -14,7 +15,7 @@ import { RegrasTributariasService } from "./application/regras.service.js";
  */
 @Module({
   controllers: [FiscalController],
-  providers: [EmissaoService, RegrasTributariasService],
-  exports: [EmissaoService, RegrasTributariasService],
+  providers: [EmissaoService, RegrasTributariasService, SeriesService],
+  exports: [EmissaoService, RegrasTributariasService, SeriesService],
 })
 export class FiscalModule {}

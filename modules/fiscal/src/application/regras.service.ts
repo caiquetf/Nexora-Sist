@@ -6,7 +6,13 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
-import { recordAudit, withTenantTransaction, type Database, type Executor } from "@nexora/core";
+import {
+  companies,
+  recordAudit,
+  withTenantTransaction,
+  type Database,
+  type Executor,
+} from "@nexora/core";
 import { and, asc, desc, eq, isNull, or } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import type { RegimeTributario } from "@nexora/contracts";
@@ -161,13 +167,43 @@ export class RegrasTributariasService {
     });
   }
 
+  /**
+   * O regime da empresa, quando o chamador nao o informa.
+   *
+   * A borda HTTP nao o tem: o contexto da requisicao carrega identidade e
+   * permissao, e nao dado cadastral. Buscar aqui e melhor do que acrescenta-lo
+   * ao contexto - o regime muda por decisao contabil, nao por autenticacao, e
+   * carrega-lo em todo request faria uma coluna cadastral virar parte da
+   * sessao.
+   *
+   * Transacao PROPRIA, antes da escrita: aninhar leitura dentro da transacao de
+   * escrita pegaria uma segunda conexao do pool com a primeira na mao
+   * (CLAUDE.md, defeito 2).
+   */
+  private async regimeDe(companyId: string): Promise<RegimeTributario> {
+    return withTenantTransaction(this.db, companyId, async (tx) => {
+      const [empresa] = await tx
+        .select({ taxRegime: companies.taxRegime })
+        .from(companies)
+        .where(eq(companies.id, companyId))
+        .limit(1);
+      // `3` e o regime normal: o padrao mais restritivo dos dois, porque exige
+      // CST e recusa CSOSN. Um padrao permissivo deixaria passar a situacao
+      // errada numa empresa sem regime cadastrado.
+      return (empresa?.taxRegime ?? "3") as RegimeTributario;
+    });
+  }
+
   async criar(
     ator: Ator,
     entrada: EntradaDeRegra,
-    regime: RegimeTributario,
+    regime?: RegimeTributario,
   ): Promise<RegraGravada> {
     // Dominio puro, e antes da transacao: a frase que ele devolve E o conserto.
-    const problema = conferirSituacao(regime, entrada.icmsSituation);
+    const problema = conferirSituacao(
+      regime ?? (await this.regimeDe(ator.companyId)),
+      entrada.icmsSituation,
+    );
     if (problema) throw new BadRequestException(problema);
 
     return withTenantTransaction(
@@ -204,9 +240,12 @@ export class RegrasTributariasService {
     ator: Ator,
     id: string,
     entrada: EntradaDeRegra,
-    regime: RegimeTributario,
+    regime?: RegimeTributario,
   ): Promise<RegraGravada> {
-    const problema = conferirSituacao(regime, entrada.icmsSituation);
+    const problema = conferirSituacao(
+      regime ?? (await this.regimeDe(ator.companyId)),
+      entrada.icmsSituation,
+    );
     if (problema) throw new BadRequestException(problema);
 
     return withTenantTransaction(
