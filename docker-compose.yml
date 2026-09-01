@@ -1,6 +1,23 @@
 # Ambiente de DESENVOLVIMENTO.
 # Producao usa infrastructure/docker/compose.prod.yml, onde a API nao publica
 # porta no host (ARCHITECTURE.md 3.1).
+#
+# A SEPARACAO DE PAPEIS DO BANCO VALE AQUI TAMBEM, e nao e zelo excessivo.
+#
+# Ate a Fase 12 este arquivo conectava a API como `nexora` - o POSTGRES_USER da
+# imagem, que e SUPERUSUARIO. Superusuario ignora toda policy de Row Level
+# Security em silencio, entao quem desenvolvia contra este compose desenvolvia
+# com a segunda barreira do isolamento multiempresa DESLIGADA.
+#
+# O custo nao e teorico. `CLAUDE.md` chama de "a armadilha mais frequente deste
+# repositorio": ler uma tabela protegida fora de uma transacao com escopo
+# devolve ZERO LINHAS em producao e funciona perfeitamente com superusuario. Um
+# defeito assim atravessaria toda a maquina de quem escreveu, toda a tela de
+# quem testou, e apareceria na primeira instalacao de cliente - onde a resposta
+# nao e um erro, e uma lista vazia.
+#
+# A suite de testes sempre esteve certa: ela usa `nexora_app` desde a Fase 1. Era
+# o ambiente de desenvolvimento que discordava dela.
 name: nexora-dev
 
 services:
@@ -10,10 +27,23 @@ services:
       POSTGRES_USER: nexora
       POSTGRES_PASSWORD: nexora
       POSTGRES_DB: nexora
+      # Lidas pelo script de papeis. Fixas aqui de proposito: e desenvolvimento,
+      # o banco nao sai da maquina, e senha aleatoria so faria o desenvolvedor
+      # ter de descobri-la para abrir um psql.
+      NEXORA_OWNER_PASSWORD: nexora
+      NEXORA_APP_PASSWORD: nexora
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # O MESMO script que producao usa. Roda uma vez, na primeira subida do
+      # volume: e o unico momento em que ha privilegio para criar papel.
+      #
+      # Se o volume ja existe de antes desta mudanca, os papeis NAO serao
+      # criados - o script nao roda em volume ja inicializado. Nesse caso:
+      # `docker compose down -v` e suba de novo. Em desenvolvimento, perder o
+      # banco e barato; descobrir em producao que a RLS nunca valeu, nao.
+      - ./database/scripts/bootstrap-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nexora -d nexora"]
       interval: 5s
@@ -22,6 +52,10 @@ services:
 
   # Migrations antes da API, tambem em desenvolvimento: a API recusa subir
   # contra um banco desatualizado.
+  #
+  # Como `nexora_owner`: e ele que e dono do schema e aplica DDL. A aplicacao
+  # nao tem esse direito, e e isso que faz um defeito nela nao poder desligar
+  # uma policy.
   migrate:
     build:
       context: .
@@ -29,7 +63,7 @@ services:
     command: ["node", "dist/migrate.js"]
     restart: "no"
     environment:
-      MIGRATION_DATABASE_URL: postgresql://nexora:nexora@postgres:5432/nexora
+      MIGRATION_DATABASE_URL: postgresql://nexora_owner:nexora@postgres:5432/nexora
     depends_on:
       postgres:
         condition: service_healthy
@@ -41,7 +75,9 @@ services:
     environment:
       NODE_ENV: development
       API_PORT: 3001
-      DATABASE_URL: postgresql://nexora:nexora@postgres:5432/nexora
+      # `nexora_app`: NOSUPERUSER NOBYPASSRLS. E sobre este papel que as policies
+      # agem, e e com ele que producao roda.
+      DATABASE_URL: postgresql://nexora_app:nexora@postgres:5432/nexora
     # Publicada apenas em desenvolvimento, para facilitar o teste direto da API.
     ports:
       - "3001:3001"

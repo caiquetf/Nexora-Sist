@@ -148,6 +148,62 @@ docker compose up          # postgres + api + web
 
 Interface em http://localhost:3000, API em http://localhost:3001/api/v1/health.
 
+### O banco de desenvolvimento usa os MESMOS dois papeis de producao
+
+`nexora_owner` aplica as migrations, `nexora_app` e por onde a aplicacao
+conecta, e **nenhum dos dois e superusuario**. Nao e zelo excessivo: superusuario
+ignora toda policy de Row Level Security **em silencio**, entao desenvolver como
+superusuario e desenvolver com a segunda barreira do isolamento multiempresa
+desligada — e um defeito que devolveria zero linhas em producao funcionaria
+perfeitamente na sua maquina.
+
+Ate a Fase 12 este compose conectava como superusuario. Se o seu volume do
+Postgres foi criado antes disso, os papeis nao existem nele — o script que os
+cria so roda na primeira subida do volume:
+
+```bash
+docker compose down -v     # apaga o banco de desenvolvimento
+docker compose up
+```
+
+### No Windows
+
+Rode tudo dentro do **WSL2**, e nao no PowerShell: o instalador e os scripts de
+apoio sao shell POSIX. O caminho:
+
+1. **WSL2 + Ubuntu** — `wsl --install -d Ubuntu` num PowerShell de administrador,
+   e reinicie.
+2. **Docker Desktop** com a integracao WSL2 ligada (Settings > Resources > WSL
+   integration > marque a Ubuntu).
+3. **Clone o repositorio dentro do WSL**, em `~/`, e **nao** em `/mnt/c/...`. O
+   sistema de arquivos montado do Windows e ordens de grandeza mais lento para
+   `node_modules`, e o `watch` do Next perde eventos nele.
+4. Node 22 e pnpm dentro da Ubuntu:
+   ```bash
+   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt install -y nodejs
+   corepack enable && corepack prepare pnpm@latest --activate
+   ```
+
+A interface continua em http://localhost:3000 pelo navegador do Windows: o WSL2
+publica as portas no host.
+
+### Loop rapido: so o banco em contêiner
+
+`docker compose up` reconstroi a imagem a cada mudanca de codigo, o que e lento
+para iterar. Para desenvolver de verdade, deixe apenas o Postgres no contêiner e
+rode a aplicacao direto:
+
+```bash
+docker compose up -d postgres
+pnpm build                                    # so na primeira vez
+node apps/api/dist/migrate.js                 # aplica as migrations
+pnpm dev                                      # API e interface, com recarga
+```
+
+Mudou o codigo, a pagina recarrega. `pnpm nexora:demo` popula os dados de
+demonstracao e `pnpm nexora:conferir` confere se os numeros batem entre os
+modulos.
+
 Na primeira subida a interface abre em **`/instalacao`**: ali se cria a empresa,
 a filial matriz e o primeiro usuário (owner). A rota se fecha sozinha assim que
 existe um usuário — não há como criar um segundo dono por ela.
