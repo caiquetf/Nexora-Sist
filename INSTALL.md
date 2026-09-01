@@ -125,3 +125,42 @@ docker compose -f infrastructure/docker/compose.prod.yml \
 
 `provar` restaura de verdade num banco temporário e confere a integridade. É a
 única forma de saber que o backup serve — ver o arquivo na pasta não é.
+
+---
+
+## 7. De onde vêm as imagens
+
+O instalador **não compila nada**. Ele baixa duas imagens já prontas do
+`ghcr.io/caiquetf` — `nexora-api` e `nexora-web` — e é isso que faz a instalação
+levar minutos em vez de meia hora, e não exigir Node, pnpm nem compilador na
+máquina do cliente.
+
+Quem as publica é `.github/workflows/release.yml`, disparado por uma tag `v*`:
+
+```bash
+# a tag precisa concordar com o `version` do package.json da raiz —
+# o próprio workflow reprova se não concordar
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+O workflow publica as duas imagens, e então **instala a partir delas**: sobe a
+pilha de produção rodando `infrastructure/install.sh`, o mesmo arquivo desta
+página, e cria o primeiro usuário. Uma versão só existe depois de ter sido
+instalada de uma máquina limpa.
+
+**`latest` só anda em versão estável.** O `.env` gerado pelo instalador traz
+`NEXORA_VERSION=latest`, então promover uma `v0.3.0-rc1` colocaria uma versão de
+ensaio na próxima instalação de cliente. Tags com hífen publicam com o próprio
+nome e não mexem em `latest`.
+
+Para prender um cliente a uma versão — o caminho normal em produção, porque
+`latest` muda debaixo dele na próxima subida —, edite o `.env` da instalação:
+
+```
+NEXORA_VERSION=0.2.0
+```
+
+E o que identifica de verdade o que está instalado não é a tag, é o **digest**:
+tag é apelido e pode ser reapontada. O resumo de cada publicação registra o
+digest das duas imagens, e é ele que responde "qual build este cliente tem"
+quando alguém relata um problema.
