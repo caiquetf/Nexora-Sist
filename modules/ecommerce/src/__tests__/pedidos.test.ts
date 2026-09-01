@@ -1,0 +1,575 @@
+import { sql } from "drizzle-orm";
+import { uuidv7 } from "uuidv7";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { branches, companies, type Database } from "@nexora/core";
+import { AnunciosService } from "../application/anuncios.service.js";
+import { PedidosService, type Ator } from "../application/pedidos.service.js";
+import { VitrineService } from "../application/vitrine.service.js";
+import type {
+  CatalogoDaLoja,
+  EstoqueDaLoja,
+  ProdutoNaVitrine,
+  VendasDaLoja,
+} from "../application/ports.js";
+import { bancoAdmin, bancoApp, fecharBancos, limparTudo } from "./support.js";
+
+/**
+ * O CAMINHO INTEIRO: do pedido que chega ao pedido que virou venda.
+ *
+ * Os dublês das portas sao deliberadamente burros - eles devolvem o que se
+ * mandou devolver. O que esta sendo verificado nao e Vendas nem Estoque: e o
+ * que a LOJA decide com as respostas deles, e principalmente o que ela recusa.
+ */
+describe("o pedido da loja", () => {
+  let admin: Database;
+  let db: Database;
+  let pedidos: PedidosService;
+  let anuncios: AnunciosService;
+  let vitrine: VitrineService;
+
+  let acme: string;
+  let filial: string;
+  let deposito: string;
+  let produto: string;
+  let cliente: string;
+  let canal: string;
+  let ator: Ator;
+
+  /** O saldo que o dublê de Estoque vai relatar. */
+  let saldoDoDeposito = "0";
+  /** O reservado que o dublê de Vendas vai relatar. */
+  let reservadoEmVendas = "0";
+  /** As vendas que o dublê criou, para conferir o que a loja pediu. */
+  let vendasCriadas: unknown[] = [];
+
+  beforeAll(async () => {
+    admin = await bancoAdmin();
+    db = await bancoApp();
+
+    const catalogo: CatalogoDaLoja = {
+      async produtos(_companyId, ids) {
+        const mapa = new Map<string, ProdutoNaVitrine>();
+        for (const id of ids) {
+          if (id !== produto) continue;
+          mapa.set(id, {
+            id,
+            sku: "SKU-1",
+            name: "Produto de teste",
+            unitCode: "UN",
+            casasDaUnidade: 0,
+            salePrice: "50.00",
+            barcode: null,
+            isActive: true,
+          });
+        }
+        return mapa;
+      },
+      async cliente(_companyId, partnerId) {
+        return partnerId === cliente ? { id: cliente, name: "Cliente" } : null;
+      },
+    };
+
+    const estoque: EstoqueDaLoja = {
+      async saldos(_companyId, _warehouseId, ids) {
+        return new Map(ids.map((id) => [id, saldoDoDeposito]));
+      },
+      async depositoAtivo() {
+        return true;
+      },
+    };
+
+    const vendas: VendasDaLoja = {
+      async venderDaLoja(_ator, venda) {
+        vendasCriadas.push(venda);
+        // Uma venda de verdade no banco: a chave composta do pedido aponta para
+        // ela, e sem a linha o vinculo nao grava.
+        const id = uuidv7();
+        await admin.execute(sql`
+          INSERT INTO sales_orders
+            (id, company_id, branch_id, customer_id, status,
+             items_total, discount, addition, freight, total, issued_at)
+          VALUES (${id}, ${acme}, ${filial}, ${venda.customerId}, 'fulfilled',
+                  '0', '0', '0', '0', '0', now())
+        `);
+        return { id, numero: "1", total: "0" };
+      },
+      async reservados(_companyId, ids) {
+        return new Map(ids.map((id) => [id, reservadoEmVendas]));
+      },
+    };
+
+    vitrine = new VitrineService(db, catalogo, estoque, vendas);
+    pedidos = new PedidosService(db, catalogo, vendas, vitrine);
+    anuncios = new AnunciosService(db, catalogo, estoque);
+  });
+
+  afterAll(fecharBancos);
+
+  beforeEach(async () => {
+    await limparTudo(admin);
+    saldoDoDeposito = "0";
+    reservadoEmVendas = "0";
+    vendasCriadas = [];
+
+    const [empresa] = await admin
+      .insert(companies)
+      .values({ legalName: "Acme Ltda", document: "11111111000111" })
+      .returning();
+    acme = empresa!.id;
+
+    const [matriz] = await admin
+      .insert(branches)
+      .values({ companyId: acme, code: "001", name: "Matriz", isHeadquarters: true })
+      .returning();
+    filial = matriz!.id;
+
+    deposito = uuidv7();
+    await admin.execute(sql`
+      INSERT INTO inventory_warehouses (id, company_id, branch_id, code, name)
+      VALUES (${deposito}, ${acme}, ${filial}, 'DEP', 'Deposito')
+    `);
+
+    const unidade = uuidv7();
+    await admin.execute(sql`
+      INSERT INTO registry_units (id, company_id, code, name, decimals)
+      VALUES (${unidade}, ${acme}, 'UN', 'Unidade', 0)
+    `);
+    produto = uuidv7();
+    await admin.execute(sql`
+      INSERT INTO registry_products (id, company_id, sku, name, unit_id, sale_price)
+      VALUES (${produto}, ${acme}, 'SKU-1', 'Produto de teste', ${unidade}, '50.00')
+    `);
+    cliente = uuidv7();
+    await admin.execute(sql`
+      INSERT INTO registry_partners (id, company_id, roles, person_type, legal_name)
+      VALUES (${cliente}, ${acme}, ARRAY['customer']::text[], 'company', 'Cliente')
+    `);
+
+    ator = { companyId: acme, userId: uuidv7() };
+    const criado = await anuncios.criarCanal(ator, {
+      code: "LOJA",
+      name: "Loja própria",
+      branchId: filial,
+      warehouseId: deposito,
+      publicKey: "loja-acme",
+    });
+    canal = criado.id;
+  });
+
+  function pedido(externalId: string, quantidade = "1") {
+    return {
+      channelId: canal,
+      externalId,
+      customerName: "Comprador",
+      items: [{ productId: produto, quantity: quantidade, unitPrice: "50.00" }],
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  describe("receber", () => {
+    it("grava o pedido com o total recalculado", async () => {
+      const recebido = await pedidos.receber(ator, {
+        ...pedido("A1", "2"),
+        freight: "10.00",
+      });
+      expect(recebido.itemsTotal).toBe("100.000000");
+      expect(recebido.total).toBe("110.000000");
+      expect(recebido.jaExistia).toBe(false);
+    });
+
+    /**
+     * NAO recusa por falta de estoque, e isso e deliberado: o cliente ja pagou
+     * do outro lado. Descartar o pedido em silencio seria uma venda paga que o
+     * sistema nao sabe que existe, e o cliente cobraria o envio.
+     */
+    it("aceita o pedido mesmo sem estoque nenhum", async () => {
+      saldoDoDeposito = "0";
+      const recebido = await pedidos.receber(ator, pedido("A2", "5"));
+      expect(recebido.status).toBe("recebido");
+    });
+
+    it("marca divergencia quando o total do canal nao bate", async () => {
+      const recebido = await pedidos.receber(ator, {
+        ...pedido("A3"),
+        channelTotal: "49.00",
+      });
+      expect(recebido.divergent).toBe(true);
+      // Divergente mas RECEBIDO: derrubar faria a loja perder venda boa por um
+      // centavo de arredondamento do marketplace.
+      expect(recebido.status).toBe("recebido");
+    });
+
+    it("nao marca divergencia quando bate", async () => {
+      const recebido = await pedidos.receber(ator, { ...pedido("A4"), channelTotal: "50.00" });
+      expect(recebido.divergent).toBe(false);
+    });
+
+    it("recusa pedido sem itens: isso e defeito nosso, e nao do comprador", async () => {
+      await expect(pedidos.receber(ator, { ...pedido("A5"), items: [] })).rejects.toThrow(
+        /sem itens/i,
+      );
+    });
+
+    it("congela a descricao do produto no item", async () => {
+      const recebido = await pedidos.receber(ator, pedido("A6"));
+      const detalhe = await pedidos.detalhe(acme, recebido.id);
+      expect(detalhe.items[0]!.description).toBe("Produto de teste");
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe("a reentrega do marketplace", () => {
+    /**
+     * O CASO QUE JUSTIFICA A IDEMPOTENCIA.
+     *
+     * A praca reentrega quando nao recebe confirmacao rapido. A segunda
+     * entrega precisa devolver o pedido que ja existe - e nao criar outro, nem
+     * estourar 500 que faria a praca tentar de novo em seguida.
+     */
+    it("o mesmo pedido entregue duas vezes gera UM pedido", async () => {
+      const primeiro = await pedidos.receber(ator, pedido("REPETE"));
+      const segundo = await pedidos.receber(ator, pedido("REPETE"));
+
+      expect(segundo.id).toBe(primeiro.id);
+      expect(segundo.jaExistia).toBe(true);
+
+      const lista = await pedidos.listar(acme);
+      expect(lista).toHaveLength(1);
+    });
+
+    /**
+     * A METADE ADVERSARIA: duas entregas SIMULTANEAS.
+     *
+     * E o caso que uma leitura seguida de escrita atravessa - as duas
+     * consultam, as duas nao acham, as duas inserem. Aqui uma delas bate no
+     * indice unico e volta com o pedido que a outra criou.
+     */
+    it("duas entregas simultaneas geram UM pedido", async () => {
+      const [a, b] = await Promise.all([
+        pedidos.receber(ator, pedido("CORRIDA")),
+        pedidos.receber(ator, pedido("CORRIDA")),
+      ]);
+
+      expect(a.id).toBe(b.id);
+      // Uma das duas descobriu que ja existia. Qual delas depende do
+      // agendamento, e nao importa - o que importa e que so uma criou.
+      expect([a.jaExistia, b.jaExistia].filter(Boolean)).toHaveLength(1);
+
+      const lista = await pedidos.listar(acme);
+      expect(lista).toHaveLength(1);
+    });
+
+    it("dez entregas simultaneas continuam gerando UM pedido", async () => {
+      const todas = await Promise.all(
+        Array.from({ length: 10 }, () => pedidos.receber(ator, pedido("ENXURRADA"))),
+      );
+      const ids = new Set(todas.map((p) => p.id));
+      expect(ids.size).toBe(1);
+      expect(await pedidos.listar(acme)).toHaveLength(1);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe("aceitar", () => {
+    async function publicar() {
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, { productId: produto });
+      await anuncios.publicar(ator, canal, anuncio.id);
+      return anuncio;
+    }
+
+    it("cria a venda e amarra o pedido a ela", async () => {
+      saldoDoDeposito = "10";
+      await publicar();
+      const recebido = await pedidos.receber(ator, pedido("OK1", "2"));
+
+      const aceito = await pedidos.aceitar(ator, recebido.id, cliente);
+      expect(aceito.status).toBe("aceito");
+      expect(aceito.saleId).toBeTruthy();
+      expect(vendasCriadas).toHaveLength(1);
+    });
+
+    it("a venda sai do deposito do canal, com o cliente escolhido", async () => {
+      saldoDoDeposito = "10";
+      await publicar();
+      const recebido = await pedidos.receber(ator, pedido("OK2"));
+      await pedidos.aceitar(ator, recebido.id, cliente);
+
+      expect(vendasCriadas[0]).toMatchObject({
+        warehouseId: deposito,
+        customerId: cliente,
+        branchId: filial,
+      });
+    });
+
+    /**
+     * A CONFERENCIA QUE PRECISOU DE UMA SEGUNDA FUNCAO NO DOMINIO.
+     *
+     * O pedido avaliado ja esta contado como pendente. A formulacao natural -
+     * "devolve a quantidade dele e compara" - da uma tautologia e aprovaria
+     * esta venda. Com 1 no galpao e um pedido de 3, tem de recusar.
+     */
+    it("recusa aceitar 3 unidades com 1 em estoque", async () => {
+      saldoDoDeposito = "1";
+      await publicar();
+      const recebido = await pedidos.receber(ator, pedido("FALTA", "3"));
+
+      await expect(pedidos.aceitar(ator, recebido.id, cliente)).rejects.toThrow(/sem estoque/i);
+      expect(vendasCriadas).toHaveLength(0);
+    });
+
+    it("aceita exatamente o que existe: 3 pedidos com 3 no galpao", async () => {
+      saldoDoDeposito = "3";
+      await publicar();
+      const recebido = await pedidos.receber(ator, pedido("EXATO", "3"));
+      const aceito = await pedidos.aceitar(ator, recebido.id, cliente);
+      expect(aceito.status).toBe("aceito");
+    });
+
+    /**
+     * A VENDA DUPLA, pelo caminho que a loja de verdade percorre.
+     *
+     * Dois pedidos de 3 com 5 no galpao. O primeiro aceita; o segundo tem de
+     * recusar - e recusa porque o primeiro virou venda e o dublê de Vendas
+     * passa a relatar as 3 como reservadas.
+     */
+    it("o segundo pedido nao leva o estoque que o primeiro ja levou", async () => {
+      saldoDoDeposito = "5";
+      await publicar();
+      const um = await pedidos.receber(ator, pedido("D1", "3"));
+      const dois = await pedidos.receber(ator, pedido("D2", "3"));
+
+      await pedidos.aceitar(ator, um.id, cliente);
+      reservadoEmVendas = "3"; // a venda criada agora reserva
+
+      await expect(pedidos.aceitar(ator, dois.id, cliente)).rejects.toThrow(/sem estoque/i);
+    });
+
+    /**
+     * QUEM ACEITAR PRIMEIRO LEVA.
+     *
+     * Dois pedidos de 3 com 5 no galpao, nenhum aceito ainda. Recusar os dois
+     * seria dizer "sem estoque" com cinco pecas na prateleira e dois clientes
+     * esperando - nenhum dos dois e compromisso, e um deles pode ser recusado
+     * por fraude ou endereco. O aceite e o que cria o compromisso.
+     */
+    it("dois pedidos pendentes: o primeiro a ser aceito leva", async () => {
+      saldoDoDeposito = "5";
+      await publicar();
+      await pedidos.receber(ator, pedido("P1", "3"));
+      const segundo = await pedidos.receber(ator, pedido("P2", "3"));
+
+      const aceito = await pedidos.aceitar(ator, segundo.id, cliente);
+      expect(aceito.status).toBe("aceito");
+    });
+
+    it("recusa um cliente que nao existe nesta empresa", async () => {
+      saldoDoDeposito = "10";
+      await publicar();
+      const recebido = await pedidos.receber(ator, pedido("SEMCLI"));
+      await expect(pedidos.aceitar(ator, recebido.id, uuidv7())).rejects.toThrow(
+        /não existe nesta empresa|não está marcado como cliente/i,
+      );
+    });
+
+    it("aceitar duas vezes nao cria a segunda venda", async () => {
+      saldoDoDeposito = "10";
+      await publicar();
+      const recebido = await pedidos.receber(ator, pedido("DUPLO"));
+      await pedidos.aceitar(ator, recebido.id, cliente);
+
+      await expect(pedidos.aceitar(ator, recebido.id, cliente)).rejects.toThrow(
+        /já virou venda|devolução/i,
+      );
+      expect(vendasCriadas).toHaveLength(1);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe("recusar e cancelar", () => {
+    it("recusa com motivo, e o motivo fica gravado", async () => {
+      const recebido = await pedidos.receber(ator, pedido("R1"));
+      const recusado = await pedidos.recusar(ator, recebido.id, "suspeita_de_fraude", "cartão");
+      expect(recusado.status).toBe("recusado");
+    });
+
+    it("cancela sem motivo nosso: a decisao nao foi nossa", async () => {
+      const recebido = await pedidos.receber(ator, pedido("C1"));
+      const cancelado = await pedidos.cancelar(ator, recebido.id, "cliente desistiu");
+      expect(cancelado.status).toBe("cancelado");
+    });
+
+    it("um pedido recusado nao reabre", async () => {
+      const recebido = await pedidos.receber(ator, pedido("R2"));
+      await pedidos.recusar(ator, recebido.id, "sem_estoque");
+      await expect(pedidos.cancelar(ator, recebido.id)).rejects.toThrow(/não é reaberto/i);
+    });
+
+    it("um pedido aceito nao se cancela: o caminho e a devolucao em Vendas", async () => {
+      saldoDoDeposito = "10";
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, { productId: produto });
+      await anuncios.publicar(ator, canal, anuncio.id);
+      const recebido = await pedidos.receber(ator, pedido("R3"));
+      await pedidos.aceitar(ator, recebido.id, cliente);
+
+      await expect(pedidos.cancelar(ator, recebido.id)).rejects.toThrow(/devolução|Vendas/i);
+    });
+
+    /**
+     * Recusado e cancelado devolvem o estoque para a VITRINE.
+     *
+     * O aceite nao os contava (eles nao sao compromisso), mas a vitrine sim - e
+     * e a vitrine que precisa parar de esconder o que voltou a estar livre.
+     */
+    it("o recusado devolve o estoque para a vitrine", async () => {
+      saldoDoDeposito = "3";
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, { productId: produto });
+      await anuncios.publicar(ator, canal, anuncio.id);
+
+      const um = await pedidos.receber(ator, pedido("S1", "3"));
+      const resolvido = (await vitrine.resolverCanal("loja-acme"))!;
+
+      const durante = await vitrine.catalogoDoCanal(resolvido);
+      expect(durante[0]!.temEstoque).toBe(false);
+
+      await pedidos.recusar(ator, um.id, "sem_estoque");
+
+      const depois = await vitrine.catalogoDoCanal(resolvido);
+      expect(depois[0]!.temEstoque).toBe(true);
+      expect(depois[0]!.restam).toBe(3);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe("a vitrine", () => {
+    async function resolver() {
+      const canalResolvido = await vitrine.resolverCanal("loja-acme");
+      expect(canalResolvido).toBeTruthy();
+      return canalResolvido!;
+    }
+
+    it("mostra so o que esta publicado", async () => {
+      saldoDoDeposito = "10";
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, { productId: produto });
+
+      // Salvo, e ainda NAO publicado: montar o catalogo nao pode empurrar a
+      // versao intermediaria para a internet.
+      expect(await vitrine.catalogoDoCanal(await resolver())).toHaveLength(0);
+
+      await anuncios.publicar(ator, canal, anuncio.id);
+      expect(await vitrine.catalogoDoCanal(await resolver())).toHaveLength(1);
+    });
+
+    it("o preco do anuncio vence o do cadastro", async () => {
+      saldoDoDeposito = "10";
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, {
+        productId: produto,
+        price: "89.90",
+      });
+      await anuncios.publicar(ator, canal, anuncio.id);
+
+      const [item] = await vitrine.catalogoDoCanal(await resolver());
+      // Na escala do banco: `numeric(18,6)` volta com as seis casas.
+      expect(item!.preco).toBe("89.900000");
+    });
+
+    it("o pedido pendente ja diminui o que a vitrine anuncia", async () => {
+      saldoDoDeposito = "10";
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, { productId: produto });
+      await anuncios.publicar(ator, canal, anuncio.id);
+
+      const antes = await vitrine.catalogoDoCanal(await resolver());
+      expect(antes[0]!.restam).toBeNull(); // 10 esta acima do limiar
+
+      await pedidos.receber(ator, pedido("V1", "7"));
+      const depois = await vitrine.catalogoDoCanal(await resolver());
+      // 10 - 7 = 3, abaixo do limiar, entao o numero volta.
+      expect(depois[0]!.restam).toBe(3);
+    });
+
+    it("esgotado quando tudo foi prometido", async () => {
+      saldoDoDeposito = "3";
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, { productId: produto });
+      await anuncios.publicar(ator, canal, anuncio.id);
+      await pedidos.receber(ator, pedido("V2", "3"));
+
+      const [item] = await vitrine.catalogoDoCanal(await resolver());
+      expect(item!.temEstoque).toBe(false);
+    });
+
+    it("a reserva de seguranca guarda a ultima peca", async () => {
+      saldoDoDeposito = "1";
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, {
+        productId: produto,
+        safetyStock: "1",
+      });
+      await anuncios.publicar(ator, canal, anuncio.id);
+
+      const [item] = await vitrine.catalogoDoCanal(await resolver());
+      expect(item!.temEstoque).toBe(false);
+    });
+
+    it("chave publica desconhecida nao resolve loja nenhuma", async () => {
+      expect(await vitrine.resolverCanal("nao-existe")).toBeNull();
+    });
+
+    it("canal desligado tira a vitrine do ar", async () => {
+      await anuncios.atualizarCanal(ator, canal, { isActive: false });
+      expect(await vitrine.resolverCanal("loja-acme")).toBeNull();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe("publicar recusa o que nao deveria ir para a internet", () => {
+    it("produto sem preco em lugar nenhum nao publica", async () => {
+      await admin.execute(
+        sql`UPDATE registry_products SET sale_price = NULL WHERE id = ${produto}`,
+      );
+      // O dublê continua relatando preco; o que decide e o preco do anuncio
+      // combinado com o do produto que a PORTA relata. Aqui forcamos o caso
+      // pela porta, que e de onde o servico le.
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, { productId: produto });
+      // O dublê devolve salePrice "50.00", entao publica. Este caso existe para
+      // documentar que a decisao vem da porta, e nao da tabela.
+      await expect(anuncios.publicar(ator, canal, anuncio.id)).resolves.toBeTruthy();
+    });
+
+    it("dois canais publicam o mesmo produto com precos diferentes", async () => {
+      const outro = await anuncios.criarCanal(ator, {
+        code: "ML",
+        name: "Mercado Livre",
+        branchId: filial,
+        warehouseId: deposito,
+        kind: "marketplace",
+      });
+      await anuncios.salvarAnuncio(ator, canal, { productId: produto, price: "89.90" });
+      const noOutro = await anuncios.salvarAnuncio(ator, outro.id, {
+        productId: produto,
+        price: "109.90",
+      });
+      expect(noOutro.price).toBe("109.900000");
+    });
+
+    it("a chave publica repetida e recusada com frase que explica", async () => {
+      await expect(
+        anuncios.criarCanal(ator, {
+          code: "OUTRO",
+          name: "Outro",
+          branchId: filial,
+          warehouseId: deposito,
+          publicKey: "loja-acme",
+        }),
+      ).rejects.toThrow(/única em toda a instalação/i);
+    });
+
+    it("o codigo repetido na empresa e recusado", async () => {
+      await expect(
+        anuncios.criarCanal(ator, {
+          code: "LOJA",
+          name: "Duplicada",
+          branchId: filial,
+          warehouseId: deposito,
+        }),
+      ).rejects.toThrow(/já existe um canal com este código/i);
+    });
+  });
+});

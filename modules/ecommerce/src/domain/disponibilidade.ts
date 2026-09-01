@@ -63,6 +63,79 @@ export function disponivelParaVenda(p: Promessas): string {
 }
 
 /**
+ * O MESMO calculo, sem o piso em zero - e por que os dois precisam existir.
+ *
+ * `disponivelParaVenda` prende em zero porque e o numero que vai para a
+ * VITRINE, e "-3 unidades" nao significa nada para quem esta comprando. Mas o
+ * piso apaga informacao, e ha um caminho que precisa dela: o ACEITE.
+ *
+ * No aceite, o pedido que esta sendo avaliado ja esta contado em
+ * `pendenteNaLoja` - ele mesmo. Para saber se da para atende-lo, e preciso
+ * devolver a quantidade dele a conta e comparar. Com o piso, essa devolucao
+ * mente: saldo 1 e um pedido de 3 dao `max(0, -2) = 0`, e somar os 3 de volta
+ * daria 3 - exatamente o que o pedido pede. A conferencia aprovaria uma venda
+ * de 3 pecas com 1 no galpao, e o `if` pareceria certo lendo o codigo.
+ *
+ * Sem o piso, o mesmo caso da -2, somar 3 da 1, e 1 < 3 recusa como deve.
+ */
+export function saldoLivre(p: Promessas): string {
+  return paraTexto(
+    paraInteiro(p.saldo) -
+      paraInteiro(p.reservadoEmVendas) -
+      paraInteiro(p.pendenteNaLoja) -
+      paraInteiro(p.reservaDeSeguranca),
+  );
+}
+
+/**
+ * O que esta de fato COMPROMETIDO, e o que apenas foi pedido.
+ *
+ * A distincao decide o aceite, e ela nao e obvia:
+ *
+ *   comprometido  venda ja criada (reserva de Vendas) e a reserva de seguranca.
+ *                 Alguem daqui ja disse sim, ou a empresa decidiu nao vender.
+ *   pedido        pedido da loja ainda em `recebido`. Ninguem disse sim ainda:
+ *                 ele pode ser recusado por fraude, endereco ou falta.
+ *
+ * A vitrine desconta os dois, e esta certa: anunciar o que ja foi comprado
+ * vende a mesma peca duas vezes. O ACEITE desconta apenas o comprometido, e
+ * tambem esta certo - e o aceite que transforma pedido em compromisso.
+ */
+export function comprometido(p: Promessas): string {
+  return paraTexto(
+    paraInteiro(p.saldo) - paraInteiro(p.reservadoEmVendas) - paraInteiro(p.reservaDeSeguranca),
+  );
+}
+
+/**
+ * Da para atender ESTE pedido agora?
+ *
+ * `pendenteNaLoja` NAO entra nesta conta, e essa e a decisao inteira. Duas
+ * razoes, e as duas apareceram em teste:
+ *
+ * 1. O proprio pedido avaliado esta dentro de `pendenteNaLoja`. Conta-lo faria
+ *    todo pedido se recusar sozinho.
+ * 2. Os OUTROS pedidos pendentes tambem estao la. Conta-los faria dois pedidos
+ *    de 3 com 5 no galpao recusarem os dois - e a loja diria "sem estoque" com
+ *    cinco pecas na prateleira e dois clientes esperando. Nenhum dos dois e
+ *    compromisso ainda; quem aceitar primeiro leva, que e a regra honesta.
+ *
+ * O aceite e o que cria o compromisso: assim que ele vira venda, a reserva de
+ * Vendas passa a contar, e o pedido seguinte encontra o estoque ja tomado.
+ */
+export function podeAtenderAgora(p: Promessas, quantidade: string): boolean {
+  const pedido = paraInteiro(quantidade);
+  if (pedido <= 0n) return false;
+  return paraInteiro(comprometido(p)) >= pedido;
+}
+
+/** Quanto falta para atender. Zero quando cabe. Serve a frase de recusa. */
+export function faltaPara(p: Promessas, quantidade: string): string {
+  const falta = paraInteiro(quantidade) - paraInteiro(comprometido(p));
+  return paraTexto(falta > 0n ? falta : 0n);
+}
+
+/**
  * Da para atender esta quantidade?
  *
  * Comparacao em inteiro, e nao em `number`. `"0.3" > "0.29"` como texto ja e

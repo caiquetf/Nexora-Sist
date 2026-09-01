@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   atende,
+  comprometido,
   disponivelParaVenda,
   faixaDaVitrine,
+  faltaPara,
   LIMIAR_DA_VITRINE,
+  podeAtenderAgora,
+  saldoLivre,
   type Promessas,
 } from "./disponibilidade.js";
 
@@ -112,5 +116,80 @@ describe("o que a vitrine mostra", () => {
   it("produto fracionado tem estoque sem afirmar quantos", () => {
     // Meio quilo: dizer "resta 0" seria mentira e "resta 1" tambem.
     expect(faixaDaVitrine("0.5")).toEqual({ temEstoque: true, restam: null });
+  });
+});
+
+describe("o saldo livre, sem o piso em zero", () => {
+  it("igual ao anunciavel enquanto sobra", () => {
+    expect(saldoLivre(promessas({ saldo: "10", pendenteNaLoja: "3" }))).toBe("7.000000");
+  });
+
+  /**
+   * A DIFERENCA QUE JUSTIFICA A SEGUNDA FUNCAO.
+   *
+   * O piso da vitrine apaga o tamanho do buraco, e e o tamanho do buraco que o
+   * aceite precisa. Com piso, saldo 1 e pedido de 3 vira zero - e a conferencia
+   * natural, "devolve os 3 e compara", daria 3 >= 3 e aprovaria uma venda de 3
+   * pecas com 1 no galpao.
+   */
+  it("fica NEGATIVO quando se prometeu mais do que existe", () => {
+    expect(saldoLivre(promessas({ saldo: "1", pendenteNaLoja: "3" }))).toBe("-2.000000");
+    expect(disponivelParaVenda(promessas({ saldo: "1", pendenteNaLoja: "3" }))).toBe("0.000000");
+  });
+});
+
+describe("o aceite pergunta contra o COMPROMETIDO, e nao contra o pendente", () => {
+  it("desconta a venda ja criada e a reserva de seguranca", () => {
+    const p = promessas({ saldo: "10", reservadoEmVendas: "3", reservaDeSeguranca: "1" });
+    expect(comprometido(p)).toBe("6.000000");
+  });
+
+  /**
+   * O CASO QUE CORRIGIU O DESENHO.
+   *
+   * Dois pedidos de 3 com 5 no galpao. Contar o pendente recusaria OS DOIS - a
+   * loja diria "sem estoque" com cinco pecas na prateleira e dois clientes
+   * esperando. Nenhum dos dois e compromisso ainda; quem aceitar primeiro leva.
+   */
+  it("outro pedido pendente NAO impede o aceite deste", () => {
+    const p = promessas({ saldo: "5", pendenteNaLoja: "6" });
+    expect(podeAtenderAgora(p, "3")).toBe(true);
+  });
+
+  it("mas a venda ja criada impede: aquela e compromisso", () => {
+    const p = promessas({ saldo: "5", reservadoEmVendas: "3" });
+    expect(podeAtenderAgora(p, "3")).toBe(false);
+  });
+
+  it("recusa 3 unidades com 1 no galpao", () => {
+    expect(podeAtenderAgora(promessas({ saldo: "1" }), "3")).toBe(false);
+  });
+
+  it("aceita exatamente o que existe", () => {
+    expect(podeAtenderAgora(promessas({ saldo: "3" }), "3")).toBe(true);
+  });
+
+  it("a reserva de seguranca vale tambem no aceite", () => {
+    const p = promessas({ saldo: "3", reservaDeSeguranca: "1" });
+    expect(podeAtenderAgora(p, "3")).toBe(false);
+  });
+
+  it("quantidade zero nao e pedido", () => {
+    expect(podeAtenderAgora(promessas({ saldo: "10" }), "0")).toBe(false);
+  });
+});
+
+describe("quanto falta, para a frase de recusa", () => {
+  it("zero quando cabe", () => {
+    expect(faltaPara(promessas({ saldo: "10" }), "3")).toBe("0.000000");
+  });
+
+  it("a diferenca quando nao cabe", () => {
+    expect(faltaPara(promessas({ saldo: "1" }), "3")).toBe("2.000000");
+  });
+
+  it("conta a reserva de seguranca no que falta", () => {
+    const p = promessas({ saldo: "3", reservaDeSeguranca: "1" });
+    expect(faltaPara(p, "3")).toBe("1.000000");
   });
 });
