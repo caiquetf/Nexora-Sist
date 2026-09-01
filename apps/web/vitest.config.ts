@@ -27,7 +27,13 @@ export default defineConfig({
       // Regra: este numero so sobe. Quem escrever o teste que falta sobe o
       // limiar junto, no mesmo commit - senao a folga vira permissao para
       // desfazer o trabalho na semana seguinte. A divida esta no `ROADMAP.md`.
-      thresholds: { lines: 58, functions: 75, branches: 70, statements: 58 },
+      //
+      // Fase 12: as telas da Loja entraram e derrubaram o numero para 57,3%,
+      // abaixo do piso - o CI reprovou, que e o comportamento certo. A saida
+      // NAO foi baixar o limiar: foi escrever `loja/paginas.test.tsx`, que
+      // exercita as paginas de servidor com a API dublada, e este arquivo virou
+      // o modelo para as que ainda faltam. 58 -> 60.
+      thresholds: { lines: 60, functions: 80, branches: 75, statements: 60 },
     },
   },
 });

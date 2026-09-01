@@ -620,10 +620,66 @@ DISTINCT`: sem as duas, duas regras empatariam e o imposto sairia de uma delas
 
 ---
 
-## Fase 12 — E-commerce (`ecommerce`) (5–6 semanas)
+## Fase 12 — Loja (`ecommerce`) (5–6 semanas)
 
-Catálogo publicável, sincronização de estoque e preço, pedidos, integração com
-marketplace — tudo consumindo a mesma API (§34: não duplicar regra de negócio).
+Catálogo publicável, vitrine, e o pedido que chega de fora e vira venda — tudo
+consumindo a mesma API (§34: não duplicar regra de negócio). Uma frase decide o
+módulo inteiro: **a loja vende para quem não está na sala.**
+
+- **Domínio e schema (concluído).** O que se anuncia nunca é o saldo: é o saldo
+  menos **três** promessas, e a terceira — pedido da loja recebido e ainda não
+  aceito — é a que some das implementações ingênuas. Ela existe só dentro da
+  janela entre o clique do cliente e o aceite de alguém aqui, e é exatamente ali
+  que a loja vende a mesma peça duas vezes. Verificado por sabotagem.
+
+- **A idempotência é um índice único (concluído).** Marketplace reentrega.
+  "Consulta se existe, senão insere" são duas transações com uma janela no meio,
+  e duas entregas simultâneas passam por ela juntas. Há caso com **dez entregas
+  simultâneas** gerando um pedido só.
+
+- **A correção que o teste achou.** A conferência do aceite perguntava "tudo o
+  que foi prometido cabe?", contando os pedidos pendentes — dois pedidos de 3
+  com 5 no galpão recusariam **os dois**, com a prateleira cheia. A distinção
+  que faltava é entre **comprometido** (venda já criada) e **pedido** (ninguém
+  disse sim ainda): a vitrine desconta os dois, o aceite só o primeiro. Quem
+  aceitar primeiro leva. Registrada junto a armadilha que quase entrou no lugar,
+  porque ela passa em revisão: "devolve a quantidade do próprio pedido e
+  compara" é uma tautologia disfarçada de conferência.
+
+- **A vitrine pública (concluída).** A única borda que atende quem não entrou, e
+  ela exigiu duas decisões que nenhuma outra parte do sistema precisou:
+
+  1. **O único ponto que lê sem escopo.** A vitrine é anônima, então no instante
+     da consulta ainda não há empresa para publicar em `app.company_id`. Uma
+     função `SECURITY DEFINER` resolve a chave pública, devolvendo **apenas** os
+     dois identificadores, só para canal ativo, com `search_path` fixo. Um teste
+     reprova se o retorno ganhar uma coluna.
+  2. **O gate de módulo não pode ser um decorador.** `@RequiresModule` lê a
+     empresa do contexto autenticado, que ali não existe. Sem o gate movido para
+     dentro da resolução, desligar a Loja fecharia as telas internas e deixaria a
+     vitrine no ar, vendendo — o pior desfecho, porque ninguém estaria olhando.
+
+  404 sem mensagem para tudo o que não serve: um 403 dizendo
+  `MODULE_NOT_LICENSED` está certo na API interna e aqui entregaria o estado
+  comercial da empresa a um desconhecido.
+
+- **Borda HTTP, telas e registro (concluído).** Onze rotas sob `/loja`, duas
+  públicas sob `/vitrine`, quatro permissões com pisos diferentes, e as telas de
+  fila de pedidos, ficha e canais. `@Public()` mudou de `apps/api/src/auth` para
+  o `api-kit` pela razão que o pacote já declarava: é uma declaração que o guard
+  lê, e não política — sem isso, ou o módulo alcançaria a aplicação, ou a
+  vitrine seria escrita dentro dela.
+
+- **A credencial do marketplace não mora no banco.** O canal guarda o **nome** da
+  variável de ambiente que contém o token, nunca o token — mesma regra da chave
+  privada de licenciamento. O schema recusa o que não parecer nome de variável.
+
+- **Falta para a Fase 12 fechar:** os **adaptadores de marketplace**. O contrato
+  está fechado e `CanalNaoConfigurado` devolve `indeterminado` em todo método,
+  que é a resposta honesta; cada praça é um adaptador, um por vez. Faltam também
+  as telas de formulário de canal e anúncio (a listagem existe; a edição é pela
+  API) e a vitrine como página — o que existe é a API de catálogo, e a loja em si
+  pode ser qualquer front consumindo `/vitrine/:chave`.
 
 ---
 

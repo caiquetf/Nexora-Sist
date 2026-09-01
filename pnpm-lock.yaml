@@ -147,6 +147,9 @@ importers:
       '@nexora/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@nexora/module-ecommerce':
+        specifier: workspace:*
+        version: link:../../modules/ecommerce
       '@nexora/module-finance':
         specifier: workspace:*
         version: link:../../modules/finance

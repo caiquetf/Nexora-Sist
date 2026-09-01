@@ -89,6 +89,16 @@ abaixo:
   nota. O sidecar ainda não existe; sem ele, transmitir responde
   `indeterminado`.
 
+- **Loja (`ecommerce`)** — catálogo publicável por canal, vitrine pública e o
+  pedido que chega de fora. O que se anuncia **nunca é o saldo**: é o saldo menos
+  o que já está prometido, incluindo o pedido recebido que ainda não virou venda
+  — o termo que falta nas implementações ingênuas, e a janela em que a loja vende
+  a mesma peça duas vezes. O pedido não vira venda sozinho: `recebido` é onde ele
+  pode ser examinado antes de baixar estoque e gerar título, e o aceite o cria no
+  módulo de Vendas, por porta. A idempotência do webhook é um **índice único**, e
+  não uma leitura seguida de escrita, que duas entregas simultâneas atravessam
+  juntas.
+
 A fundação:
 
 - **Kernel** — empresas e filiais, usuários, autenticação (Argon2id, tokens

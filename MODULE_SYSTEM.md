@@ -163,6 +163,39 @@ o comentário do domínio existe para evitar.
 O conserto de raiz continua sendo no kernel, e não nos módulos: uma entrada sem
 `identity/`, ou o domínio importando um caminho estreito.
 
+### 2.3 A rota pública de um módulo, e o gate que um decorador não faz
+
+A Fase 12 trouxe o primeiro módulo com uma borda **anônima**: a vitrine da Loja,
+que responde a quem não entrou. Ela cobrou duas coisas do sistema de módulos.
+
+**`@Public()` mudou de `apps/api/src/auth` para o `@nexora/api-kit`.** Pela razão
+que o cabeçalho daquele pacote já declarava: é uma **declaração** que o guard lê,
+e não política — a política (quem autentica, com que chave, com que nonce)
+continua na aplicação. Sem essa mudança havia só dois caminhos, e os dois ruins:
+o módulo alcançaria `apps/api/src`, o que a regra 1 da §6 proíbe; ou a vitrine
+seria escrita dentro da aplicação — e o monolito modular deixa de ser modular
+exatamente assim, uma exceção de cada vez.
+
+**O gate de módulo não pode ser `@RequiresModule` numa rota pública.** O
+decorador lê a empresa do contexto **autenticado**, e numa borda anônima a
+empresa só passa a existir depois que a requisição a resolve por conta própria —
+no caso da Loja, a partir da chave pública do canal. O gate tem de acontecer
+dentro dessa resolução.
+
+Não é detalhe de implementação. Sem ele, desligar o módulo fecharia todas as
+telas internas e deixaria a **borda pública no ar**, funcionando — o pior
+desfecho possível, porque é justamente a parte que ninguém está olhando. A regra
+para o próximo módulo com borda anônima:
+
+> Rota pública de módulo confere o módulo **ela mesma**, contra a empresa que ela
+> própria resolveu, e responde **404 sem mensagem** quando o módulo não está
+> ativo. Nunca 403 com código: o código diz a um desconhecido que a empresa usa
+> este sistema e não pagou por este módulo.
+
+E a resposta de uma borda pública é montada **campo a campo**, nunca espalhando o
+objeto do serviço: um `...item` faz toda coluna nova do domínio vazar para a
+internet no dia em que alguém a acrescentar, sem revisão e sem aviso.
+
 ---
 
 ## 3. Manifesto

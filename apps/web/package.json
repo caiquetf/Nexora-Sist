@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@nexora/contracts": "workspace:*",
+    "@nexora/module-ecommerce": "workspace:*",
     "@nexora/module-finance": "workspace:*",
     "@nexora/module-fiscal": "workspace:*",
     "@nexora/module-inventory": "workspace:*",
