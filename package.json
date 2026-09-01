@@ -17,7 +17,8 @@
     "format:check": "prettier --check .",
     "test:coverage": "turbo run test:coverage --concurrency=1",
     "nexora:module:new": "node scripts/new-module.mjs",
-    "nexora:demo": "node scripts/semear-demo.mjs"
+    "nexora:demo": "node scripts/semear-demo.mjs",
+    "nexora:conferir": "node scripts/conferir-sistema.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
