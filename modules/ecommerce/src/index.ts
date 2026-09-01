@@ -7,3 +7,5 @@ export * from "./application/ports.js";
 export { VitrineService } from "./application/vitrine.service.js";
 export { PedidosService, type Ator } from "./application/pedidos.service.js";
 export { AnunciosService } from "./application/anuncios.service.js";
+export * from "./api/ecommerce.dto.js";
+export { EcommerceModule } from "./ecommerce.module.js";

@@ -56,6 +56,9 @@ importers:
       '@nexora/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@nexora/module-ecommerce':
+        specifier: workspace:*
+        version: link:../../modules/ecommerce
       '@nexora/module-finance':
         specifier: workspace:*
         version: link:../../modules/finance

@@ -145,6 +145,15 @@ describe("o pedido da loja", () => {
       VALUES (${cliente}, ${acme}, ARRAY['customer']::text[], 'company', 'Cliente')
     `);
 
+    // A LOJA PRECISA ESTAR ATIVA para a vitrine existir. O gate nao e um
+    // decorador aqui: `@RequiresModule` le a empresa do contexto autenticado, e
+    // a vitrine atende quem nao entrou - a empresa so passa a existir depois de
+    // a chave publica ser resolvida.
+    await admin.execute(sql`
+      INSERT INTO company_modules (id, company_id, module_id, is_active, activated_at)
+      VALUES (${uuidv7()}, ${acme}, 'ecommerce', true, now())
+    `);
+
     ator = { companyId: acme, userId: uuidv7() };
     const criado = await anuncios.criarCanal(ator, {
       code: "LOJA",
@@ -514,6 +523,29 @@ describe("o pedido da loja", () => {
 
     it("canal desligado tira a vitrine do ar", async () => {
       await anuncios.atualizarCanal(ator, canal, { isActive: false });
+      expect(await vitrine.resolverCanal("loja-acme")).toBeNull();
+    });
+
+    /**
+     * O GATE DE MODULO, na borda anonima.
+     *
+     * Sem esta conferencia, desligar a Loja fecharia todas as telas internas e
+     * deixaria a VITRINE no ar, vendendo - o pior desfecho possivel, porque
+     * ninguem estaria olhando para ela.
+     */
+    it("modulo desligado tira a vitrine do ar, e nao so as telas", async () => {
+      // A vitrine responde enquanto o modulo esta ativo.
+      expect(await vitrine.resolverCanal("loja-acme")).toBeTruthy();
+
+      await admin.execute(
+        sql`UPDATE company_modules SET is_active = false WHERE company_id = ${acme}`,
+      );
+
+      expect(await vitrine.resolverCanal("loja-acme")).toBeNull();
+    });
+
+    it("empresa que nunca contratou a Loja nao tem vitrine", async () => {
+      await admin.execute(sql`DELETE FROM company_modules WHERE company_id = ${acme}`);
       expect(await vitrine.resolverCanal("loja-acme")).toBeNull();
     });
   });

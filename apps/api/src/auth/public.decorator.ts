@@ -1,13 +1,8 @@
-import { SetMetadata } from "@nestjs/common";
-
-export const IS_PUBLIC = "nexora:public";
-
 /**
- * Marca a rota como acessivel sem autenticacao.
+ * Reexportado do `@nexora/api-kit`, onde ele passou a morar na Fase 12.
  *
- * O guard e global e nega por padrao, entao esquecer este decorator torna a
- * rota inacessivel - falha barulhenta e imediata. O inverso (guard opcional,
- * decorator para proteger) falharia em silencio: a rota ficaria aberta e
- * ninguem perceberia ate alguem encontrar.
+ * A vitrine da loja atende quem nao esta autenticado, e o controller dela e do
+ * MODULO - que nao alcanca `apps/api/src`. Este arquivo continua existindo para
+ * que os imports da aplicacao nao precisassem mudar todos de uma vez.
  */
-export const Public = () => SetMetadata(IS_PUBLIC, true);
+export { IS_PUBLIC, Public } from "@nexora/api-kit";

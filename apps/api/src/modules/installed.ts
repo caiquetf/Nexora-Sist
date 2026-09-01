@@ -6,6 +6,7 @@ import { manifest as sales } from "@nexora/module-sales";
 import { manifest as purchases } from "@nexora/module-purchases";
 import { manifest as pos } from "@nexora/module-pos";
 import { manifest as fiscal } from "@nexora/module-fiscal";
+import { manifest as ecommerce } from "@nexora/module-ecommerce";
 
 /**
  * Modulos presentes nesta instalacao.
@@ -124,6 +125,12 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
   // propria - ter documento proprio criaria dois lugares para responder
   // "quanto vendi hoje".
   pos,
+
+  // A Loja depende de Cadastros (o que se anuncia e um produto), de Estoque (o
+  // que se anuncia precisa existir no deposito do canal) e de Vendas (o pedido
+  // aceito vira venda). Sem os tres ela nao e uma loja limitada: e uma tela que
+  // falha na primeira requisicao.
+  ecommerce,
 
   // Fiscal depende de Cadastros (produto tem NCM e origem; destinatario tem
   // documento e endereco) e de Vendas (a nota nasce de uma venda concluida).

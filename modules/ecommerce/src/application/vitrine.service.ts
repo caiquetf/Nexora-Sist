@@ -1,6 +1,6 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
-import { somarDecimais, withTenantTransaction, type Database } from "@nexora/core";
+import { activeModuleIds, somarDecimais, withTenantTransaction, type Database } from "@nexora/core";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   CATALOGO_DA_LOJA,
@@ -62,6 +62,19 @@ export class VitrineService {
    * A funcao do banco devolve APENAS os dois identificadores. Todo o resto -
    * inclusive o nome do canal, logo abaixo - vem de uma transacao com escopo,
    * ja sabendo a empresa, passando pela RLS como qualquer outra leitura.
+   *
+   * O GATE DE MODULO ACONTECE AQUI, e nao por decorador.
+   *
+   * `@RequiresModule` le a empresa do contexto AUTENTICADO, e na vitrine nao
+   * ha contexto autenticado: a empresa so passa a existir depois desta funcao.
+   * Sem esta conferencia, desligar o modulo Loja fecharia todas as telas
+   * internas e deixaria a vitrine no ar, vendendo - que e o pior desfecho
+   * possivel, porque ninguem estaria olhando.
+   *
+   * E devolve `null`, e nao um erro com codigo: quem chama transforma em 404
+   * sem mensagem. Responder `MODULE_NOT_ACTIVE` a um desconhecido na internet
+   * entregaria o estado comercial da empresa - que ela usa este sistema, e que
+   * desligou (ou nao contratou) este modulo.
    */
   async resolverCanal(chavePublica: string): Promise<CanalResolvido | null> {
     const chave = chavePublica.trim();
@@ -74,6 +87,9 @@ export class VitrineService {
     if (!encontrado) return null;
 
     return withTenantTransaction(this.db, encontrado.company_id, async (tx) => {
+      const ativos = await activeModuleIds(tx, encontrado.company_id);
+      if (!ativos.has("ecommerce")) return null;
+
       const [canal] = await tx
         .select({
           warehouseId: channels.warehouseId,
