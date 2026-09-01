@@ -54,6 +54,7 @@ const sessao = (permissions: readonly string[]): Sessao => ({
   companyId: "c1",
   branchId: null,
   role: "admin",
+  branches: [{ id: "b1", code: "001", name: "Matriz" }],
   permissions: [...permissions],
 });
 

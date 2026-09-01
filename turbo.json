@@ -1,5 +1,26 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  // ARQUIVOS DE FORA DOS PACOTES QUE INVALIDAM O CACHE.
+  //
+  // O turbo calcula o hash de uma tarefa a partir dos arquivos DAQUELE pacote e
+  // das dependencias dele. Arquivos na raiz do repositorio nao entram - e o
+  // teste de arquitetura de `packages/core` le exatamente isso: os dois
+  // Dockerfiles, o gerador de modulos e o diretorio `modules/` inteiro.
+  //
+  // O efeito e um FALSO VERDE, e ele aconteceu: na Fase 12 o modulo novo ficou
+  // de fora da lista dos Dockerfiles, o caso que existe para pegar isso nao
+  // rodou (cache), o `pnpm test` local passou, e quem reprovou foi o CI - onde
+  // o cache nasce frio - dez minutos depois, com um erro de TypeScript que nao
+  // fala de Docker nem do modulo que faltou.
+  //
+  // O CI sempre esteve certo. O que estava errado era a verificacao local dizer
+  // verde para uma quebra de arquitetura real.
+  "globalDependencies": [
+    "tsconfig.base.json",
+    "infrastructure/docker/*.Dockerfile",
+    "scripts/*.mjs",
+    "database/migrations/**"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
