@@ -148,6 +148,8 @@ export class EmissaoService {
       readonly item: (typeof venda.itens)[number];
       readonly produto: ProdutoParaNota | undefined;
       readonly regra: RegraGravada;
+      /** `quantidade * preco`, ANTES do desconto - o `vProd` da NF-e. */
+      readonly valorBruto: string;
       readonly tributos: TributosDoItem;
       readonly cfop: string;
       readonly numeroDaLinha: number;
@@ -172,8 +174,23 @@ export class EmissaoService {
         );
       }
 
+      // O `total` DA VENDA JA VEM LIQUIDO: `totalDoItem` de Vendas e
+      // `quantidade * preco - desconto`. Passa-lo como `valorProdutos` junto
+      // com o `desconto` subtrai o desconto DUAS VEZES - uma em Vendas, outra
+      // no `montante()` daqui -, e a base sai menor do que a operacao.
+      //
+      // Numa linha de 10 x 9,99 com 0,90 de desconto, a base do ICMS saia em 98,10
+      // no lugar de 99,00: imposto a menor, nota AUTORIZADA - a SEFAZ nao
+      // recalcula a base a partir da quantidade e do preco -, e a diferenca
+      // cobrada depois, com multa, no cruzamento.
+      //
+      // O bruto vem da soma, e nao de `quantidade * valorUnitario`: e o inverso
+      // exato do que Vendas fez, sem uma segunda multiplicacao que pudesse
+      // arredondar para outro centavo e discordar da venda.
+      const valorBruto = somarDecimais([item.total, item.desconto]);
+
       const composicao = {
-        valorProdutos: item.total,
+        valorProdutos: valorBruto,
         desconto: item.desconto,
         frete: "0",
         seguro: "0",
@@ -191,6 +208,7 @@ export class EmissaoService {
         item,
         produto,
         regra,
+        valorBruto,
         tributos,
         cfop,
         numeroDaLinha: indice + 1,
@@ -222,8 +240,17 @@ export class EmissaoService {
             customerDocument: destinatario?.documento ?? null,
             origin: "sale",
             originId: venda.id,
-            itemsTotal: venda.itemsTotal,
-            discountTotal: venda.desconto,
+            // `vProd` da NF-e e a soma BRUTA das linhas, e `vDesc` carrega
+            // TODO desconto - o de cada item e o do documento. O
+            // `venda.itemsTotal` ja vem liquido dos descontos de item, e
+            // `venda.desconto` e so o do documento: usar os dois direto
+            // descontaria o de item duas vezes no XML, exatamente como
+            // acontecia na base de calculo.
+            //
+            // Com estes dois, `vProd - vDesc + frete` volta a dar o total do
+            // documento, que e o que a SEFAZ reconfere.
+            itemsTotal: somar((l) => l.valorBruto),
+            discountTotal: somarDecimais([...linhas.map((l) => l.item.desconto), venda.desconto]),
             freightTotal: venda.frete,
             insuranceTotal: "0",
             otherTotal: "0",
@@ -255,7 +282,7 @@ export class EmissaoService {
             cfop: l.cfop,
             quantity: l.item.quantidade,
             unitPrice: l.item.valorUnitario,
-            lineTotal: l.item.total,
+            lineTotal: l.valorBruto,
             discount: l.item.desconto,
             freight: "0",
             insurance: "0",
