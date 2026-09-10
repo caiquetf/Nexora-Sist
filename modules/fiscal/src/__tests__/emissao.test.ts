@@ -82,19 +82,31 @@ describe("a emissao", () => {
     }
   }
 
+  /**
+   * O desconto do item, que o caso do desconto troca.
+   *
+   * Vendas grava a linha JA LIQUIDA (`totalDoItem` e `quantidade * preco -
+   * desconto`), e e assim que a porta a entrega. O fixture reproduz isso: o
+   * `total` desce descontado, e o `desconto` vem ao lado.
+   */
+  let descontoDoItem = "0";
+
   const vendas: VendasParaFiscal = {
     async vendaEmitivel(_companyId, saleId) {
       if (saleId === "sem-venda") return null;
+      const bruto = 100_000000n;
+      const desconto = BigInt(Math.round(Number(descontoDoItem) * 1_000000));
+      const liquido = `${(bruto - desconto) / 1_000000n}.${String((bruto - desconto) % 1_000000n).padStart(6, "0")}`;
       return {
         id: saleId,
         branchId: matriz,
         customerId: cliente,
         numero: "PED-1",
         emitidaEm: new Date("2026-03-10T12:00:00Z"),
-        itemsTotal: "100.00",
+        itemsTotal: liquido,
         desconto: "0",
         frete: "0",
-        total: "100.00",
+        total: liquido,
         itens: [
           {
             productId: produto,
@@ -102,8 +114,8 @@ describe("a emissao", () => {
             unidade: "UN",
             quantidade: "2",
             valorUnitario: "50.00",
-            desconto: "0",
-            total: "100.00",
+            desconto: descontoDoItem,
+            total: liquido,
           },
         ],
       };
@@ -159,6 +171,7 @@ describe("a emissao", () => {
   afterAll(fecharBancos);
 
   beforeEach(async () => {
+    descontoDoItem = "0";
     await limparTudo(admin);
     emissor = new EmissorDeMentira();
     const app = await bancoApp();
@@ -247,6 +260,61 @@ describe("a emissao", () => {
       expect(detalhe.itens).toHaveLength(1);
       expect(detalhe.itens[0]!.icmsValue).toBe("18.000000");
       expect(detalhe.itens[0]!.cfop).toBe("5102");
+    });
+
+    /**
+     * O DESCONTO DO ITEM NAO PODE SER SUBTRAIDO DUAS VEZES.
+     *
+     * Vendas ja entrega a linha liquida - `totalDoItem` e `quantidade * preco -
+     * desconto`. Se a emissao passar esse valor como `valorProdutos` E o
+     * desconto ao lado, o `montante()` do calculo desconta de novo, e a base
+     * sai menor do que a operacao.
+     *
+     * O defeito nao aparece em lugar nenhum: a SEFAZ AUTORIZA a nota - ela nao
+     * recalcula a base a partir da quantidade e do preco -, e a diferenca e
+     * cobrada no cruzamento, meses depois, com multa. Todos os casos que
+     * existiam aqui usavam desconto zero, onde a conta certa e a errada dao o
+     * mesmo numero.
+     *
+     * Com 100,00 de mercadoria e 10,00 de desconto: a base e 90,00 e o ICMS a
+     * 18% e 16,20. Descontando duas vezes, seriam 80,00 e 14,40.
+     */
+    it("desconta o desconto do item UMA vez, e nao duas", async () => {
+      descontoDoItem = "10.00";
+
+      const documento = await emitir();
+      const detalhe = await servico.detalhe(acme, documento.id);
+
+      expect(detalhe.itens[0]!.icmsBase).toBe("90.000000");
+      expect(detalhe.itens[0]!.icmsValue).toBe("16.200000");
+    });
+
+    /**
+     * E o mesmo desconto tem de aparecer UMA vez nos totais do documento.
+     *
+     * No XML, `vProd` e a soma BRUTA das linhas e `vDesc` carrega todo o
+     * desconto; a SEFAZ reconfere `vProd - vDesc + frete` contra o total. Com o
+     * `vProd` ja liquido e o `vDesc` preenchido, a conta erra pelo valor do
+     * desconto - e essa validacao a SEFAZ FAZ: a nota seria rejeitada, com uma
+     * mensagem que fala de codigo de validacao e nao de desconto.
+     */
+    it("os totais do documento fecham: bruto menos desconto da o total", async () => {
+      descontoDoItem = "10.00";
+
+      const documento = await emitir();
+      const { rows } = await admin.execute<{
+        items_total: string;
+        discount_total: string;
+        document_total: string;
+      }>(sql`SELECT items_total, discount_total, document_total
+               FROM fiscal_documents WHERE id = ${documento.id}`);
+
+      const totais = rows[0]!;
+      expect(totais.items_total).toBe("100.000000");
+      expect(totais.discount_total).toBe("10.000000");
+      expect(Number(totais.items_total) - Number(totais.discount_total)).toBe(
+        Number(totais.document_total),
+      );
     });
 
     it("recusa venda que nao existe ou nao esta concluida", async () => {

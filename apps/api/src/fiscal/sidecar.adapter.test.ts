@@ -221,6 +221,27 @@ describe("o adaptador do sidecar fiscal", () => {
       expect(Math.abs(Date.now() - r.autorizadoEm.getTime())).toBeLessThan(10_000);
     });
 
+    /**
+     * `Invalid Date` NAO e o unico jeito de uma data ser de mentira.
+     *
+     * `new Date("2026-02-30")` nao e invalida: o JavaScript rola o dia
+     * excedente e devolve 2 de marco, calado. Um certificado que vencesse num
+     * 30 de fevereiro apareceria como valido ate 2 de marco - dois dias de
+     * validade que nao existem, no numero que decide se ainda da para emitir.
+     */
+    it("dia que nao existe no calendario vira NULO, e nao a data rolada", async () => {
+      const adaptador = await comSidecar(() => ({
+        status: 200,
+        corpo: JSON.stringify({
+          disponivel: true,
+          certificadoValidoAte: "2026-02-30T23:59:59Z",
+          detalhe: "ok",
+        }),
+      }));
+      const s = await adaptador.saude();
+      expect(s.certificadoValidoAte).toBeNull();
+    });
+
     it("na saude, validade ilegivel vira NULO - e nao uma data de mentira", async () => {
       const adaptador = await comSidecar(() => ({
         status: 200,

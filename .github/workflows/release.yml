@@ -1,0 +1,240 @@
+name: Release
+
+# PUBLICA AS IMAGENS QUE O CLIENTE INSTALA.
+#
+# Ate aqui, `infrastructure/compose.prod.yml` e `infrastructure/install.sh`
+# apontavam para `ghcr.io/caiquetf/nexora-api` e `nexora-web` - e ninguem
+# publicava esses nomes. O `install.sh` rodava ate o `docker compose up`,
+# tentava baixar a imagem e parava com "manifest unknown": a instalacao inteira
+# estava escrita, testada em CI, e impossivel de executar numa maquina limpa.
+#
+# O `docker` do CI ja CONSTROI as duas imagens em todo PR. O que faltava era
+# empurra-las para algum lugar, e so isso e o que este arquivo faz.
+on:
+  push:
+    tags: ["v*"]
+  # Para ensaiar a publicacao sem gastar uma versao: o resultado sai como
+  # `0.0.0-teste-<sha>` e NUNCA vira `latest`.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # O unico segredo aqui e o GITHUB_TOKEN da propria execucao. A chave privada
+  # de licenciamento continua fora do CI (LICENSING.md 4.4) - imagem publicada
+  # nao assina licenca, quem assina e a maquina de quem vende.
+  packages: write
+
+env:
+  REGISTRO: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  # A VERSAO E DECIDIDA UMA VEZ, e as duas imagens usam a mesma.
+  #
+  # Calcular a tag dentro de cada build deixaria a API e a interface poderem
+  # divergir num rerun parcial - e um par API/web de versoes diferentes e
+  # exatamente o tipo de defeito que so aparece na tela do cliente.
+  versao:
+    name: Decidir a versao
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.calcular.outputs.versao }}
+      movel: ${{ steps.calcular.outputs.movel }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: calcular
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            versao="0.0.0-teste-$(echo "${{ github.sha }}" | cut -c1-7)"
+            movel="nao"
+          else
+            versao="${GITHUB_REF_NAME#v}"
+
+            # A TAG PRECISA CONCORDAR COM O `package.json`.
+            #
+            # Sem esta conferencia, `git tag v0.3.0` num commit ainda em 0.2.0
+            # publica uma imagem cujo `/health` responde a versao antiga. O
+            # cliente relata um defeito ja corrigido, e quem atende olha a
+            # versao errada do codigo.
+            #
+            # Vale IGUAL para pre-lancamento: `v0.3.0-rc1` exige
+            # `"version": "0.3.0-rc1"` no package.json. Aceitar o contrario
+            # seria abrir a unica excecao pela qual a imagem poderia mentir
+            # sobre o que carrega - e e justamente na versao de ensaio que
+            # saber qual codigo esta rodando importa mais.
+            declarada="$(node -p 'require("./package.json").version')"
+            if [ "$versao" != "$declarada" ]; then
+              echo "::error::a tag diz ${versao} e o package.json diz ${declarada}."
+              exit 1
+            fi
+
+            # `latest` so anda em versao estavel. O `install.sh` usa `latest`
+            # como padrao, entao promover um `-rc` colocaria uma versao de
+            # ensaio na proxima instalacao de cliente.
+            case "$versao" in
+              *-*) movel="nao" ;;
+              *)   movel="sim" ;;
+            esac
+          fi
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+          echo "movel=$movel"   >> "$GITHUB_OUTPUT"
+          echo "Publicando ${versao} (move latest: ${movel})"
+
+  imagens:
+    name: Publicar ${{ matrix.imagem }}
+    needs: versao
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # SEM `fail-fast`: se a API falhar, a interface ainda termina. Meio par
+      # publicado e ruim, mas descobrir os DOIS problemas de uma vez custa uma
+      # execucao em vez de duas.
+      fail-fast: false
+      matrix:
+        include:
+          - imagem: nexora-api
+            arquivo: infrastructure/docker/api.Dockerfile
+          - imagem: nexora-web
+            arquivo: infrastructure/docker/web.Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: publicar
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.arquivo }}
+          push: true
+          # Somente amd64, e de proposito: o alvo do produto e um PC de balcao
+          # ou um servidor pequeno, ambos x86. Acrescentar arm64 aqui triplica
+          # o tempo de build por causa da emulacao, para uma plataforma que
+          # nenhum cliente usa. Quando um usar, entra `platforms:` - e nao um
+          # segundo arquivo.
+          platforms: linux/amd64
+          tags: |
+            ${{ env.REGISTRO }}/${{ matrix.imagem }}:${{ needs.versao.outputs.versao }}
+            ${{ needs.versao.outputs.movel == 'sim' && format('{0}/{1}:latest', env.REGISTRO, matrix.imagem) || '' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.versao.outputs.versao }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # O mesmo cache do job `docker` do CI: o PR que gerou a tag ja
+          # construiu estas camadas minutos atras.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # O DIGEST E O QUE IDENTIFICA A IMAGEM DE VERDADE.
+      #
+      # Tag e um apelido que pode ser reapontado; digest e o conteudo. Quando um
+      # cliente relatar um problema, e o digest que diz qual build ele tem -
+      # `nexora-api:0.3.0` sozinho nao prova nada se a tag tiver sido movida.
+      - name: Registrar o digest publicado
+        run: |
+          echo "### ${{ matrix.imagem }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ env.REGISTRO }}/${{ matrix.imagem }}:${{ needs.versao.outputs.versao }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.publicar.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  # UMA IMAGEM QUE SUBIU PARA O REGISTRO NAO E UMA IMAGEM QUE FUNCIONA.
+  #
+  # Este job roda `infrastructure/install.sh` - o MESMO arquivo que o cliente
+  # roda -, sem construir nada: as imagens vem baixadas do registro. E o unico
+  # passo que prova que uma maquina limpa tem o que baixar.
+  #
+  # Escrever aqui uma verificacao propria seria pior de duas formas: duplicaria
+  # o que o instalador ja confere por conta propria - migrations aplicadas, TLS
+  # de pe com a porta 80 redirecionando, e o principal, que `nexora_app` NAO
+  # ignora RLS - e deixaria de testar o instalador. Se ele quebrar, e aqui que
+  # se descobre, e nao no servidor do cliente.
+  instalacao:
+    name: A instalacao limpa funciona
+    needs: [versao, imagens]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # O instalador nao constroi imagem nenhuma: se o `push` do job anterior
+      # nao tivesse acontecido, e aqui que apareceria, como "manifest unknown".
+      - name: Instalar a partir das imagens publicadas
+        env:
+          NEXORA_VERSION: ${{ needs.versao.outputs.versao }}
+          NEXORA_DOMINIO: localhost
+        run: bash infrastructure/install.sh
+
+      # O instalador entrega uma instalacao ESPERANDO o primeiro usuario, e ate
+      # aqui esse caminho so era exercitado contra a build local da suite. E o
+      # primeiro ato de todo cliente: se ele falhar na imagem publicada, a
+      # instalacao inteira nao serve para nada.
+      - name: A tela de instalacao inicial aceita o primeiro usuario
+        run: |
+          set -euo pipefail
+          # `-k`: o certificado do instalador e autoassinado, e o que se prova
+          # aqui e que a aplicacao responde - nao a cadeia de confianca.
+          curl -fsSk -X POST https://localhost/api/v1/bootstrap \
+            -H 'content-type: application/json' \
+            -d '{
+                  "company": {
+                    "legalName": "Empresa do CI LTDA",
+                    "document": "11222333000181"
+                  },
+                  "owner": {
+                    "name": "Administrador",
+                    "email": "ci@exemplo.local",
+                    "password": "senha-apenas-do-ci-2026"
+                  }
+                }'
+
+          # DEPOIS DO PRIMEIRO USUARIO, A TELA PRECISA SUMIR.
+          #
+          # Enquanto `/bootstrap/status` responder `pending`, qualquer um que
+          # alcance o servidor cria um administrador - e a instalacao acabou de
+          # ser publicada na rede do cliente. Conferir so o 2xx acima nao
+          # provaria isso: provaria que a criacao funciona, que e o contrario
+          # do que precisa valer a partir daqui.
+          estado=$(curl -fsSk https://localhost/api/v1/bootstrap/status)
+          case "$estado" in
+            *'"pending":false'*) echo "a instalacao inicial se fechou." ;;
+            *) echo "::error::a instalacao inicial continua aberta: ${estado}"; exit 1 ;;
+          esac
+
+      - name: O que a instalacao disse, quando algo falhou
+        if: failure()
+        run: |
+          docker compose -f infrastructure/docker/compose.prod.yml \
+            --env-file .env logs --tail 120 || true
+
+      - if: always()
+        run: |
+          docker compose -f infrastructure/docker/compose.prod.yml \
+            --env-file .env down -v || true
+
+  # Check unico da publicacao, pelo mesmo motivo do agregado do CI: um resultado
+  # so, que so fica verde quando tudo passou.
+  release:
+    name: Release
+    needs: [versao, imagens, instalacao]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for r in "${{ needs.versao.result }}" "${{ needs.imagens.result }}" \
+                   "${{ needs.instalacao.result }}"; do
+            if [ "$r" != "success" ]; then
+              echo "A publicacao falhou."
+              exit 1
+            fi
+          done
+          echo "Versao ${{ needs.versao.outputs.versao }} publicada e instalada."

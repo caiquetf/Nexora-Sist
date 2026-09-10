@@ -280,9 +280,25 @@ export class SidecarFiscalAdapter implements EmissorFiscal {
  * sem reclamar e diria "fora do prazo" no cancelamento de uma nota autorizada
  * agora - o operador veria a SEFAZ recusar um cancelamento que ele tinha
  * direito de fazer, sem nada explicando o porque.
+ *
+ * E `Invalid Date` NAO basta para saber que a data e de mentira. Conferir por
+ * ida e volta e o mesmo cuidado que `somarDias` de Compras ja tomava, pelo mesmo
+ * motivo: `new Date("2026-02-30")` nao e invalida - o JavaScript rola o dia
+ * excedente e devolve 2 de marco, calado. Uma autorizacao com o dia rolado
+ * andaria dois dias, e sao dois dias a menos - ou a mais - na janela de
+ * cancelamento, que e contada em horas a partir dela.
  */
 function dataOuNulo(valor: unknown): Date | null {
   if (valor === null || valor === undefined || valor === "") return null;
-  const data = new Date(String(valor));
-  return Number.isNaN(data.getTime()) ? null : data;
+  const texto = String(valor);
+  const data = new Date(texto);
+  if (Number.isNaN(data.getTime())) return null;
+
+  // O dia que voltou tem de ser o dia que entrou. Vale so para o texto que
+  // COMECA com `YYYY-MM-DD` - a unica forma em que o sidecar manda instante, e
+  // a unica em que a comparacao significa alguma coisa.
+  const escrito = /^(\d{4}-\d{2}-\d{2})/.exec(texto);
+  if (escrito && data.toISOString().slice(0, 10) !== escrito[1]) return null;
+
+  return data;
 }
