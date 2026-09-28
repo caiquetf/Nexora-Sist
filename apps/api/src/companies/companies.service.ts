@@ -404,13 +404,35 @@ export class CompaniesService {
         }
 
         if (input.isActive === true) {
-          const assentos = await this.seats(companyId);
-          const teto = assentos.branches.limit;
-          if (teto !== null && !antes.isActive && assentos.branches.used >= teto) {
-            throw new BadRequestException(
-              `A licença permite ${teto} filial(is) ativa(s) por empresa, e esta já tem ` +
-                `${assentos.branches.used}. Reativar excederia o limite.`,
-            );
+          // A contagem pelo PROPRIO `tx`, e nao por `this.seats()`.
+          //
+          // `seats` abre `withTenantTransaction(this.db, ...)` - uma SEGUNDA
+          // conexao do pool, pedida com esta ainda aberta (CLAUDE.md, defeito
+          // 2). Dez reativacoes simultaneas seguravam as dez conexoes e pediam a
+          // decima primeira, e a API inteira parava ate o tempo de espera
+          // derrubar todas. E a outra conexao nem enxergava o que esta
+          // transacao ja tinha escrito.
+          //
+          // O teto vem da licenca, que e resolvida em memoria: nao toca o banco.
+          const teto = this.license.capabilities().limits.branches;
+          if (teto !== null && !antes.isActive) {
+            const [ativas] = await tx
+              .select({ total: count() })
+              .from(branches)
+              .where(
+                and(
+                  eq(branches.companyId, companyId),
+                  eq(branches.isActive, true),
+                  isNull(branches.deletedAt),
+                ),
+              );
+            const usadas = ativas?.total ?? 0;
+            if (usadas >= teto) {
+              throw new BadRequestException(
+                `A licença permite ${teto} filial(is) ativa(s) por empresa, e esta já tem ` +
+                  `${usadas}. Reativar excederia o limite.`,
+              );
+            }
           }
         }
 

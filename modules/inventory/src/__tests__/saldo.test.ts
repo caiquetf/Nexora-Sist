@@ -10,6 +10,8 @@ import {
   withTenantTransaction,
   type Database,
 } from "@nexora/core";
+import { SaldosService } from "../application/saldos.service.js";
+import type { CatalogoDeProdutos } from "../application/ports.js";
 import { balances, moves, warehouses } from "../schema/index.js";
 import { bancoAdmin, fecharBancos, limparTudo, urlDoApp } from "./support.js";
 
@@ -205,6 +207,92 @@ describe("criterio de saida: o saldo nunca discorda do livro", () => {
     expect(Number(await saldoMaterializado())).toBe(500);
     expect(Number(await somaDoLivro())).toBe(500);
   });
+
+  it("a correcao da reconciliacao nao grava soma velha por cima de movimento novo", async () => {
+    // A corrida que a reconciliacao tinha: ela somava o livro, e so DEPOIS
+    // gravava a soma no saldo. Um movimento confirmado no meio aplicava o
+    // proprio delta, e a gravacao de numero velho o apagava - o movimento
+    // ficava no livro sem efeito no saldo, e a proxima execucao acusava a
+    // mesma divergencia que esta acabara de "corrigir".
+    //
+    // Deterministico, e nao sorteado: uma conexao segura o movimento aberto
+    // (o gatilho ja travou a linha de saldo) enquanto a reconciliacao roda, e
+    // o teste so o confirma quando ve a reconciliacao ESPERANDO pela trava.
+    await lancar("in", "10");
+    await admin.execute(sql`
+      UPDATE inventory_balances SET quantity = 999
+       WHERE company_id = ${empresa} AND product_id = ${produto}
+    `);
+
+    const conexaoDoMovimento = createPool(urlDoApp(), 1);
+    const conexaoDaRotina = createPool(urlDoApp(), 1);
+    try {
+      let confirmar!: () => void;
+      const segurando = new Promise<void>((resolver) => (confirmar = resolver));
+      let gravou!: () => void;
+      const gravado = new Promise<void>((resolver) => (gravou = resolver));
+
+      const movimento = withTenantTransaction(
+        createDatabase(conexaoDoMovimento),
+        empresa,
+        async (tx) => {
+          await tx.insert(moves).values({
+            id: uuidv7(),
+            companyId: empresa,
+            warehouseId: deposito,
+            productId: produto,
+            kind: "in",
+            quantity: "3",
+            occurredAt: new Date(),
+            createdAt: new Date(),
+          });
+          gravou();
+          await segurando;
+        },
+        usuario,
+      );
+      await gravado;
+
+      // A porta de produtos nao participa da reconciliacao; se passar a
+      // participar, o teste quer saber.
+      const semCatalogo = {} as CatalogoDeProdutos;
+      const saldos = new SaldosService(createDatabase(conexaoDaRotina), semCatalogo);
+      const rotina = saldos.reconciliar({ companyId: empresa, userId: usuario }, true);
+
+      await ateAlguemEsperarPorTrava();
+      confirmar();
+      await movimento;
+      const relatorio = await rotina;
+
+      expect(relatorio.corrigidos).toBe(1);
+      expect(relatorio.divergentes[0]?.saldoMaterializado).toBe("999.000000");
+    } finally {
+      await conexaoDoMovimento.end();
+      await conexaoDaRotina.end();
+    }
+
+    expect(Number(await somaDoLivro())).toBe(13);
+    expect(Number(await saldoMaterializado())).toBe(13);
+  });
+
+  /**
+   * Espera ate alguma sessao deste banco estar parada numa trava de linha.
+   *
+   * E o que torna a corrida acima deterministica: sem isto, o teste
+   * confirmaria o movimento antes de a reconciliacao chegar na escrita, e
+   * passaria nos dois codigos - o certo e o errado.
+   */
+  async function ateAlguemEsperarPorTrava(): Promise<void> {
+    for (let tentativa = 0; tentativa < 200; tentativa += 1) {
+      const { rows } = await admin.execute<{ esperando: number }>(sql`
+        SELECT count(*)::int AS esperando FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'
+      `);
+      if ((rows[0]?.esperando ?? 0) > 0) return;
+      await new Promise((resolver) => setTimeout(resolver, 25));
+    }
+    throw new Error("a reconciliacao nunca chegou a esperar pela trava do saldo");
+  }
 
   it("o custo medio acompanha o que entrou, e a saida nao o move", async () => {
     // Media ponderada: 10 a R$ 2,00 e 10 a R$ 4,00 dao R$ 3,00. A saida consome

@@ -35,6 +35,16 @@ const envSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3001),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL e obrigatoria"),
+  /**
+   * Conexoes do pool da aplicacao.
+   *
+   * Configuravel por dois motivos. O operacional: um servidor maior atende
+   * mais requisicoes simultaneas com mais conexoes. E o que motivou: a suite
+   * roda a API com UMA conexao para provar que nenhuma porta e chamada de
+   * dentro de transacao - com uma so, a porta que pede a segunda trava, e o
+   * defeito que em producao so aparece sob carga aparece no primeiro teste.
+   */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
 
   // Par de chaves EdDSA. Obrigatorio em producao; ausente em desenvolvimento
   // gera um par efemero em memoria (ver KeysService).

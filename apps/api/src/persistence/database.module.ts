@@ -19,7 +19,13 @@ export { DATABASE };
 @Global()
 @Module({
   providers: [
-    { provide: Pool, useFactory: () => createPool(loadEnv().DATABASE_URL) },
+    {
+      provide: Pool,
+      useFactory: () => {
+        const env = loadEnv();
+        return createPool(env.DATABASE_URL, env.DATABASE_POOL_MAX);
+      },
+    },
     { provide: DATABASE, inject: [Pool], useFactory: (pool: Pool) => createDatabase(pool) },
   ],
   exports: [DATABASE, Pool],

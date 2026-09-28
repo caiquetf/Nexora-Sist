@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
-import { withTenantTransaction, type Database } from "@nexora/core";
+import { withTenantTransaction, type Database, type Executor } from "@nexora/core";
 import { and, asc, count, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { saoIguais } from "../domain/quantidade.js";
 import { balances, warehouses } from "../schema/inventory.js";
@@ -265,23 +265,90 @@ export class SaldosService {
         }
 
         let corrigidos = 0;
-        if (corrigir) {
-          for (const divergencia of divergentes) {
-            await tx.execute(sql`
-              INSERT INTO inventory_balances
-                (company_id, warehouse_id, product_id, quantity, average_cost, updated_at)
-              VALUES (${ator.companyId}, ${divergencia.warehouseId}, ${divergencia.productId},
-                      ${divergencia.somaDoLivro}, 0, now())
-              ON CONFLICT (company_id, warehouse_id, product_id) DO UPDATE
-              SET quantity = ${divergencia.somaDoLivro}, updated_at = now()
-            `);
-            corrigidos += 1;
-          }
+        if (corrigir && divergentes.length > 0) {
+          corrigidos = await this.reescreverDoLivro(tx, ator.companyId, divergentes);
         }
 
         return { conferidos: rows.length, divergentes, corrigidos };
       },
       ator.userId,
     );
+  }
+
+  /**
+   * Reescreve os saldos divergentes a partir do livro, SEM gravar numero velho.
+   *
+   * A versao anterior gravava, num laco, a soma lida na consulta de cima. Nada
+   * travava as linhas de saldo entre a leitura e a escrita: se a rotina achava
+   * 5.000 divergencias e o PDV vendia 3 unidades de um produto no meio, o
+   * gatilho do movimento decrementava o saldo certo, e segundos depois o laco
+   * chegava naquele produto e gravava a soma de ANTES da venda. As 3 unidades
+   * voltavam ao saldo, o movimento existia no livro sem efeito nenhum - e a
+   * proxima execucao acusava a mesma divergencia, e o operador concluia que "o
+   * doctor nao corrige". E a aplicacao escrevendo valor derivado com dado velho
+   * (CLAUDE.md, defeito 4), pelo avesso.
+   *
+   * A ordem e o que resolve, e ela depende do `READ COMMITTED`, em que cada
+   * INSTRUCAO enxerga o que ja estava confirmado quando ela comecou:
+   *
+   *   1. TRAVA as linhas de saldo. Um movimento cujo gatilho ja tocou uma delas
+   *      termina antes (esperamos por ele); um que ainda nao tocou vai esperar
+   *      por nos.
+   *   2. So entao SOMA o livro, numa instrucao nova. O movimento que terminou
+   *      no passo 1 esta na soma; o que esta esperando nao esta - e ele aplica
+   *      o proprio delta por cima do saldo corrigido quando nos confirmarmos,
+   *      que e o certo.
+   *
+   * Duas instrucoes para todas as divergencias, e nao duas por divergencia: o
+   * laco anterior fazia uma ida ao banco por linha, com a conexao presa o tempo
+   * todo.
+   *
+   * Limite conhecido: um saldo que AINDA NAO TEM LINHA nao tem o que travar. Se
+   * o primeiro movimento daquele produto no deposito chegar exatamente durante
+   * esta instrucao, a soma pode nao o incluir. E o caso de um produto que
+   * divergia sem nunca ter tido saldo gravado - raro o bastante para nao
+   * justificar trava por tabela, e a proxima execucao o acusa de novo.
+   */
+  private async reescreverDoLivro(
+    tx: Executor,
+    companyId: string,
+    divergentes: readonly DivergenciaDeSaldo[],
+  ): Promise<number> {
+    const alvos = sql.join(
+      divergentes.map((d) => sql`(${d.warehouseId}::uuid, ${d.productId}::uuid)`),
+      sql`, `,
+    );
+
+    // 1. a trava
+    await tx.execute(sql`
+      SELECT 1 FROM inventory_balances
+       WHERE company_id = ${companyId}
+         AND (warehouse_id, product_id) IN (${alvos})
+       ORDER BY warehouse_id, product_id
+         FOR UPDATE
+    `);
+
+    // 2. a soma, numa instrucao NOVA - depois da trava, e nao antes dela
+    const { rows } = await tx.execute<{ product_id: string }>(sql`
+      WITH alvo (warehouse_id, product_id) AS (VALUES ${alvos}),
+      somado AS (
+        SELECT a.warehouse_id, a.product_id,
+               COALESCE(SUM(CASE WHEN m.kind IN ('in', 'adjust_in', 'transfer_in')
+                                 THEN m.quantity ELSE -m.quantity END), 0) AS soma
+          FROM alvo a
+          LEFT JOIN inventory_moves m
+            ON m.company_id = ${companyId}
+           AND m.warehouse_id = a.warehouse_id
+           AND m.product_id = a.product_id
+         GROUP BY a.warehouse_id, a.product_id
+      )
+      INSERT INTO inventory_balances
+        (company_id, warehouse_id, product_id, quantity, average_cost, updated_at)
+      SELECT ${companyId}, warehouse_id, product_id, soma, 0, now() FROM somado
+      ON CONFLICT (company_id, warehouse_id, product_id) DO UPDATE
+      SET quantity = EXCLUDED.quantity, updated_at = now()
+      RETURNING product_id
+    `);
+    return rows.length;
   }
 }

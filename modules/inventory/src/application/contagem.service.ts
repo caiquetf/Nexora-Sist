@@ -145,6 +145,19 @@ export class ContagemService {
       );
     }
 
+    // O nome para exibir, ANTES da transacao (CLAUDE.md, defeito 2).
+    //
+    // Era pedido de dentro dela, depois de a linha ja ter sido gravada: a
+    // transacao segurava a conexao e as travas das linhas escritas enquanto a
+    // porta pedia uma SEGUNDA conexao ao pool. Dez pessoas anotando contagem
+    // ao mesmo tempo num inventario de galpao seguravam as dez conexoes e
+    // pediam a decima primeira - e a API inteira parava por dez segundos, ate o
+    // tempo de espera derrubar todas, sem erro que dissesse por que.
+    //
+    // A linha acima (`catalogo.produto`) ja fazia a coisa certa; esta tinha
+    // escapado.
+    const exibicao = (await this.catalogo.paraExibir(ator.companyId, [productId])).get(productId);
+
     return withTenantTransaction(
       this.db,
       ator.companyId,
@@ -193,8 +206,6 @@ export class ContagemService {
           });
         }
 
-        const paraExibir = await this.catalogo.paraExibir(ator.companyId, [productId]);
-        const exibicao = paraExibir.get(productId);
         return {
           id,
           productId,
@@ -212,52 +223,55 @@ export class ContagemService {
 
   /** A contagem com as linhas, e quantas divergem. */
   async detalhe(ator: Ator, countId: string): Promise<ContagemDetalhe> {
-    return withTenantTransaction(
+    const { contagem, linhas } = await withTenantTransaction(
       this.db,
       ator.companyId,
       async (tx) => {
-        const [contagem] = await tx
+        const [achada] = await tx
           .select()
           .from(counts)
           .where(and(eq(counts.companyId, ator.companyId), eq(counts.id, countId)))
           .limit(1);
-        if (!contagem) throw new NotFoundException("Contagem não encontrada nesta empresa.");
+        if (!achada) throw new NotFoundException("Contagem não encontrada nesta empresa.");
 
-        const linhas = await tx
+        const doBanco = await tx
           .select()
           .from(countItems)
           .where(and(eq(countItems.companyId, ator.companyId), eq(countItems.countId, countId)))
           .orderBy(asc(countItems.createdAt));
-
-        const produtos = await this.catalogo.paraExibir(
-          ator.companyId,
-          linhas.map((l) => l.productId),
-        );
-
-        const itens = linhas.map((l) => {
-          const produto = produtos.get(l.productId);
-          return {
-            id: l.id,
-            productId: l.productId,
-            sku: produto?.sku ?? "",
-            // Produto removido do cadastro nao vira identificador cru na folha:
-            // ele foi contado, e a linha precisa continuar legivel.
-            productName: produto?.name ?? "(produto removido do cadastro)",
-            expectedQuantity: l.expectedQuantity,
-            countedQuantity: l.countedQuantity,
-            difference: subtrair(l.countedQuantity, l.expectedQuantity),
-            notes: l.notes,
-          };
-        });
-
-        return {
-          ...this.resumo(contagem),
-          itens,
-          divergentes: itens.filter((i) => comparar(i.difference, "0") !== 0).length,
-        };
+        return { contagem: achada, linhas: doBanco };
       },
       ator.userId,
     );
+
+    // Os nomes DEPOIS da transacao, e nao dentro dela: a porta abre a propria,
+    // e pedi-la com esta aberta prendia duas conexoes do pool por requisicao.
+    const produtos = await this.catalogo.paraExibir(
+      ator.companyId,
+      linhas.map((l) => l.productId),
+    );
+
+    const itens = linhas.map((l) => {
+      const produto = produtos.get(l.productId);
+      return {
+        id: l.id,
+        productId: l.productId,
+        sku: produto?.sku ?? "",
+        // Produto removido do cadastro nao vira identificador cru na folha:
+        // ele foi contado, e a linha precisa continuar legivel.
+        productName: produto?.name ?? "(produto removido do cadastro)",
+        expectedQuantity: l.expectedQuantity,
+        countedQuantity: l.countedQuantity,
+        difference: subtrair(l.countedQuantity, l.expectedQuantity),
+        notes: l.notes,
+      };
+    });
+
+    return {
+      ...this.resumo(contagem),
+      itens,
+      divergentes: itens.filter((i) => comparar(i.difference, "0") !== 0).length,
+    };
   }
 
   /** As contagens do deposito, da mais recente para a mais antiga. */

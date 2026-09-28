@@ -225,6 +225,25 @@ export class ConciliacaoService {
          -- conciliacao custa a confianca no numero inteiro.
          AND c.quantas = 1
          AND c.baixa_id IS NOT NULL
+         -- E UMA LINHA PARA A BAIXA, o sentido que faltava.
+         --
+         -- quantas = 1 garante uma baixa por linha do extrato, mas nao o
+         -- inverso: o NOT EXISTS das subconsultas roda contra o retrato do
+         -- inicio da instrucao, e duas linhas do MESMO extrato - duas entradas
+         -- de 100,00 na mesma janela, com uma baixa de 100,00 no sistema -
+         -- recebiam as duas a mesma baixa. O indice
+         -- uq_finance_statement_baixa_unica recusava, e como isto roda
+         -- dentro da transacao de importar, a recusa desfazia a importacao
+         -- INTEIRA: nenhuma linha entrava, e reimportar o mesmo arquivo dava o
+         -- mesmo erro. A conta ficava sem como ser conciliada.
+         --
+         -- Duas linhas disputando uma baixa e ambiguo do mesmo jeito que duas
+         -- baixas para uma linha: nenhuma casa sozinha, as duas ficam
+         -- pendentes, e a tela oferece para alguem decidir.
+         AND (
+           SELECT COUNT(*) FROM candidatas c2
+            WHERE c2.baixa_id = c.baixa_id AND c2.quantas = 1
+         ) = 1
       RETURNING sl.id
     `);
     return casadas.rows.length;

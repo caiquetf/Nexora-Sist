@@ -164,6 +164,14 @@ export interface HarnessOptions {
   readonly licenseFilePath?: string;
   /** Controladores extras, para exercitar gates que o kernel ainda nao expoe. */
   readonly controllers?: readonly Type<unknown>[];
+  /**
+   * Conexoes do pool da APLICACAO. O padrao e o da producao.
+   *
+   * `1` e o modo que prova o defeito 2 do CLAUDE.md: com uma conexao so, uma
+   * porta chamada de dentro de transacao pede a segunda e trava, e a
+   * requisicao falha em vez de passar.
+   */
+  readonly poolMax?: number;
 }
 
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -175,6 +183,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   // proprios testes em rate-limit.test.ts.
   process.env.RATE_LIMIT_ENABLED = "false";
   process.env.TRUST_PROXY_HOPS = String(options.trustProxyHops ?? 0);
+  if (options.poolMax) process.env.DATABASE_POOL_MAX = String(options.poolMax);
+  else delete process.env.DATABASE_POOL_MAX;
   if (options.publicKeys) process.env.LICENSE_PUBLIC_KEYS = options.publicKeys;
   else delete process.env.LICENSE_PUBLIC_KEYS;
   if (options.licenseFilePath) process.env.LICENSE_FILE_PATH = options.licenseFilePath;

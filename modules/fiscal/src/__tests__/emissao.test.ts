@@ -341,6 +341,30 @@ describe("a emissao", () => {
       expect(emissor.situacaoNoBancoAoTransmitir).toBe("transmitido");
     });
 
+    /**
+     * DUAS TRANSMISSOES DO MESMO DOCUMENTO, e so uma fala com a SEFAZ.
+     *
+     * O passo 2 gravava `transmitido` filtrando so pelo id. A segunda
+     * transmissao escrevia POR CIMA de `autorizado`, retransmitia a mesma
+     * chave, recebia duplicidade e gravava `rejeitado` - com a NF-e valida na
+     * SEFAZ. A mercadoria saia sem DANFE.
+     */
+    it("transmissões SIMULTÂNEAS chamam a SEFAZ uma vez só", async () => {
+      const documento = await emitir();
+
+      const resultados = await Promise.allSettled([
+        servico.transmitir(ator(), documento.id),
+        servico.transmitir(ator(), documento.id),
+        servico.transmitir(ator(), documento.id),
+      ]);
+
+      expect(emissor.chamadas).toBe(1);
+      expect(resultados.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      // E o que ficou gravado e o que a SEFAZ disse, e nao o que a
+      // retransmissao por cima teria escrito.
+      expect(await situacao(documento.id)).toBe("autorizado");
+    });
+
     it("o numero e gravado ANTES da transmissao, e nao volta", async () => {
       const documento = await emitir();
       await servico.transmitir(ator(), documento.id);

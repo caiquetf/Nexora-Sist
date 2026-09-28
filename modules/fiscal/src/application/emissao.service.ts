@@ -348,6 +348,28 @@ export class EmissaoService {
         // o numero e o codigo numerico, e os dois continuam sendo os mesmos.
         if (documento.number !== null) {
           if (documento.status === "pendente") return documento;
+
+          // `transmitido` NAO REABRE POR AQUI - so pela consulta.
+          //
+          // A tabela de transicoes permite `transmitido -> pendente`, e o
+          // comentario dela diz que "nenhum outro caminho do servico chega a
+          // esta transicao" alem de `estadoDepoisDaConsulta`. Este caminho
+          // chegava: a conferencia abaixo so pergunta se a transicao EXISTE, e
+          // ela existe.
+          //
+          // O efeito era o que o proprio comentario chama de "retransmitir as
+          // cegas - e e assim que se duplica nota". Uma segunda transmissao
+          // reabria o documento que a primeira estava enviando, e as duas
+          // chegavam a SEFAZ. Voltar de `transmitido` exige a PROVA de que a
+          // SEFAZ nao recebeu, e quem tem essa prova e a consulta.
+          if (documento.status === "transmitido") {
+            throw new ConflictException(
+              "Este documento foi transmitido e ainda não tem resposta da SEFAZ. " +
+                "Consulte a situação dele antes — transmitir de novo sem saber se a " +
+                "primeira chegou é como se duplica nota.",
+            );
+          }
+
           const impedimento = motivoDeNaoPoder(documento.status, "pendente");
           if (impedimento) throw new ConflictException(impedimento);
           const [reaberto] = await tx
@@ -409,16 +431,47 @@ export class EmissaoService {
     );
 
     // ---- 2. marcar transmitido, e commitar ANTES de enviar ----------------
-    await withTenantTransaction(
+    //
+    // ESTE PASSO E A REIVINDICACAO, e a condicao `status = 'pendente'` NA
+    // ESCRITA e o que o torna uma.
+    //
+    // Ele gravava `transmitido` filtrando so pelo id, sem reler o estado e sem
+    // passar pela tabela de transicoes - enquanto todo o resto do arquivo trava
+    // e confere. E o passo 1 devolve o documento SEM ERRO quando ele ja esta
+    // `pendente` com numero, entao duas transmissoes chegavam aqui juntas.
+    //
+    // O desfecho: A transmite, a SEFAZ autoriza, o passo 4 grava `autorizado`.
+    // B, milissegundos atras, escreve `transmitido` POR CIMA de `autorizado` -
+    // transicao que a tabela nao permite -, retransmite a mesma chave, recebe
+    // duplicidade, e grava `rejeitado`. A NF-e esta valida na SEFAZ e o ERP diz
+    // que nao: a mercadoria sai sem DANFE, e o operador emite outra nota para a
+    // mesma venda.
+    //
+    // Agora so uma das duas atualiza a linha, e so ela fala com a SEFAZ.
+    const reivindicado = await withTenantTransaction(
       this.db,
       ator.companyId,
       (tx) =>
         tx
           .update(fiscalDocuments)
           .set({ status: "transmitido", updatedBy: ator.userId })
-          .where(eq(fiscalDocuments.id, documentId)),
+          .where(
+            and(
+              eq(fiscalDocuments.companyId, ator.companyId),
+              eq(fiscalDocuments.id, documentId),
+              eq(fiscalDocuments.status, "pendente"),
+            ),
+          )
+          .returning({ id: fiscalDocuments.id }),
       ator.userId,
     );
+    if (reivindicado.length === 0) {
+      throw new ConflictException(
+        "Este documento já está sendo transmitido, ou acabou de mudar de situação. " +
+          "Atualize a tela antes de tentar de novo — transmitir duas vezes a mesma chave " +
+          "faria a SEFAZ responder duplicidade.",
+      );
+    }
 
     // ---- 3. o sidecar, FORA de transacao ---------------------------------
     const itens = await withTenantTransaction(

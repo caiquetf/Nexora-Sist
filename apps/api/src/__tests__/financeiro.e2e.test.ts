@@ -575,6 +575,34 @@ describe("financeiro, de ponta a ponta", () => {
       expect(relatorio.body.lancadoSemExtrato).toHaveLength(0);
     });
 
+    /**
+     * DUAS LINHAS DO EXTRATO DISPUTANDO UMA BAIXA.
+     *
+     * O casamento automatico garantia "uma baixa por linha", mas nao "uma linha
+     * por baixa". Duas entradas de 500,00 na mesma janela, com UMA baixa de
+     * 500,00 no sistema: as duas linhas recebiam a mesma baixa, o indice unico
+     * recusava, e como isso rodava dentro da transacao da importacao, NENHUMA
+     * linha entrava. Reimportar dava o mesmo erro - a conta ficava sem como
+     * ser conciliada.
+     */
+    it("duas linhas para uma baixa: importa tudo e não casa nenhuma sozinha", async () => {
+      await baixarPeloBanco("500.00", "2026-08-15");
+
+      const res = await importar(
+        ofx([
+          { id: "D1", data: "20260815", valor: "500.00" },
+          { id: "D2", data: "20260816", valor: "500.00" },
+        ]),
+      ).expect(201);
+
+      // A importacao passa inteira...
+      expect(res.body).toMatchObject({ lidas: 2, importadas: 2 });
+      // ...e a disputa fica para alguem decidir, como duas baixas para uma
+      // linha ja ficavam. Casar uma delas "por sorte" seria afirmar o que o
+      // sistema nao sabe.
+      expect(res.body.casadasAutomaticamente).toBe(0);
+    });
+
     it("casa dentro da janela de dias: o banco compensa depois", async () => {
       await baixarPeloBanco("500.00", "2026-08-15");
       const res = await importar(ofx([{ id: "T1", data: "20260817", valor: "500.00" }])).expect(
