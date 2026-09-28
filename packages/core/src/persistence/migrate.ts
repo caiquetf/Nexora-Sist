@@ -194,6 +194,7 @@ async function applySource(
     // pela metade, e o registro entra junto com o efeito.
     await db.transaction(async (tx) => {
       for (const statement of splitStatements(content)) {
+        // eslint-disable-next-line no-restricted-syntax -- a migration e arquivo do disco, com checksum
         await tx.execute(sql.raw(statement));
       }
       await tx.execute(sql`INSERT INTO nexora_migrations (id, checksum) VALUES (${id}, ${hash})`);

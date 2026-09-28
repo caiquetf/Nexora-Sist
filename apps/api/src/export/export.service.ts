@@ -91,6 +91,7 @@ export class ExportService {
         // O nome da tabela vem do catalogo do proprio banco - nao ha entrada de
         // usuario nele -, e o `company_id` entra como parametro.
         tx.execute<Record<string, unknown>>(
+          // eslint-disable-next-line no-restricted-syntax -- nome de tabela do catalogo do banco
           sql`${sql.raw(`SELECT * FROM "${tabela}"`)} WHERE company_id = ${companyId}`,
         ),
       );

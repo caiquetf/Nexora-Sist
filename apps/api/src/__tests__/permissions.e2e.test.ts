@@ -176,10 +176,10 @@ describe("matriz de permissoes", () => {
       expect(res.body.message).toContain("e fixa");
     });
 
-    it("recusa papel abaixo do piso, em vez de eleva-lo em silencio", async () => {
-      // A leitura ja eleva ao piso por seguranca. Gravar em silencio algo
-      // diferente do pedido faria a tela mostrar o que o administrador nao
-      // escolheu.
+    it("recusa papel abaixo do piso, em vez de grava-lo em silencio", async () => {
+      // A leitura ja descarta o que esta abaixo do piso, por seguranca. Gravar
+      // em silencio algo diferente do pedido faria a tela mostrar o que o
+      // administrador nao escolheu.
       const { auth } = await entrar();
       const res = await gravar(auth, { "core.company.manage": ["viewer", "owner"] }).expect(400);
       expect(res.body.message).toContain("o mínimo é admin");

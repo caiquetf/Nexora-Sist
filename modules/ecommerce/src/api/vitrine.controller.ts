@@ -83,11 +83,10 @@ export class VitrineController {
   @Get(":chavePublica/:sku")
   async item(@Param("chavePublica") chavePublica: string, @Param("sku") sku: string) {
     const canal = await this.resolver(chavePublica);
-    // Busca pelo SKU no banco, e nao um `find` sobre uma janela da lista: o
-    // item fora da janela apareceria como "produto nao encontrado" para um
+    // SKU por igualdade no banco, e nao um `find` sobre uma janela de busca:
+    // o item fora da janela apareceria como "produto nao encontrado" para um
     // produto que existe e esta a venda (CLAUDE.md, defeito 3).
-    const itens = await this.vitrine.catalogoDoCanal(canal, { busca: sku, limite: 200 });
-    const achado = itens.find((i) => i.sku.toUpperCase() === sku.trim().toUpperCase());
+    const achado = await this.vitrine.itemPorSku(canal, sku);
     if (!achado) throw new NotFoundException();
 
     return {

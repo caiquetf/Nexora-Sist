@@ -81,13 +81,13 @@ export class RequestLoggerMiddleware implements NestMiddleware {
       const line = {
         traceId,
         method: request.method,
-        path: request.originalUrl,
+        path: caminhoSemConsulta(request.originalUrl),
         status: response.statusCode,
         durationMs: Math.round(durationMs * 100) / 100,
         ip: request.ip,
       };
-      // Nunca registra corpo, cabecalho de autorizacao nem query string com
-      // segredo: log tecnico e o lugar mais facil de vazar dado por descuido.
+      // Nunca registra corpo, cabecalho de autorizacao nem query string: log
+      // tecnico e o lugar mais facil de vazar dado por descuido.
       if (response.statusCode >= 500) this.logger.error(JSON.stringify(line));
       else if (response.statusCode >= 400) this.logger.warn(JSON.stringify(line));
       else this.logger.log(JSON.stringify(line));
@@ -95,4 +95,18 @@ export class RequestLoggerMiddleware implements NestMiddleware {
 
     next();
   }
+}
+
+/**
+ * O caminho da requisicao SEM a query string.
+ *
+ * O comentario do log prometia nao registrar query string, e o campo gravado
+ * era `originalUrl` - que a inclui. Por ela passam CPF e CNPJ (`?document=`),
+ * nome de cliente na busca (`?q=`) e o que mais um integrador decidir mandar:
+ * dado pessoal num arquivo que o cliente anexa ao chamado e que ninguem trata
+ * como dado pessoal (CLAUDE.md, defeito 5).
+ */
+export function caminhoSemConsulta(url: string): string {
+  const fim = url.search(/[?#]/);
+  return fim === -1 ? url : url.slice(0, fim);
 }

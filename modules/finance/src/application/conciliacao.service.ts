@@ -52,6 +52,18 @@ export interface RelatorioDaConciliacao {
 }
 
 /**
+ * Dias de folga entre a data do banco e a da baixa.
+ *
+ * Interpolada no SQL como literal, e nao como parametro ligado: em
+ * `data - $1` o PostgreSQL infere `$1` como `date` (porque `date - date`
+ * existe), e a consulta morre com "cannot be coerced". E constante do codigo,
+ * nunca dado de requisicao, entao interpolar aqui nao abre nada.
+ */
+const JANELA_DE_DIAS = 3;
+// eslint-disable-next-line no-restricted-syntax -- a constante logo acima, e nada mais
+const JANELA = sql.raw(String(JANELA_DE_DIAS));
+
+/**
  * Conciliacao bancaria.
  *
  * O casamento automatico e DELIBERADAMENTE conservador: so casa quando existe
@@ -66,16 +78,6 @@ export interface RelatorioDaConciliacao {
 @Injectable()
 export class ConciliacaoService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
-
-  /**
-   * Dias de folga entre a data do banco e a da baixa.
-   *
-   * Interpolada no SQL como literal, e nao como parametro ligado: em
-   * `data - $1` o PostgreSQL infere `$1` como `date` (porque `date - date`
-   * existe), e a consulta morre com "cannot be coerced". E constante do codigo,
-   * nunca dado de requisicao, entao interpolar aqui nao abre nada.
-   */
-  private static readonly JANELA_DE_DIAS = 3;
 
   async importar(
     ator: Ator,
@@ -181,8 +183,8 @@ export class ConciliacaoService {
                    AND (CASE WHEN d.kind = 'receivable' THEN 1 ELSE -1 END)
                        * (s.amount - s.discount + s.interest) = sl.amount
                    AND s.settlement_date
-                       BETWEEN sl.posted_at - ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
-                           AND sl.posted_at + ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
+                       BETWEEN sl.posted_at - ${JANELA}
+                           AND sl.posted_at + ${JANELA}
                    AND NOT EXISTS (
                      SELECT 1 FROM finance_statement_lines outra
                       WHERE outra.company_id = s.company_id AND outra.settlement_id = s.id
@@ -203,8 +205,8 @@ export class ConciliacaoService {
                    AND (CASE WHEN d.kind = 'receivable' THEN 1 ELSE -1 END)
                        * (s.amount - s.discount + s.interest) = sl.amount
                    AND s.settlement_date
-                       BETWEEN sl.posted_at - ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
-                           AND sl.posted_at + ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
+                       BETWEEN sl.posted_at - ${JANELA}
+                           AND sl.posted_at + ${JANELA}
                    AND NOT EXISTS (
                      SELECT 1 FROM finance_statement_lines outra
                       WHERE outra.company_id = s.company_id AND outra.settlement_id = s.id
@@ -381,8 +383,8 @@ export class ConciliacaoService {
               ON s.company_id = sl.company_id
              AND s.bank_account_id = sl.bank_account_id
              AND s.kind = 'settlement'
-             AND s.settlement_date BETWEEN sl.posted_at - ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
-                                       AND sl.posted_at + ${sql.raw(String(ConciliacaoService.JANELA_DE_DIAS))}
+             AND s.settlement_date BETWEEN sl.posted_at - ${JANELA}
+                                       AND sl.posted_at + ${JANELA}
             -- O documento entra ANTES da comparacao de sinal: referenciar
             -- d.kind na condicao do JOIN anterior nao e SQL valido.
             JOIN finance_documents d

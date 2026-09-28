@@ -6,6 +6,7 @@ import {
   isInstallationCode,
   normalizeInstallationCode,
   publicKeyRing,
+  renovacaoAmplia,
   resolveCapabilities,
   signLicense,
   verifyLicense,
@@ -340,5 +341,85 @@ describe("congelamento de versao", () => {
         }),
       ).toBe(true);
     }
+  });
+});
+
+describe("renovação automática: mantém ou amplia, nunca reduz", () => {
+  // O heartbeat aplicava QUALQUER licenca assinada para a instalacao. A metade
+  // adversaria abaixo tenta cada caminho de reducao; a primeira, que a
+  // renovacao legitima continua passando.
+  const depois = { issued_at: "2026-06-01T00:00:00Z" };
+  const amplia = (atual: Record<string, unknown>, nova: Record<string, unknown>) =>
+    renovacaoAmplia(licencaDe(atual), licencaDe(nova), ENGINE);
+
+  it("a renovação legítima passa: assinatura estendida, perpétua com mais manutenção", () => {
+    expect(
+      amplia(assinatura(), assinatura({ ...depois, valid_until: "2027-12-31T23:59:59Z" })),
+    ).toEqual({ ok: true });
+    expect(
+      amplia(perpetua(), perpetua({ ...depois, maintenance_until: "2027-12-31T23:59:59Z" })),
+    ).toEqual({ ok: true });
+    // Assinatura virando perpetua: o uso deixa de vencer, e isso amplia.
+    expect(
+      amplia(assinatura(), perpetua({ ...depois, modules: ["registry", "inventory", "sales"] })),
+    ).toEqual({ ok: true });
+    // Mais modulos, mais usuarios, ilimitado.
+    expect(
+      amplia(
+        assinatura(),
+        assinatura({
+          ...depois,
+          modules: ["registry", "inventory", "sales", "finance"],
+          limits: { users: null, companies: 1, branches: 3 },
+        }),
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("a perpétua nunca vira assinatura pelo heartbeat", () => {
+    const r = amplia(perpetua(), assinatura({ ...depois, edition: "business" }));
+    expect(r.ok).toBe(false);
+  });
+
+  it("a resposta antiga repetida não volta a valer", () => {
+    expect(amplia(assinatura(depois), assinatura()).ok).toBe(false);
+    // Nem a MESMA, reenviada.
+    expect(amplia(assinatura(), assinatura()).ok).toBe(false);
+  });
+
+  it("recusa cada forma de reduzir", () => {
+    const reducoes: Record<string, unknown>[] = [
+      { valid_until: "2026-06-30T00:00:00Z" },
+      { grace_days: 5 },
+      { edition: "starter" },
+      { modules: ["registry", "inventory"] },
+      { limits: { users: 5, companies: 1, branches: 3 } },
+      { limits: { users: 10, companies: 1, branches: 2 } },
+      { features: { api_access: false, advanced_reports: false } },
+      { engine: ">=2.0.0 <3.0.0" },
+    ];
+    for (const reducao of reducoes) {
+      expect(
+        amplia(assinatura(), assinatura({ ...depois, ...reducao })).ok,
+        JSON.stringify(reducao),
+      ).toBe(false);
+    }
+    // Ilimitado so e mantido por ilimitado.
+    const ilimitada = assinatura({ limits: { users: null, companies: 1, branches: 3 } });
+    expect(
+      amplia(
+        ilimitada,
+        assinatura({ ...depois, limits: { users: 999, companies: 1, branches: 3 } }),
+      ).ok,
+    ).toBe(false);
+  });
+
+  it("perpétua: não encurta a manutenção nem reescreve a data do direito", () => {
+    expect(
+      amplia(perpetua(), perpetua({ ...depois, maintenance_until: "2026-06-30T00:00:00Z" })).ok,
+    ).toBe(false);
+    expect(
+      amplia(perpetua(), perpetua({ ...depois, perpetual_since: "2026-05-01T00:00:00Z" })).ok,
+    ).toBe(false);
   });
 });

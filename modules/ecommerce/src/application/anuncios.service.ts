@@ -204,18 +204,6 @@ export class AnunciosService {
       this.db,
       ator.companyId,
       async (tx) => {
-        const [existente] = await tx
-          .select({ id: publications.id })
-          .from(publications)
-          .where(
-            and(
-              eq(publications.companyId, ator.companyId),
-              eq(publications.channelId, channelId),
-              eq(publications.productId, entrada.productId),
-            ),
-          )
-          .limit(1);
-
         const campos = {
           title: entrada.title?.trim() || null,
           description: entrada.description?.trim() || null,
@@ -224,25 +212,27 @@ export class AnunciosService {
           updatedBy: ator.userId,
         };
 
-        const [anuncio] = existente
-          ? await tx
-              .update(publications)
-              .set(campos)
-              .where(
-                and(eq(publications.companyId, ator.companyId), eq(publications.id, existente.id)),
-              )
-              .returning()
-          : await tx
-              .insert(publications)
-              .values({
-                companyId: ator.companyId,
-                channelId,
-                productId: entrada.productId,
-                ...campos,
-                isPublished: false,
-                createdBy: ator.userId,
-              })
-              .returning();
+        // Um upsert so, e nao "ler se existe e depois inserir": as duas
+        // instrucoes rodavam separadas, e dois salvamentos simultaneos do mesmo
+        // produto passavam os dois pela leitura - o segundo INSERT batia no
+        // indice unico e voltava 500. Quem decide agora e o proprio indice.
+        //
+        // `isPublished` fica fora do SET: salvar nao publica nem despublica.
+        const [anuncio] = await tx
+          .insert(publications)
+          .values({
+            companyId: ator.companyId,
+            channelId,
+            productId: entrada.productId,
+            ...campos,
+            isPublished: false,
+            createdBy: ator.userId,
+          })
+          .onConflictDoUpdate({
+            target: [publications.companyId, publications.channelId, publications.productId],
+            set: campos,
+          })
+          .returning();
 
         await recordAudit(tx, {
           companyId: ator.companyId,

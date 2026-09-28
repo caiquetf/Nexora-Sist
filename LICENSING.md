@@ -250,6 +250,17 @@ qualquer outra.** O canal remoto é o mais atacável dos três: quem controla a 
 entre o cliente e o fabricante poderia injetar uma licença, e a resposta de um
 servidor não vale mais que um arquivo.
 
+**E a renovação automática só amplia** (`renovacaoAmplia`, no kernel). Assinatura
+válida e instalação certa não bastam: a licença que chega pelo heartbeat precisa
+ser emitida **depois** da que está em uso e não pode tirar nada — nem trocar a
+perpétua por assinatura, nem encurtar validade, carência ou manutenção, nem
+rebaixar edição, retirar módulo, baixar teto, desligar recurso ou deixar de cobrir
+a versão em execução. Sem isso, o próprio fabricante — ou quem repetisse uma
+resposta antiga dele — teria uma trava remota sobre a escrita do cliente, que é
+exatamente o que a seção 2 diz não existir. Reduzir continua possível: o cliente
+que mudou de plano aplica a licença nova pela tela, por decisão de quem administra
+a instalação. A licença recusada fica registrada no log com o motivo.
+
 ---
 
 ## 6. Expiração — a política mais delicada do produto

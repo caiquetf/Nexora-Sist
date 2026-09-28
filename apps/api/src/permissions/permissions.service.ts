@@ -33,9 +33,9 @@ import { ModulesService, ROLE_GRANTS_KEY } from "../modules/modules.service";
  *    a propria matriz e o ciclo de vida da empresa: torna-las concediveis
  *    deixaria um owner revogar de si mesmo a capacidade de corrigir qualquer
  *    concessao, inclusive essa.
- * 3. Papel abaixo do piso e RECUSADO, e nao silenciosamente elevado. A leitura
- *    ja eleva ao piso por seguranca, mas gravar em silencio uma coisa diferente
- *    do que o administrador pediu faria a tela mostrar algo que ele nao escolheu.
+ * 3. Papel abaixo do piso e RECUSADO, e nao gravado em silencio. A leitura ja o
+ *    descarta por seguranca (`rolesWith`), mas gravar uma coisa diferente do que
+ *    o administrador pediu faria a tela mostrar algo que ele nao escolheu.
  */
 @Injectable()
 export class PermissionsService {

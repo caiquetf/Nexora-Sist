@@ -57,6 +57,7 @@ function pedido(caminho: string, cookies: Record<string, string> = {}) {
   const url = new URL(caminho, "https://erp.exemplo.com.br");
   return {
     nextUrl: url,
+    headers: new Headers(),
     cookies: {
       get: (nome: string) => {
         const value = cookies[nome];
@@ -96,17 +97,65 @@ describe("portao de autenticacao", () => {
     expect(destino.searchParams.get("next")).toBeNull();
   });
 
-  it("não se aplica a tela de entrada nem as rotas de sessao", () => {
-    // Ancorado porque e assim que o Next avalia o matcher: sem `^` e `$`, o
-    // `.test` casaria no meio do caminho e `/session/refresh` pareceria
-    // protegido por causa do segundo `/`.
-    const alcance = new RegExp(`^${config.matcher[0]}$`);
+  it("não exige sessão na tela de entrada, na instalação nem nas rotas de sessão", () => {
     // Exigir sessao para entrar seria um laco de redirecionamento.
-    expect(alcance.test("/entrar")).toBe(false);
-    expect(alcance.test("/session/refresh")).toBe(false);
+    for (const caminho of ["/entrar", "/entrar?next=/x", "/instalacao", "/session/refresh"]) {
+      const resposta = middleware(pedido(caminho));
+      expect(resposta.headers.get("location")).toBeNull();
+    }
+    // Prefixo nao e o bastante: `/entrarx` nao e a tela de entrada.
+    expect(middleware(pedido("/entrarx")).headers.get("location")).toMatch(/\/entrar/);
+  });
+
+  it("só os arquivos estáticos ficam fora do middleware", () => {
+    // Ancorado porque e assim que o Next avalia o matcher: sem `^` e `$`, o
+    // `.test` casaria no meio do caminho.
+    const alcance = new RegExp(`^${config.matcher[0]}$`);
     expect(alcance.test("/_next/static/chunk.js")).toBe(false);
     expect(alcance.test("/fonts/jetbrains-mono-latin.woff2")).toBe(false);
     expect(alcance.test("/usuarios")).toBe(true);
+    // A tela de entrada PASSA pelo middleware: e onde a senha e digitada, e e
+    // a que mais precisa da politica de conteudo.
+    expect(alcance.test("/entrar")).toBe(true);
+  });
+});
+
+describe("política de conteúdo", () => {
+  const politicaDe = (caminho: string, cookies: Record<string, string> = {}) =>
+    middleware(pedido(caminho, cookies)).headers.get("content-security-policy") ?? "";
+
+  it("toda tela sai com a política, inclusive a de entrada", () => {
+    expect(politicaDe("/entrar")).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+'/);
+    expect(politicaDe("/usuarios", { [ACCESS_COOKIE]: "tok" })).toMatch(/'nonce-/);
+  });
+
+  it("script só com nonce: nada de unsafe-inline para script", () => {
+    const scripts = politicaDe("/entrar")
+      .split("; ")
+      .find((d) => d.startsWith("script-src"));
+    expect(scripts).toBeDefined();
+    expect(scripts).not.toMatch(/unsafe-inline/);
+  });
+
+  it("um nonce novo a cada requisição", () => {
+    const nonce = (p: string) => /'nonce-([^']+)'/.exec(p)?.[1];
+    expect(nonce(politicaDe("/entrar"))).not.toBe(nonce(politicaDe("/entrar")));
+  });
+
+  it("não deixa embutir a tela nem mandar dado para fora", () => {
+    const p = politicaDe("/entrar");
+    expect(p).toMatch(/frame-ancestors 'none'/);
+    expect(p).toMatch(/connect-src 'self'/);
+    expect(p).toMatch(/form-action 'self'/);
+    expect(p).toMatch(/object-src 'none'/);
+    expect(p).toMatch(/base-uri 'self'/);
+  });
+
+  it("em produção não libera eval nem websocket", async () => {
+    const { politicaDeConteudo } = await import("./politica");
+    const producao = politicaDeConteudo("abc", false);
+    expect(producao).not.toMatch(/unsafe-eval|ws:/);
+    expect(politicaDeConteudo("abc", true)).toMatch(/unsafe-eval/);
   });
 });
 

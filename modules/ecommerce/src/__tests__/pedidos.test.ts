@@ -1,7 +1,14 @@
 import { sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { branches, companies, type Database } from "@nexora/core";
+import {
+  branches,
+  companies,
+  createDatabase,
+  createPool,
+  withTenantTransaction,
+  type Database,
+} from "@nexora/core";
 import { AnunciosService } from "../application/anuncios.service.js";
 import { PedidosService, type Ator } from "../application/pedidos.service.js";
 import { VitrineService } from "../application/vitrine.service.js";
@@ -11,7 +18,7 @@ import type {
   ProdutoNaVitrine,
   VendasDaLoja,
 } from "../application/ports.js";
-import { bancoAdmin, bancoApp, fecharBancos, limparTudo } from "./support.js";
+import { bancoAdmin, bancoApp, fecharBancos, limparTudo, urlDoApp } from "./support.js";
 
 /**
  * O CAMINHO INTEIRO: do pedido que chega ao pedido que virou venda.
@@ -566,6 +573,36 @@ describe("o pedido da loja", () => {
       expect(item!.temEstoque).toBe(false);
     });
 
+    it("o item pelo SKU aparece mesmo com duzentos anuncios que CONTEM o SKU", async () => {
+      // A rota de detalhe buscava por trecho, pegava os duzentos primeiros e
+      // procurava o exato ali dentro. Aqui, 205 anuncios tem "SKU-1" no SKU e
+      // no titulo, e o produto certo e o ultimo a ser publicado: pela janela,
+      // a loja respondia 404 para um produto a venda.
+      saldoDoDeposito = "10";
+      const { rows } = await admin.execute<{ id: string }>(
+        sql`SELECT id FROM registry_units WHERE company_id = ${acme} LIMIT 1`,
+      );
+      const unidade = rows[0]!.id;
+      for (let i = 0; i < 205; i += 1) {
+        const outro = uuidv7();
+        await admin.execute(sql`
+          INSERT INTO registry_products (id, company_id, sku, name, unit_id, sale_price)
+          VALUES (${outro}, ${acme}, ${`SKU-1-${i}`}, ${`Parecido ${i}`}, ${unidade}, '10.00')
+        `);
+        await admin.execute(sql`
+          INSERT INTO ecommerce_publications
+            (id, company_id, channel_id, product_id, title, is_published, published_at)
+          VALUES (${uuidv7()}, ${acme}, ${canal}, ${outro}, ${`Anuncio SKU-1-${i}`}, true, now())
+        `);
+      }
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, { productId: produto });
+      await anuncios.publicar(ator, canal, anuncio.id);
+
+      const item = await vitrine.itemPorSku(await resolver(), "sku-1");
+      expect(item?.productId).toBe(produto);
+      expect(await vitrine.itemPorSku(await resolver(), "SKU")).toBeNull();
+    });
+
     it("chave publica desconhecida nao resolve loja nenhuma", async () => {
       expect(await vitrine.resolverCanal("nao-existe")).toBeNull();
     });
@@ -614,6 +651,69 @@ describe("o pedido da loja", () => {
       await expect(anuncios.publicar(ator, canal, anuncio.id)).resolves.toBeTruthy();
     });
 
+    it("salvamentos SIMULTÂNEOS do mesmo anúncio não dão erro nem duplicam", async () => {
+      // Ler-se-existe e inserir eram duas instrucoes: o segundo salvamento nao
+      // via a linha que o primeiro ainda nao tinha confirmado, tentava inserir
+      // e batia no indice unico com 500.
+      //
+      // Deterministico: uma conexao insere o anuncio e SEGURA a transacao; o
+      // salvamento roda e fica esperando pelo indice; so entao a primeira
+      // confirma. Com chamadas paralelas simples, as transacoes sao curtas
+      // demais para se cruzarem de forma confiavel.
+      const conexao = createPool(urlDoApp(), 1);
+      try {
+        let confirmar!: () => void;
+        const segurando = new Promise<void>((r) => (confirmar = r));
+        let inseriu!: () => void;
+        const inserido = new Promise<void>((r) => (inseriu = r));
+
+        const primeiro = withTenantTransaction(
+          createDatabase(conexao),
+          acme,
+          async (tx) => {
+            await tx.execute(sql`
+              INSERT INTO ecommerce_publications (id, company_id, channel_id, product_id, price)
+              VALUES (${uuidv7()}, ${acme}, ${canal}, ${produto}, '60.00')
+            `);
+            inseriu();
+            await segurando;
+          },
+          ator.userId,
+        );
+        await inserido;
+
+        const segundo = anuncios.salvarAnuncio(ator, canal, {
+          productId: produto,
+          price: "70.00",
+        });
+        await ateAlguemEsperarPorTrava();
+        confirmar();
+        await primeiro;
+
+        const salvo = await segundo;
+        expect(salvo.price).toBe("70.000000");
+      } finally {
+        await conexao.end();
+      }
+
+      const { rows } = await admin.execute<{ n: number }>(
+        sql`SELECT count(*)::int AS n FROM ecommerce_publications WHERE product_id = ${produto}`,
+      );
+      expect(rows[0]!.n).toBe(1);
+    });
+
+    it("salvar de novo não despublica o anúncio no ar", async () => {
+      const anuncio = await anuncios.salvarAnuncio(ator, canal, { productId: produto });
+      await anuncios.publicar(ator, canal, anuncio.id);
+      const resalvo = await anuncios.salvarAnuncio(ator, canal, {
+        productId: produto,
+        title: "Título novo",
+      });
+      expect(resalvo.id).toBe(anuncio.id);
+      expect(resalvo.isPublished).toBe(true);
+      expect(resalvo.title).toBe("Título novo");
+    });
+
     it("dois canais publicam o mesmo produto com precos diferentes", async () => {
       const outro = await anuncios.criarCanal(ator, {
         code: "ML",
@@ -654,3 +754,23 @@ describe("o pedido da loja", () => {
     });
   });
 });
+
+/**
+ * Espera ate alguma sessao deste banco estar parada numa trava.
+ *
+ * E o que torna as corridas deterministicas: sem isto, o teste confirmaria a
+ * primeira transacao antes de a segunda chegar ao ponto de conflito, e
+ * passaria com o codigo certo e com o errado.
+ */
+async function ateAlguemEsperarPorTrava(): Promise<void> {
+  const admin = await bancoAdmin();
+  for (let tentativa = 0; tentativa < 200; tentativa += 1) {
+    const { rows } = await admin.execute<{ esperando: number }>(sql`
+      SELECT count(*)::int AS esperando FROM pg_stat_activity
+       WHERE datname = current_database() AND wait_event_type = 'Lock'
+    `);
+    if ((rows[0]?.esperando ?? 0) > 0) return;
+    await new Promise((resolver) => setTimeout(resolver, 25));
+  }
+  throw new Error("ninguem chegou a esperar pela trava");
+}

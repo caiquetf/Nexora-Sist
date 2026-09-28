@@ -210,6 +210,70 @@ describe("heartbeat de licenciamento", () => {
       expect(await heartbeat.beat()).toBe("sent");
       expect(h.license.active).toBeNull();
     });
+
+    /** Uma licenca assinada pela chave CERTA, devolvida pelo servidor. */
+    function servidorDevolve(payload: Record<string, unknown>): void {
+      fake.responder = () => ({
+        status: 200,
+        body: { license: signLicense(payload, par.privateKey, KEY_ID) },
+      });
+    }
+
+    const PERPETUA = {
+      license_id: "LIC-HB-PERP",
+      billing_model: "perpetual",
+      edition: "business",
+      valid_until: undefined,
+      grace_days: undefined,
+      perpetual_since: "2026-01-01T00:00:00Z",
+      maintenance_until: "2099-12-31T23:59:59Z",
+    };
+
+    it("NUNCA troca a perpétua por uma assinatura vencida", async () => {
+      // A trava remota que o produto promete nao existir: assinatura valida,
+      // instalacao certa, emitida depois - e a escrita do cliente pararia.
+      servidorDevolve(payloadLicenca(PERPETUA));
+      expect(await heartbeat.beat()).toBe("renewed");
+      expect(h.license.capabilities().canWrite).toBe(true);
+
+      servidorDevolve(
+        payloadLicenca({
+          license_id: "LIC-HB-VENCIDA",
+          issued_at: "2026-06-01T00:00:00Z",
+          valid_until: "2020-01-01T00:00:00Z",
+          grace_days: 0,
+        }),
+      );
+      expect(await heartbeat.beat()).toBe("sent");
+      expect(h.license.active?.license_id).toBe("LIC-HB-PERP");
+      expect(h.license.capabilities().canWrite).toBe(true);
+    });
+
+    it("a resposta antiga repetida não volta a valer", async () => {
+      servidorDevolve(
+        payloadLicenca({ license_id: "LIC-HB-NOVA", issued_at: "2026-06-01T00:00:00Z" }),
+      );
+      expect(await heartbeat.beat()).toBe("renewed");
+
+      // A de janeiro, guardada por alguem e reenviada.
+      servidorDevolve(payloadLicenca({ license_id: "LIC-HB-VELHA" }));
+      expect(await heartbeat.beat()).toBe("sent");
+      expect(h.license.active?.license_id).toBe("LIC-HB-NOVA");
+    });
+
+    it("a renovação que amplia continua sendo aplicada sozinha", async () => {
+      servidorDevolve(payloadLicenca());
+      expect(await heartbeat.beat()).toBe("renewed");
+      servidorDevolve(
+        payloadLicenca({
+          license_id: "LIC-HB-2",
+          issued_at: "2026-06-01T00:00:00Z",
+          modules: ["registry", "inventory"],
+        }),
+      );
+      expect(await heartbeat.beat()).toBe("renewed");
+      expect(h.license.active?.license_id).toBe("LIC-HB-2");
+    });
   });
 });
 

@@ -127,10 +127,11 @@ export class VitrineService {
    */
   async catalogoDoCanal(
     canal: CanalResolvido,
-    opcoes: { readonly busca?: string; readonly limite?: number } = {},
+    opcoes: { readonly busca?: string; readonly sku?: string; readonly limite?: number } = {},
   ): Promise<readonly ItemDaVitrine[]> {
     const limite = Math.min(Math.max(opcoes.limite ?? 60, 1), 200);
     const busca = (opcoes.busca ?? "").trim();
+    const sku = (opcoes.sku ?? "").trim();
 
     // A decisao de QUAIS produtos aparecem e do banco, e nao um recorte feito
     // aqui depois: filtrar em JavaScript uma janela fixa faria o item fora da
@@ -158,6 +159,16 @@ export class VitrineService {
                     AND p.company_id = ${canal.companyId}
                     AND (p.name ILIKE ${`%${busca}%`} OR p.sku ILIKE ${`%${busca}%`})
                 ))`
+              : sql`true`,
+            // SKU por IGUALDADE, e nao por trecho: a busca acima casa quem
+            // CONTEM o texto, e o item certo podia ficar fora da janela.
+            sku
+              ? sql`EXISTS (
+                  SELECT 1 FROM registry_products p
+                  WHERE p.id = ${publications.productId}
+                    AND p.company_id = ${canal.companyId}
+                    AND upper(p.sku) = upper(${sku})
+                )`
               : sql`true`,
           ),
         )
@@ -208,6 +219,22 @@ export class VitrineService {
       });
     }
     return itens;
+  }
+
+  /**
+   * Um item da vitrine, pelo SKU exato.
+   *
+   * A rota de detalhe buscava por TRECHO - `ILIKE '%sku%'` no titulo, no nome
+   * e no SKU -, pegava os duzentos primeiros e procurava o exato ali dentro. O
+   * comentario dela dizia o contrario. Um SKU curto, contido no nome de
+   * duzentos outros anuncios, ficava fora da janela: a loja respondia 404 para
+   * um produto publicado e com estoque (CLAUDE.md, defeitos 3 e 5).
+   */
+  async itemPorSku(canal: CanalResolvido, sku: string): Promise<ItemDaVitrine | null> {
+    const alvo = sku.trim().toUpperCase();
+    if (!alvo) return null;
+    const itens = await this.catalogoDoCanal(canal, { sku: alvo, limite: 2 });
+    return itens.find((i) => i.sku.toUpperCase() === alvo) ?? null;
   }
 
   /**

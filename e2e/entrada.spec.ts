@@ -87,3 +87,37 @@ test("o cookie de sessao carrega as protecoes que deve", async ({ page, context 
   // `lax` e nao `none`: o cookie nao viaja em requisicao de outro site.
   expect(acesso!.sameSite).toBe("Lax");
 });
+
+test("a política de conteúdo está no ar, e script sem nonce não roda", async ({ page }) => {
+  // O SECURITY.md prometia CSP sem `unsafe-inline` e a interface nao mandava
+  // politica nenhuma. Aqui o navegador de verdade confere as duas metades: a
+  // tela funciona COM a politica - os scripts do Next levam o nonce -, e um
+  // script injetado, sem nonce, e recusado.
+  const recusas: string[] = [];
+  page.on("console", (m) => {
+    if (/Content Security Policy/i.test(m.text())) recusas.push(m.text());
+  });
+
+  const resposta = await page.goto("/entrar");
+  const politica = resposta?.headers()["content-security-policy"] ?? "";
+  expect(politica).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+  expect(politica).not.toMatch(/script-src[^;]*unsafe-inline/);
+
+  // A tela reage: se a politica bloqueasse o proprio Next, a pagina apareceria
+  // inteira e nao responderia a clique nenhum.
+  await entrar(page);
+  expect(recusas).toEqual([]);
+
+  // O XSS classico: HTML que entra na pagina com um handler inline. Sem nonce,
+  // a politica o recusa - e o navegador registra a recusa.
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<img src="/nao-existe.png" onerror="window.__injetado = true">',
+    );
+  });
+  await expect.poll(() => recusas.length).toBeGreaterThan(0);
+  expect(
+    await page.evaluate(() => (window as { __injetado?: boolean }).__injetado),
+  ).toBeUndefined();
+});

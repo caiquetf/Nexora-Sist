@@ -87,6 +87,7 @@ export async function verificarRestaurando(
   let criado = false;
 
   try {
+    // eslint-disable-next-line no-restricted-syntax -- nome gerado aqui: pid e instante
     await dbManutencao.execute(sql.raw(`CREATE DATABASE "${nome}"`));
     criado = true;
 
@@ -150,6 +151,7 @@ export async function verificarRestaurando(
       await dbManutencao.execute(sql`
         SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${nome}
       `);
+      // eslint-disable-next-line no-restricted-syntax -- o mesmo nome gerado acima
       await dbManutencao.execute(sql.raw(`DROP DATABASE IF EXISTS "${nome}"`));
     }
     await manutencao.end();
@@ -170,6 +172,7 @@ async function contarLinhas(db: Database): Promise<TabelaVerificada[]> {
     // Contagem exata, e nao a estimativa do `pg_class.reltuples`: a estimativa
     // depende de `ANALYZE` e num banco recem-carregado ela e simplesmente zero.
     const { rows: total } = await db.execute<{ n: string }>(
+      // eslint-disable-next-line no-restricted-syntax -- nome de tabela do catalogo do banco
       sql.raw(`SELECT count(*)::text AS n FROM "${tabela}"`),
     );
     contagens.push({ tabela, linhas: Number(total[0]?.n ?? "0") });
@@ -225,6 +228,7 @@ async function procurarOrfaos(db: Database): Promise<Orfao[]> {
       .join(" AND ");
 
     const { rows: contagem } = await db.execute<{ n: string }>(
+      // eslint-disable-next-line no-restricted-syntax -- tabelas e colunas do catalogo de FKs
       sql.raw(`
         SELECT count(*)::text AS n
         FROM "${r.tabela}" o

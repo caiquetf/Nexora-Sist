@@ -122,8 +122,10 @@ export class PermissionRegistry {
 
     if (def.grantable && Object.prototype.hasOwnProperty.call(grants, key)) {
       const stored = grants[key] ?? [];
-      // Papel desconhecido e ignorado; abaixo do piso e elevado ao piso, na
-      // leitura - entao o invariante vale tambem para concessao antiga.
+      // Papel desconhecido e ignorado; papel abaixo do piso e DESCARTADO, na
+      // leitura - e nao "elevado ao piso", como este comentario dizia: elevar
+      // daria a permissao a um papel que ninguem escolheu. Descartando, a
+      // concessao antiga ou gravada a mao so pode perder, nunca ganhar.
       return new Set(stored.filter((r): r is Role => isRole(r) && ROLE_LEVEL[r] >= floor));
     }
 

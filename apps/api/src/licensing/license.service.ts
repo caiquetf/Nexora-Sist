@@ -4,6 +4,7 @@ import {
   ensureInstallation,
   licenseSchema,
   readInstallation,
+  renovacaoAmplia,
   resolveCapabilities,
   storeLicense,
   verifyLicense,
@@ -288,12 +289,29 @@ export class LicenseService {
    * nao confere: a resposta de um servidor nao e mais confiavel que um arquivo,
    * e um canal remoto que dispensasse a assinatura seria justamente o mais
    * atacavel dos tres.
+   *
+   * E so AMPLIA: assinatura valida e instalacao certa nao bastam. Sem a
+   * conferencia de `renovacaoAmplia`, o servidor - ou quem repetisse uma
+   * resposta antiga dele - trocava a perpetua do cliente por uma assinatura
+   * vencida e travava a escrita remotamente. Reduzir continua possivel, pela
+   * tela, por quem administra a instalacao.
    */
   async applyFromHeartbeat(envelope: string): Promise<boolean> {
     const limpo = envelope.trim();
     const resultado = this.verify(limpo);
     if (!resultado.ok) return false;
     if (resultado.license.installation_id !== this.installationCode) return false;
+    if (this.license) {
+      const renovacao = renovacaoAmplia(this.license, resultado.license, this.engineVersion);
+      if (!renovacao.ok) {
+        this.logger.warn(
+          `Licença ${resultado.license.license_id} recebida pelo heartbeat e NÃO aplicada: ` +
+            `${renovacao.motivo}. A renovação automática só amplia; para aplicá-la, use a tela ` +
+            "de licença.",
+        );
+        return false;
+      }
+    }
 
     await storeLicense(this.db, {
       envelope: limpo,
