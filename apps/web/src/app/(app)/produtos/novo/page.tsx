@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { chamarApi } from "../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
+import { SemAcesso } from "../../../../shell/sem-acesso";
 import { Aviso } from "../../../../ui";
 import { criarProduto } from "../acoes";
 import { FormularioDeProduto } from "../formulario";
@@ -18,9 +19,22 @@ export default async function NovoProdutoPage() {
     chamarApi<UnidadeResumo[]>("/registry/units"),
   ]);
 
+  // Sem as listas, os `<select>` apareceriam vazios - e "nenhuma unidade"
+  // mandaria a pessoa cadastrar uma que ja existe.
+  if (!categorias.ok || !unidades.ok) {
+    const erro = !unidades.ok ? unidades.error : !categorias.ok ? categorias.error : null;
+    return (
+      <SemAcesso
+        titulo="Novo produto"
+        mensagem={`Não foi possível carregar as categorias e unidades: ${erro?.message ?? ""}`}
+        traceId={erro?.traceId}
+      />
+    );
+  }
+
   // Sem unidade nao ha produto: a unidade e obrigatoria, e um `<select>` vazio
   // deixaria a pessoa preencher a ficha inteira para receber a recusa no fim.
-  if (unidades.ok && unidades.data.length === 0) {
+  if (unidades.data.length === 0) {
     return (
       <div className="flex flex-col gap-4">
         <h1 className="text-2xl">Novo produto</h1>
@@ -42,8 +56,8 @@ export default async function NovoProdutoPage() {
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl">Novo produto</h1>
       <FormularioDeProduto
-        categorias={categorias.ok ? categorias.data : []}
-        unidades={unidades.ok ? unidades.data : []}
+        categorias={categorias.data}
+        unidades={unidades.data}
         acao={criarProduto}
       />
     </div>

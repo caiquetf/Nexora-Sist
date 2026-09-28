@@ -4,6 +4,8 @@ import type { CompanySummary } from "@nexora/contracts";
 import { chamarApi } from "../../../lib/acoes";
 import { exigirSessao, pode } from "../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../lib/listas";
+import { ListasIncompletas } from "../../../shell/listas-incompletas";
 import { Badge } from "../../../ui";
 import { Lancamento } from "./lancamento";
 import { ListaDeSaldos } from "./lista";
@@ -79,6 +81,13 @@ export default async function EstoquePage({
           ) : null}
         </div>
       </header>
+
+      <ListasIncompletas
+        falhas={listasQueFalharam({
+          "a lista de depósitos": depositos,
+          "a lista de produtos": produtos,
+        })}
+      />
 
       {/* O filtro vai na URL, e funciona sem JavaScript: a rede da loja cai e o
           operador continua tendo cliente na frente dele. */}

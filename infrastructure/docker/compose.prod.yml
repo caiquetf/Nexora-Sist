@@ -94,6 +94,10 @@ services:
       LICENSE_FILE_PATH: /secrets/instance.nexora-license
       JWT_PRIVATE_KEY_PATH: /secrets/jwt-private.pem
       JWT_PUBLIC_KEY_PATH: /secrets/jwt-public.pem
+      # A data de HOJE - emissao do titulo da venda, estorno, baixa no balcao
+      # - e a do fuso de quem opera. Em UTC, a venda das 22h do ultimo dia do
+      # mes lancava receita no mes seguinte.
+      TZ: ${TZ:-America/Sao_Paulo}
     volumes:
       # Caminho relativo ao ARQUIVO do compose, e nao ao diretorio de onde se
       # chama o `docker compose`: `./secrets` apontaria para
@@ -115,6 +119,9 @@ services:
     environment:
       NODE_ENV: production
       API_INTERNAL_URL: http://api:3001
+      # O mesmo fuso da API: a tela e renderizada aqui antes de chegar ao
+      # navegador, e "vence hoje" tem de ser o mesmo dia dos dois lados.
+      TZ: ${TZ:-America/Sao_Paulo}
     depends_on:
       - api
     # Sem `ports`.

@@ -55,6 +55,12 @@ export function FormularioDeCompra({
     compra && !fornecedores.some((f) => f.id === compra.supplierId)
       ? [{ id: compra.supplierId, rotulo: compra.supplierName }, ...fornecedores]
       : fornecedores;
+  // O mesmo para o deposito desativado depois da cotacao: sem a opcao, o
+  // campo aparecia em "Escolher depois", e salvar tirava o deposito do pedido.
+  const opcoesDeDeposito =
+    compra?.warehouseId && !depositos.some((d) => d.id === compra.warehouseId)
+      ? [{ id: compra.warehouseId, rotulo: "(depósito desativado ou removido)" }, ...depositos]
+      : depositos;
 
   const [itens, definirItens] = useState<readonly LinhaDeItem[]>(() =>
     compra?.items.length
@@ -141,7 +147,7 @@ export function FormularioDeCompra({
                 className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
               >
                 <option value="">Escolher depois</option>
-                {depositos.map((d) => (
+                {opcoesDeDeposito.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.rotulo}
                   </option>

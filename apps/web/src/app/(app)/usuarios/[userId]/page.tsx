@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { BranchSummary, UserSummary } from "@nexora/contracts";
 import { chamarApi } from "../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
+import { SemAcesso } from "../../../../shell/sem-acesso";
 import { atualizarUsuario } from "../acoes";
 import { FormularioDeUsuario } from "../formulario";
 
@@ -33,17 +34,27 @@ export default async function EditarUsuarioPage({
   // identificador. A tela repete a mesma resposta.
   if (!usuario.ok) notFound();
 
+  // O mesmo raciocinio do comentario acima, pelo caminho da falha: sem a
+  // lista, o formulario mostraria "nenhuma filial", e salvar apagaria TODOS
+  // os vinculos - acesso a todas as filiais por causa de uma requisicao que
+  // falhou. A edicao nao abre sem a lista.
+  if (!filiais.ok) {
+    return (
+      <SemAcesso
+        titulo={usuario.data.name}
+        mensagem={`Não foi possível carregar a lista de filiais, e sem ela salvar apagaria os vínculos deste usuário: ${filiais.error.message}`}
+        traceId={filiais.error.traceId}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <div>
         <h1 className="text-2xl">{usuario.data.name}</h1>
         <p className="text-sm text-text-muted">{usuario.data.email}</p>
       </div>
-      <FormularioDeUsuario
-        acao={atualizarUsuario}
-        usuario={usuario.data}
-        filiais={filiais.ok ? filiais.data : []}
-      />
+      <FormularioDeUsuario acao={atualizarUsuario} usuario={usuario.data} filiais={filiais.data} />
     </div>
   );
 }

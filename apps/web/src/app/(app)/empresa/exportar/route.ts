@@ -1,3 +1,4 @@
+import { dataLocal } from "@nexora/contracts";
 import { NextResponse } from "next/server";
 import { pedirApi } from "../../../../lib/acoes";
 
@@ -23,7 +24,7 @@ export async function GET(): Promise<Response> {
     );
   }
 
-  const nome = `nexora-dados-${new Date().toISOString().slice(0, 10)}.ndjson`;
+  const nome = `nexora-dados-${dataLocal()}.ndjson`;
   return new Response(resposta.body, {
     status: 200,
     headers: {

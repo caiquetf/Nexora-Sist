@@ -28,6 +28,19 @@ export default tseslint.config(
           ],
         },
       ],
+      // A data de hoje em UTC ja e amanha no Brasil a partir das 21h: titulo
+      // que vence hoje aparecia vencido, e venda do ultimo dia do mes lancava
+      // receita no mes seguinte. Estava em doze lugares: tres modulos, a API
+      // e a interface.
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.property.name='slice'][callee.object.callee.property.name='toISOString'][callee.object.callee.object.type='NewExpression'][callee.object.callee.object.arguments.length=0]",
+          message:
+            "Isto e a data de hoje em UTC. Use dataLocal() de @nexora/contracts (ARCHITECTURE.md 5.2).",
+        },
+      ],
     },
   },
 );

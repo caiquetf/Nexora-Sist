@@ -276,6 +276,108 @@ describe("o formulário", () => {
   });
 });
 
+describe("o que o documento já tem continua na lista", () => {
+  // Um `<select>` cujo `defaultValue` nao casa com opcao nenhuma aparece vazio,
+  // e salvar trocaria o cliente ou tiraria o deposito sem ninguem pedir.
+  function editar(parcial: Partial<VendaDetalhe>) {
+    render(
+      <FormularioDeVenda
+        venda={detalhe(parcial)}
+        clientes={[{ id: "outro", rotulo: "Outro Cliente" }]}
+        depositos={[{ id: "ativo", rotulo: "LJ — Loja" }]}
+        filiais={[{ id: "01a0-matriz", rotulo: "001 — Matriz" }]}
+        podeDarDesconto={false}
+        acao={async () => ({ ok: true })}
+      />,
+    );
+  }
+
+  it("o cliente fora dos 200 primeiros aparece, e escolhido", () => {
+    editar({ customerId: "01a0-cliente", customerName: "Padaria Central" });
+    const select = screen.getByLabelText(/^Cliente/) as HTMLSelectElement;
+    expect(select.value).toBe("01a0-cliente");
+    expect(select.selectedOptions[0]?.textContent).toBe("Padaria Central");
+  });
+
+  it("o depósito desativado depois do orçamento aparece, e escolhido", () => {
+    editar({ warehouseId: "01a0-desativado" });
+    const select = screen.getByLabelText(/^Depósito/) as HTMLSelectElement;
+    expect(select.value).toBe("01a0-desativado");
+    expect(select.selectedOptions[0]?.textContent).toMatch(/desativado ou removido/);
+  });
+
+  it("oferece o CPF/CNPJ como caminho para quem não está na lista", () => {
+    editar({});
+    expect(screen.getByLabelText(/CPF\/CNPJ do cliente/)).toBeInTheDocument();
+  });
+});
+
+describe("o cliente fora da janela de 200", () => {
+  it("resolve pelo documento EXATO, e a venda sai com o id resolvido", async () => {
+    chamarApi.mockImplementation((caminho: string) => {
+      if (caminho.startsWith("/registry/partners")) {
+        return Promise.resolve({ ok: true, data: { items: [{ id: "achado" }] } });
+      }
+      if (caminho.startsWith("/registry/products")) {
+        return Promise.resolve({
+          ok: true,
+          data: { items: [{ id: "01a0-p", sku: "ARR-005", barcode: null }] },
+        });
+      }
+      return Promise.resolve({ ok: true, data: { id: "01a0-nova" } });
+    });
+
+    const dados = new FormData();
+    dados.set("branchId", "01a0-matriz");
+    dados.set("customerId", "");
+    dados.set("customerDocument", "11.222.333/0001-81");
+    dados.append("items.productCode", "ARR-005");
+    dados.append("items.quantity", "1");
+
+    await criarVenda({ ok: true }, dados);
+
+    const busca = chamarApi.mock.calls.find((c) => String(c[0]).startsWith("/registry/partners"));
+    expect(String(busca?.[0])).toMatch(/role=customer&document=11222333000181/);
+    const criacao = chamarApi.mock.calls.find((c) => String(c[0]) === "/sales/orders");
+    expect((criacao?.[1] as { body: { customerId: string } }).body.customerId).toBe("achado");
+  });
+
+  it("documento sem cadastro é recusado no campo do documento", async () => {
+    chamarApi.mockImplementation((caminho: string) =>
+      Promise.resolve(
+        caminho.startsWith("/registry/products")
+          ? { ok: true, data: { items: [{ id: "01a0-p", sku: "ARR-005", barcode: null }] } }
+          : { ok: true, data: { items: [] } },
+      ),
+    );
+    const dados = new FormData();
+    dados.set("branchId", "01a0-matriz");
+    dados.set("customerDocument", "99999999000199");
+    dados.append("items.productCode", "ARR-005");
+    dados.append("items.quantity", "1");
+
+    const estado = await criarVenda({ ok: true }, dados);
+    expect(estado.ok).toBe(false);
+    expect(estado.campos?.customerDocument).toBe("Não encontrado.");
+    expect(chamarApi.mock.calls.some((c) => String(c[0]) === "/sales/orders")).toBe(false);
+  });
+
+  it("sem lista e sem documento, pede o cliente", async () => {
+    chamarApi.mockResolvedValue({
+      ok: true,
+      data: { items: [{ id: "01a0-p", sku: "ARR-005", barcode: null }] },
+    });
+    const dados = new FormData();
+    dados.set("branchId", "01a0-matriz");
+    dados.append("items.productCode", "ARR-005");
+    dados.append("items.quantity", "1");
+
+    const estado = await criarVenda({ ok: true }, dados);
+    expect(estado.ok).toBe(false);
+    expect(estado.mensagem).toMatch(/Escolha o cliente na lista, ou informe o CPF\/CNPJ/);
+  });
+});
+
 describe("as ações", () => {
   it("descarta a linha em branco que a tela sempre oferece", async () => {
     chamarApi.mockResolvedValueOnce({

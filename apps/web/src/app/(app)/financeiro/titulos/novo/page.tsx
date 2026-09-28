@@ -3,6 +3,8 @@ import type { BranchSummary } from "@nexora/contracts";
 import { chamarApi } from "../../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../../../lib/listas";
+import { ListasIncompletas } from "../../../../../shell/listas-incompletas";
 import { mensagemDeRecusa } from "../../recusa";
 import type { ContaContabil } from "../../tipos";
 import { FormularioDeTitulo } from "./formulario";
@@ -33,6 +35,22 @@ export default async function NovoTituloPage() {
     );
   }
 
+  // Sem o plano de contas ou sem filiais nao existe titulo a emitir - os dois
+  // campos sao obrigatorios -, e a tela vazia nao diria por que.
+  if (!contas.ok || !filiais.ok) {
+    const [essencial] = listasQueFalharam({
+      "o plano de contas": contas,
+      "a lista de filiais": filiais,
+    });
+    return (
+      <SemAcesso
+        titulo="Novo título"
+        mensagem={`Não foi possível carregar ${essencial!.lista}: ${essencial!.erro.message}`}
+        traceId={essencial!.erro.traceId}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <header>
@@ -42,13 +60,20 @@ export default async function NovoTituloPage() {
         </p>
       </header>
 
+      <ListasIncompletas
+        falhas={listasQueFalharam({
+          "a lista de parceiros": parceiros,
+          "a lista de centros de custo": centros,
+        })}
+      />
+
       <FormularioDeTitulo
-        contas={contas.ok ? contas.data : []}
+        contas={contas.data}
         parceiros={(parceiros.ok ? parceiros.data.items : []).map((p) => ({
           id: p.id,
           rotulo: p.tradeName ?? p.legalName,
         }))}
-        filiais={(filiais.ok ? filiais.data : []).map((f) => ({
+        filiais={filiais.data.map((f) => ({
           id: f.id,
           rotulo: `${f.code} — ${f.name}`,
         }))}

@@ -4,6 +4,8 @@ import type { CompanySummary } from "@nexora/contracts";
 import { chamarApi } from "../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../../lib/listas";
+import { ListasIncompletas } from "../../../../shell/listas-incompletas";
 import { atualizarVenda, moverVenda } from "../acoes";
 import { FormularioDeVenda } from "../formulario";
 import { mensagemDeRecusa } from "../recusa";
@@ -55,6 +57,11 @@ export default async function VendaPage({
         chamarApi<{ id: string; code: string; name: string }[]>("/companies/current/branches"),
       ])
     : [null, null, null];
+  const falhas = listasQueFalharam({
+    "a lista de clientes": clientes,
+    "a lista de depósitos": depositos,
+    "a lista de filiais": filiais,
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -80,7 +87,11 @@ export default async function VendaPage({
         mover={moverVenda}
       />
 
-      {editavel && clientes && depositos && filiais ? (
+      <ListasIncompletas falhas={falhas} />
+
+      {/* Sem filiais, a edicao nao tem como ser enviada - o campo e
+          obrigatorio: o formulario nem aparece, e o aviso acima diz por que. */}
+      {editavel && clientes && depositos && filiais?.ok ? (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg">Editar orçamento</h2>
           {/* So o orcamento aceita edicao: editar um pedido mudaria o que o
@@ -94,7 +105,7 @@ export default async function VendaPage({
             depositos={(depositos.ok ? depositos.data : [])
               .filter((d) => d.isActive)
               .map((d) => ({ id: d.id, rotulo: `${d.code} — ${d.name}` }))}
-            filiais={(filiais.ok ? filiais.data : []).map((f) => ({
+            filiais={filiais.data.map((f) => ({
               id: f.id,
               rotulo: `${f.code} — ${f.name}`,
             }))}

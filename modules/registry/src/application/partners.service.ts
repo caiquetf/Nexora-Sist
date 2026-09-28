@@ -14,6 +14,7 @@ import type {
   UpdatePartnerInput,
 } from "../api/partners.dto.js";
 import { documentoParaGravar } from "../api/partners.dto.js";
+import { normalizarDocumento } from "../domain/documento.js";
 import { partnerAddresses, partnerContacts, partners } from "../schema/partners.js";
 import { violouUnicidade } from "./erros.js";
 
@@ -338,6 +339,11 @@ export class PartnersService {
     if (!consulta.includeInactive) condicoes.push(eq(partners.isActive, true));
     if (consulta.role) {
       condicoes.push(sql`${partners.roles} @> ARRAY[${consulta.role}]::text[]`);
+    }
+    if (consulta.document) {
+      // O documento e guardado normalizado, e o indice unico por empresa e
+      // sobre ele: igualdade aqui acha no maximo um cadastro.
+      condicoes.push(eq(partners.document, normalizarDocumento(consulta.document)));
     }
     if (consulta.q) {
       const termo = `%${consulta.q}%`;

@@ -152,6 +152,11 @@ export type UpdatePartnerInput = z.infer<typeof updatePartnerSchema>;
 
 export const listPartnersSchema = z.object({
   q: opcional(200),
+  // Correspondencia EXATA, e nao busca: e por aqui que vendas e compras acham
+  // o parceiro que ficou fora da lista de escolha. Com `q` - que e `%termo%` -
+  // a tela pedia uma pagina e filtrava depois, e um documento contido no de
+  // outros cadastros podia cair fora da pagina (CLAUDE.md, defeito 3).
+  document: opcional(20),
   role: PARTNER_ROLE.optional(),
   // `booleanoDeQueryCom` e nao `z.coerce.boolean()`: `Boolean("false")` e
   // `true`, entao `?includeInactive=false` ligaria o filtro que pediu para

@@ -1,3 +1,4 @@
+import { dataLocal } from "@nexora/contracts";
 import { Ctx, LicenseExempt, type RequestContext, RequiresPermission } from "@nexora/api-kit";
 import { Controller, Get, Header, Res } from "@nestjs/common";
 import type { Response } from "express";
@@ -26,7 +27,7 @@ export class ExportController {
   @Header("content-type", "application/x-ndjson; charset=utf-8")
   @Header("cache-control", "no-store")
   async exportar(@Ctx() ctx: RequestContext, @Res() res: Response): Promise<void> {
-    const nome = `nexora-dados-${new Date().toISOString().slice(0, 10)}.ndjson`;
+    const nome = `nexora-dados-${dataLocal()}.ndjson`;
     res.setHeader("content-disposition", `attachment; filename="${nome}"`);
 
     res.write(`${JSON.stringify(await this.exportacao.manifesto(ctx.companyId))}\n`);

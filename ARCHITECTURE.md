@@ -401,19 +401,20 @@ onde importa) e o que ele perdeu (integridade referencial e consulta indexada).
 
 ### 5.2 Convenções fixas
 
-| Assunto        | Regra                                                                                    |
-| -------------- | ---------------------------------------------------------------------------------------- |
-| Chave primária | `uuid v7` (ordenável no tempo, sem revelar volume)                                       |
-| Escopo         | Toda tabela de negócio tem `company_id`; tabelas operacionais também `branch_id`         |
-| Dinheiro       | `NUMERIC(18,6)` para valor; `NUMERIC(18,10)` para taxa/preço unitário. **Nunca `float`** |
-| Quantidade     | `NUMERIC(18,6)`                                                                          |
-| Data/hora      | `TIMESTAMPTZ`, sempre UTC no banco; conversão na borda                                   |
-| Exclusão       | Soft delete (`deleted_at`) em cadastros; movimento nunca é excluído                      |
-| Auditoria      | `created_at`, `updated_at`, `created_by`, `updated_by` em toda tabela de negócio         |
-| Nomes          | `snake_case`, tabela no plural, FK `<entidade>_id`                                       |
-| Prefixo        | Tabela de módulo prefixada pelo módulo: `sales_orders`, `inv_movements`                  |
-| Índice         | Toda FK indexada; todo filtro de listagem coberto por índice — verificado em teste       |
-| Migration      | Sempre versionada, sempre reversível, nunca alteração manual                             |
+| Assunto        | Regra                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| Chave primária | `uuid v7` (ordenável no tempo, sem revelar volume)                                        |
+| Escopo         | Toda tabela de negócio tem `company_id`; tabelas operacionais também `branch_id`          |
+| Dinheiro       | `NUMERIC(18,6)` para valor; `NUMERIC(18,10)` para taxa/preço unitário. **Nunca `float`**  |
+| Quantidade     | `NUMERIC(18,6)`                                                                           |
+| Data/hora      | `TIMESTAMPTZ`, sempre UTC no banco; conversão na borda                                    |
+| Data de hoje   | `dataLocal()` (`@nexora/contracts`), no fuso `TZ`. **Nunca `toISOString().slice(0, 10)`** |
+| Exclusão       | Soft delete (`deleted_at`) em cadastros; movimento nunca é excluído                       |
+| Auditoria      | `created_at`, `updated_at`, `created_by`, `updated_by` em toda tabela de negócio          |
+| Nomes          | `snake_case`, tabela no plural, FK `<entidade>_id`                                        |
+| Prefixo        | Tabela de módulo prefixada pelo módulo: `sales_orders`, `inv_movements`                   |
+| Índice         | Toda FK indexada; todo filtro de listagem coberto por índice — verificado em teste        |
+| Migration      | Sempre versionada, sempre reversível, nunca alteração manual                              |
 
 ### 5.3 Multiempresa e filial
 

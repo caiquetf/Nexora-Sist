@@ -4,6 +4,8 @@ import type { BranchSummary, CompanySummary } from "@nexora/contracts";
 import { chamarApi } from "../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../../lib/listas";
+import { ListasIncompletas } from "../../../../shell/listas-incompletas";
 import { atualizarCompra, moverCompra, receberMercadoria, retomarEntrada } from "../acoes";
 import { FormularioDeCompra } from "../formulario";
 import { mensagemDeRecusa } from "../recusa";
@@ -62,6 +64,14 @@ export default async function CompraPage({
         chamarApi<BranchSummary[]>("/companies/current/branches"),
       ])
     : [null, null, null];
+  // Os depositos alimentam o recebimento: sem eles o formulario de receber
+  // simplesmente sumia, e a pessoa nao sabia se a compra ainda aceitava
+  // mercadoria ou se a tela tinha falhado.
+  const falhas = listasQueFalharam({
+    "a lista de fornecedores": fornecedores,
+    "a lista de depósitos": depositos,
+    "a lista de filiais": filiais,
+  });
 
   const opcoesDeDeposito = (depositos?.ok ? depositos.data : [])
     .filter((d) => d.isActive)
@@ -96,6 +106,8 @@ export default async function CompraPage({
         retomar={retomarEntrada}
       />
 
+      <ListasIncompletas falhas={falhas} />
+
       {podeReceber && opcoesDeDeposito.length > 0 ? (
         <FormularioDeRecebimento
           compra={compra.data}
@@ -105,7 +117,7 @@ export default async function CompraPage({
         />
       ) : null}
 
-      {editavel && fornecedores && filiais ? (
+      {editavel && fornecedores && filiais?.ok ? (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg">Editar cotação</h2>
           {/* So a cotacao aceita edicao: editar um pedido emitido mudaria o que
@@ -118,7 +130,7 @@ export default async function CompraPage({
               rotulo: f.tradeName ?? f.legalName,
             }))}
             depositos={opcoesDeDeposito}
-            filiais={(filiais.ok ? filiais.data : []).map((f) => ({
+            filiais={filiais.data.map((f) => ({
               id: f.id,
               rotulo: `${f.code} — ${f.name}`,
             }))}

@@ -1,3 +1,5 @@
+import { dataLocal } from "@nexora/contracts";
+
 /** O que a API do Financeiro devolve. */
 export interface ContaContabil {
   readonly id: string;
@@ -134,10 +136,18 @@ export function data(iso: string): string {
   return dia && mes && ano ? `${dia}/${mes}/${ano}` : iso;
 }
 
-/** Vencido, vence hoje, ou ainda tem prazo - para a lista destacar. */
-export function urgencia(vencimento: string, situacao: string): "vencido" | "hoje" | "futuro" {
+/**
+ * Vencido, vence hoje, ou ainda tem prazo - para a lista destacar.
+ *
+ * "Hoje" e o dia de quem opera, e nao o de Greenwich: com a data em UTC, das
+ * 21h a meia-noite o titulo que vencia hoje aparecia como vencido.
+ */
+export function urgencia(
+  vencimento: string,
+  situacao: string,
+  hoje: string = dataLocal(),
+): "vencido" | "hoje" | "futuro" {
   if (situacao === "settled" || situacao === "cancelled") return "futuro";
-  const hoje = new Date().toISOString().slice(0, 10);
   if (vencimento < hoje) return "vencido";
   return vencimento === hoje ? "hoje" : "futuro";
 }

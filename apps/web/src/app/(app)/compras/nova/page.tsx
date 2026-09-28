@@ -3,6 +3,8 @@ import type { BranchSummary } from "@nexora/contracts";
 import { chamarApi } from "../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../../lib/listas";
+import { ListasIncompletas } from "../../../../shell/listas-incompletas";
 import { criarCompra } from "../acoes";
 import { FormularioDeCompra } from "../formulario";
 import { mensagemDeRecusa } from "../recusa";
@@ -39,6 +41,18 @@ export default async function NovaCompraPage() {
     );
   }
 
+  // Sem filiais o formulario nao tem como ser enviado - o campo e
+  // obrigatorio -, e a tela vazia nao diria por que.
+  if (!filiais.ok) {
+    return (
+      <SemAcesso
+        titulo="Nova cotação"
+        mensagem={`Não foi possível carregar a lista de filiais: ${filiais.error.message}`}
+        traceId={filiais.error.traceId}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <header>
@@ -49,6 +63,13 @@ export default async function NovaCompraPage() {
         </p>
       </header>
 
+      <ListasIncompletas
+        falhas={listasQueFalharam({
+          "a lista de fornecedores": fornecedores,
+          "a lista de depósitos": depositos,
+        })}
+      />
+
       <FormularioDeCompra
         fornecedores={(fornecedores.ok ? fornecedores.data.items : []).map((f) => ({
           id: f.id,
@@ -57,7 +78,7 @@ export default async function NovaCompraPage() {
         depositos={(depositos.ok ? depositos.data : [])
           .filter((d) => d.isActive)
           .map((d) => ({ id: d.id, rotulo: `${d.code} — ${d.name}` }))}
-        filiais={(filiais.ok ? filiais.data : []).map((f) => ({
+        filiais={filiais.data.map((f) => ({
           id: f.id,
           rotulo: `${f.code} — ${f.name}`,
         }))}

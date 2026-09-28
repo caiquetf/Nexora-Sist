@@ -1,3 +1,4 @@
+import { dataLocal } from "@nexora/contracts";
 import {
   BadRequestException,
   ForbiddenException,
@@ -1027,7 +1028,7 @@ export class VendasService {
       customerId: venda.customerId,
       numero: venda.orderNumber ?? venda.quoteNumber ?? venda.id,
       total: venda.total,
-      emitidaEm: new Date().toISOString().slice(0, 10),
+      emitidaEm: dataLocal(),
     });
   }
 

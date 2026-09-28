@@ -4,6 +4,8 @@ import type { BranchSummary } from "@nexora/contracts";
 import { chamarApi } from "../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../../lib/listas";
+import { ListasIncompletas } from "../../../../shell/listas-incompletas";
 import { criarDeposito } from "../acoes";
 import { mensagemDeRecusa } from "../recusa";
 import type { DepositoResumo } from "../tipos";
@@ -42,6 +44,12 @@ export default async function DepositosPage() {
           Voltar ao estoque
         </Link>
       </header>
+
+      <ListasIncompletas
+        falhas={listasQueFalharam({
+          "a lista de filiais": filiais,
+        })}
+      />
 
       <PainelDeDepositos
         depositos={depositos.data}

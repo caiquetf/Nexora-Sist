@@ -1,3 +1,4 @@
+import { dataLocal } from "@nexora/contracts";
 import {
   BadRequestException,
   ConflictException,
@@ -438,7 +439,7 @@ export class CaixaService {
       .baixarVendaDoBalcao(ator, {
         saleId: venda.id,
         valorPago: venda.total,
-        pagoEm: new Date().toISOString().slice(0, 10),
+        pagoEm: dataLocal(),
       })
       .catch((erro: unknown) => {
         this.log.error(

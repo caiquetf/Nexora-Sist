@@ -468,6 +468,21 @@ describe("o fornecedor fora da janela de 200", () => {
     expect([...select.options].map((o) => o.textContent)).toContain("Distribuidora Sul");
   });
 
+  it("mantém o depósito desativado depois da cotação, em vez de tirá-lo ao salvar", () => {
+    render(
+      <FormularioDeCompra
+        compra={detalhe({ warehouseId: "01a0-desativado" })}
+        fornecedores={[]}
+        depositos={DEPOSITOS}
+        filiais={[{ id: "01a0-matriz", rotulo: "001 — Matriz" }]}
+        acao={criarCompra}
+      />,
+    );
+    const select = screen.getByLabelText(/^Depósito/) as HTMLSelectElement;
+    expect(select.value).toBe("01a0-desativado");
+    expect(select.selectedOptions[0]?.textContent).toMatch(/desativado ou removido/);
+  });
+
   it("oferece o CNPJ/CPF como caminho para quem não está na lista", () => {
     render(
       <FormularioDeCompra
@@ -511,7 +526,10 @@ describe("o fornecedor fora da janela de 200", () => {
     // A busca vai com o documento SEM pontuação: é assim que ele é guardado, e
     // com a pontuação a consulta não acharia nada.
     const busca = chamarApi.mock.calls.find((c) => String(c[0]).startsWith("/registry/partners"));
-    expect(String(busca?.[0])).toMatch(/q=11222333000181/);
+    // E pelo filtro EXATO, e nao pela busca por trecho (`q`), que devolvia
+    // quem CONTEM os digitos e deixava o cadastro certo cair fora da pagina.
+    expect(String(busca?.[0])).toMatch(/document=11222333000181/);
+    expect(String(busca?.[0])).not.toMatch(/[?&]q=/);
     // E o pedido sai com o id RESOLVIDO, e não com o campo vazio do select.
     const criacao = chamarApi.mock.calls.find((c) => String(c[0]) === "/purchases/orders");
     expect((criacao?.[1] as { body: { supplierId: string } }).body.supplierId).toBe("achado");
@@ -529,7 +547,7 @@ describe("o fornecedor fora da janela de 200", () => {
 
     const estado = await criarCompra({ ok: null } as never, dados);
     expect(estado.ok).toBe(false);
-    expect(estado.mensagem).toMatch(/Nenhum fornecedor com o documento/);
+    expect(estado.mensagem).toMatch(/Nenhum fornecedor ativo com o documento/);
   });
 
   it("pede o fornecedor quando não veio nem lista nem documento", async () => {

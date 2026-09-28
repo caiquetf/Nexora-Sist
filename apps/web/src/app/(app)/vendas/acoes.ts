@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { chamarApi, falha } from "../../../lib/acoes";
 import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
+import { resolverParceiro, type ComoResolverParceiro } from "../../../lib/parceiro";
 
 /**
  * Vendas: criar, editar e mover o documento.
@@ -101,10 +102,19 @@ async function acharProduto(
   return { ok: false, mensagem: `Nenhum produto com o código "${termo}".` };
 }
 
-function corpo(dados: FormData, items: unknown[]) {
+/** O cliente fora dos duzentos da lista chega pelo documento. */
+const CLIENTE: ComoResolverParceiro = {
+  campoDoId: "customerId",
+  campoDoDocumento: "customerDocument",
+  papel: "customer",
+  quem: "cliente",
+  documento: "CPF/CNPJ",
+};
+
+function corpo(dados: FormData, items: unknown[], customerId: string) {
   return {
     branchId: texto(dados, "branchId"),
-    customerId: texto(dados, "customerId"),
+    customerId,
     ...(texto(dados, "warehouseId") ? { warehouseId: texto(dados, "warehouseId") } : {}),
     commissionRate: texto(dados, "commissionRate"),
     discount: texto(dados, "discount"),
@@ -121,10 +131,12 @@ export async function criarVenda(
 ): Promise<EstadoDeFormulario> {
   const itens = await itensDoFormulario(dados);
   if (!("items" in itens)) return itens;
+  const cliente = await resolverParceiro(dados, CLIENTE);
+  if (!("id" in cliente)) return cliente;
 
   const resultado = await chamarApi<{ id: string }>("/sales/orders", {
     method: "POST",
-    body: corpo(dados, itens.items),
+    body: corpo(dados, itens.items, cliente.id),
   });
   if (!resultado.ok) return falha(resultado.error);
 
@@ -141,10 +153,12 @@ export async function atualizarVenda(
   const id = texto(dados, "orderId");
   const itens = await itensDoFormulario(dados);
   if (!("items" in itens)) return itens;
+  const cliente = await resolverParceiro(dados, CLIENTE);
+  if (!("id" in cliente)) return cliente;
 
   const resultado = await chamarApi(`/sales/orders/${id}`, {
     method: "PUT",
-    body: corpo(dados, itens.items),
+    body: corpo(dados, itens.items, cliente.id),
   });
   if (!resultado.ok) return falha(resultado.error);
 

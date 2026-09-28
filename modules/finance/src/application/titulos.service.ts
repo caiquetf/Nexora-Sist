@@ -1,3 +1,4 @@
+import { dataLocal } from "@nexora/contracts";
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import {
@@ -343,7 +344,7 @@ export class TitulosService {
         const pernasOriginais = await this.lancamentos.pernasDe(tx, ator, baixa.entryId);
         const entryId = await this.lancamentos.lancarNaTransacao(tx, ator, {
           branchId: titulo.branchId,
-          entryDate: new Date().toISOString().slice(0, 10),
+          entryDate: dataLocal(),
           memo: `Estorno da baixa de ${titulo.number}: ${motivo}`,
           origin: "settlement",
           referenceId: titulo.id,
@@ -359,7 +360,7 @@ export class TitulosService {
           documentId: titulo.id,
           kind: "reversal",
           reversesId: baixa.id,
-          settlementDate: new Date().toISOString().slice(0, 10),
+          settlementDate: dataLocal(),
           amount: baixa.amount,
           discount: baixa.discount,
           interest: baixa.interest,
@@ -408,7 +409,7 @@ export class TitulosService {
         const pernasDaEmissao = await this.lancamentos.pernasDe(tx, ator, titulo.entryId);
         await this.lancamentos.lancarNaTransacao(tx, ator, {
           branchId: titulo.branchId,
-          entryDate: new Date().toISOString().slice(0, 10),
+          entryDate: dataLocal(),
           memo: `Cancelamento do título ${titulo.number}: ${motivo}`,
           origin: titulo.origin,
           referenceId: titulo.id,

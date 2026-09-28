@@ -3,6 +3,8 @@ import type { BranchSummary } from "@nexora/contracts";
 import { chamarApi } from "../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../../lib/listas";
+import { ListasIncompletas } from "../../../../shell/listas-incompletas";
 import { criarVenda } from "../acoes";
 import { FormularioDeVenda } from "../formulario";
 import { mensagemDeRecusa } from "../recusa";
@@ -39,6 +41,18 @@ export default async function NovaVendaPage() {
     );
   }
 
+  // Sem filiais o formulario nao tem como ser enviado - o campo e
+  // obrigatorio -, e a tela vazia nao diria por que.
+  if (!filiais.ok) {
+    return (
+      <SemAcesso
+        titulo="Novo orçamento"
+        mensagem={`Não foi possível carregar a lista de filiais: ${filiais.error.message}`}
+        traceId={filiais.error.traceId}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <header>
@@ -49,6 +63,13 @@ export default async function NovaVendaPage() {
         </p>
       </header>
 
+      <ListasIncompletas
+        falhas={listasQueFalharam({
+          "a lista de clientes": clientes,
+          "a lista de depósitos": depositos,
+        })}
+      />
+
       <FormularioDeVenda
         clientes={(clientes.ok ? clientes.data.items : []).map((c) => ({
           id: c.id,
@@ -57,7 +78,7 @@ export default async function NovaVendaPage() {
         depositos={(depositos.ok ? depositos.data : [])
           .filter((d) => d.isActive)
           .map((d) => ({ id: d.id, rotulo: `${d.code} — ${d.name}` }))}
-        filiais={(filiais.ok ? filiais.data : []).map((f) => ({
+        filiais={filiais.data.map((f) => ({
           id: f.id,
           rotulo: `${f.code} — ${f.name}`,
         }))}

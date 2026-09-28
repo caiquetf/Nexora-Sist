@@ -28,7 +28,8 @@ vi.mock("next/link", () => ({
 
 const { ListaDeSaldos } = await import("./lista");
 const { Lancamento } = await import("./lancamento");
-const { lancarMovimento, transferir, definirLimites } = await import("./acoes");
+const { lancarMovimento, transferir, definirLimites, anotarContagem } = await import("./acoes");
+const { FolhaDeContagem } = await import("./contagem/[countId]/folha");
 import type { DepositoResumo, LinhaDeSaldo } from "./tipos";
 
 const CD: DepositoResumo = {
@@ -307,5 +308,53 @@ describe("as acoes", () => {
     expect(estado.ok).toBe(true);
     expect(estado.mensagem).toContain("42.000000");
     expect(revalidatePath).toHaveBeenCalledWith("/estoque");
+  });
+});
+
+describe("a folha de contagem", () => {
+  it("o que a folha envia e o que a acao le: o codigo vira o produto", async () => {
+    // A folha tem o campo `productCode`, e a acao lia `productId` - que a folha
+    // nunca teve. Toda anotacao chegava a API com o produto em branco. O
+    // teste monta os dados a partir do FORMULARIO renderizado, e nao a mao:
+    // e a divergencia entre os dois lados que ele existe para pegar.
+    render(
+      <FolhaDeContagem
+        contagem={{
+          id: "01a0-contagem",
+          warehouseId: "01a0-cd",
+          status: "open",
+          notes: null,
+          startedAt: "2026-09-01T12:00:00.000Z",
+          closedAt: null,
+          itens: [],
+          divergentes: 0,
+        }}
+        produtos={[]}
+        podeContar
+        anotar={async () => ({ ok: true })}
+        fechar={async () => ({ ok: true })}
+        cancelar={async () => ({ ok: true })}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/^Produto/), { target: { value: "ARR-005" } });
+    fireEvent.change(screen.getByLabelText(/^Contado/), { target: { value: "7" } });
+    const formulario = screen.getByRole("heading", { name: "Anotar contagem" }).closest("form")!;
+
+    chamarApi.mockImplementation((caminho: string) =>
+      Promise.resolve(
+        caminho.startsWith("/registry/products")
+          ? { ok: true, data: { items: [{ id: "01a0-arroz", sku: "ARR-005", barcode: null }] } }
+          : { ok: true, data: { difference: "2", productName: "Arroz 5kg" } },
+      ),
+    );
+    const estado = await anotarContagem({ ok: true }, new FormData(formulario));
+
+    expect(estado.ok).toBe(true);
+    expect(chamarApi).toHaveBeenLastCalledWith(
+      "/inventory/counts/01a0-contagem/items",
+      expect.objectContaining({
+        body: expect.objectContaining({ productId: "01a0-arroz", countedQuantity: "7" }),
+      }),
+    );
   });
 });

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { chamarApi, falha } from "../../../lib/acoes";
 import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
+import { resolverParceiro, type ComoResolverParceiro } from "../../../lib/parceiro";
 
 /**
  * Financeiro: emitir título, baixar, estornar e lançar no razão.
@@ -22,16 +23,30 @@ function opcional(dados: FormData, campo: string): string | undefined {
   return valor === "" ? undefined : valor;
 }
 
+/**
+ * O titulo avulso aceita qualquer parceiro - cliente ou fornecedor -, e quem
+ * nao esta entre os duzentos da lista chega pelo documento.
+ */
+const PARCEIRO: ComoResolverParceiro = {
+  campoDoId: "partnerId",
+  campoDoDocumento: "partnerDocument",
+  quem: "parceiro",
+  documento: "CPF/CNPJ",
+};
+
 export async function emitirTitulo(
   _anterior: EstadoDeFormulario,
   dados: FormData,
 ): Promise<EstadoDeFormulario> {
+  const parceiro = await resolverParceiro(dados, PARCEIRO);
+  if (!("id" in parceiro)) return parceiro;
+
   const resposta = await chamarApi<{ id: string }>("/finance/documents", {
     method: "POST",
     body: {
       branchId: texto(dados, "branchId"),
       kind: texto(dados, "kind"),
-      partnerId: texto(dados, "partnerId"),
+      partnerId: parceiro.id,
       description: opcional(dados, "description"),
       issueDate: texto(dados, "issueDate"),
       dueDate: texto(dados, "dueDate"),

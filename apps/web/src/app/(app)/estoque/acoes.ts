@@ -208,12 +208,18 @@ export async function anotarContagem(
   dados: FormData,
 ): Promise<EstadoDeFormulario> {
   const countId = texto(dados, "countId");
+  // A folha de contagem envia o CODIGO digitado ou bipado, e nao um id: esta
+  // acao lia `productId`, que a folha nunca teve, e toda anotacao chegava a
+  // API com o produto em branco - a contagem nao funcionava pela tela.
+  const produto = await produtoDoFormulario(dados);
+  if (!("id" in produto)) return produto;
+
   const resultado = await chamarApi<{ difference: string; productName: string }>(
     `/inventory/counts/${countId}/items`,
     {
       method: "POST",
       body: {
-        productId: texto(dados, "productId"),
+        productId: produto.id,
         countedQuantity: texto(dados, "countedQuantity"),
         notes: texto(dados, "notes"),
       },

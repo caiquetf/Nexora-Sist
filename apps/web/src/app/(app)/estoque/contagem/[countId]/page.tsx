@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { chamarApi } from "../../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../../../lib/listas";
+import { ListasIncompletas } from "../../../../../shell/listas-incompletas";
 import { anotarContagem, cancelarContagem, fecharContagem } from "../../acoes";
 import { mensagemDeRecusa } from "../../recusa";
 import type { ContagemDetalhe, DepositoResumo } from "../../tipos";
@@ -58,6 +60,13 @@ export default async function ContagemDetalhePage({
           Voltar
         </Link>
       </header>
+
+      <ListasIncompletas
+        falhas={listasQueFalharam({
+          "a lista de depósitos": depositos,
+          "a lista de produtos": produtos,
+        })}
+      />
 
       <FolhaDeContagem
         contagem={contagem.data}

@@ -108,6 +108,12 @@ certa — custa horas de procura no lugar errado.
 da madrugada de quem opera a loja. Em UTC, um cliente no Brasil teria o backup às
 23h, no meio do fechamento do caixa.
 
+O mesmo `TZ` decide a **data de hoje** na API e na interface: emissão do título
+da venda, data do estorno, baixa feita no balcão, "vence hoje" na lista de
+títulos. Em UTC, das 21h à meia-noite já é amanhã — e a venda das 22h do último
+dia do mês lança receita no mês seguinte. Loja fora do horário de Brasília
+(Manaus, Rio Branco, Noronha) ajusta `TZ` no `.env` antes de subir.
+
 ---
 
 ## 6. Depois de instalar

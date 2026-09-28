@@ -150,6 +150,23 @@ describe("urgência do vencimento", () => {
     expect(urgencia("2020-01-01", "cancelled")).toBe("futuro");
     expect(urgencia("2020-01-01", "open")).toBe("vencido");
   });
+
+  it("às 22h de Brasília, o que vence hoje ainda vence HOJE", () => {
+    // Em UTC ja e o dia seguinte, e a lista mostrava o titulo como vencido -
+    // quem cobra liga para o cliente que ainda esta no prazo.
+    const original = process.env.TZ;
+    process.env.TZ = "America/Sao_Paulo";
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-30T22:00:00-03:00"));
+    try {
+      expect(urgencia("2026-09-30", "open")).toBe("hoje");
+      expect(urgencia("2026-09-29", "open")).toBe("vencido");
+    } finally {
+      vi.useRealTimers();
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  });
 });
 
 describe("ficha do título", () => {

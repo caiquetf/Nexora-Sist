@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { chamarApi } from "../../../lib/acoes";
 import { exigirSessao, pode } from "../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../lib/listas";
+import { ListasIncompletas } from "../../../shell/listas-incompletas";
 import { criarCategoria, criarUnidade, moverCategoria, removerCategoria } from "../produtos/acoes";
 import { mensagemDeRecusa } from "../produtos/recusa";
 import type { CategoriaNaArvore, UnidadeResumo } from "../produtos/tipos";
@@ -45,6 +47,12 @@ export default async function CategoriasPage() {
           categoria traz também o que está nas subcategorias dela.
         </p>
       </header>
+
+      <ListasIncompletas
+        falhas={listasQueFalharam({
+          "a lista de unidades": unidades,
+        })}
+      />
 
       <ArvoreDeCategorias
         categorias={categorias.data}

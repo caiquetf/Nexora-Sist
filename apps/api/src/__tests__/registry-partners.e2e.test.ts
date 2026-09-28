@@ -203,6 +203,32 @@ describe("cadastro de parceiros", () => {
     });
   });
 
+  describe("filtro pelo documento exato", () => {
+    it("acha pelo documento com ou sem pontuacao, e nunca por pedaco dele", async () => {
+      // E por aqui que vendas e compras resolvem o parceiro que ficou fora da
+      // lista de escolha. Busca por trecho (`q`) devolvia quem CONTEM os
+      // digitos, e a tela filtrava uma pagina disso - o cadastro certo podia
+      // ficar de fora, com a tela dizendo que ele nao existe.
+      const { user, auth } = await entrar();
+      await ligarModulo(user.companyId);
+      await criar(auth, PADARIA).expect(201);
+
+      const buscar = (documento: string) =>
+        request(h.app.getHttpServer())
+          .get(`${api}/registry/partners?document=${encodeURIComponent(documento)}`)
+          .set("Authorization", auth)
+          .expect(200);
+
+      const pontuado = await buscar("11.222.333/0001-81");
+      expect(pontuado.body.items).toHaveLength(1);
+      expect(pontuado.body.items[0].legalName).toBe("Padaria Central LTDA");
+      expect((await buscar("11222333000181")).body.items).toHaveLength(1);
+
+      // O trecho que `q` aceitaria nao casa aqui.
+      expect((await buscar("11222333")).body.items).toHaveLength(0);
+    });
+  });
+
   /**
    * Isolamento, pela borda HTTP.
    *

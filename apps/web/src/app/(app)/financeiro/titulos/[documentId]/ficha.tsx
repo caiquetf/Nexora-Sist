@@ -1,5 +1,6 @@
 "use client";
 
+import { dataLocal } from "@nexora/contracts";
 import { useActionState } from "react";
 import {
   Aviso,
@@ -148,7 +149,7 @@ export function FichaDoTitulo({
                 name="settlementDate"
                 type="date"
                 required
-                defaultValue={new Date().toISOString().slice(0, 10)}
+                defaultValue={dataLocal()}
                 error={baixa.campos?.settlementDate}
               />
               <Field

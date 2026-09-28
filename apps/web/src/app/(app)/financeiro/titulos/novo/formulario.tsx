@@ -1,5 +1,6 @@
 "use client";
 
+import { dataLocal } from "@nexora/contracts";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { Aviso, Button, Field } from "../../../../../ui";
@@ -33,7 +34,7 @@ export function FormularioDeTitulo({
 }) {
   const [estado, enviar, enviando] = useActionState(emitirTitulo, ESTADO_INICIAL);
   const [especie, definirEspecie] = useState("receivable");
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = dataLocal();
 
   const analiticas = contas.filter((c) => c.isPostable && c.isActive);
   // A receber mora no ATIVO; a pagar, no PASSIVO. Filtrar aqui evita o erro que
@@ -68,16 +69,17 @@ export function FormularioDeTitulo({
             )}
           </Field>
 
+          {/* Sem `required`: o parceiro pode vir pelo documento, logo abaixo.
+              Com ele, o navegador barraria o envio antes de a acao ter a chance
+              de resolver o documento. */}
           <Field
             label={especie === "receivable" ? "Quem deve" : "A quem devo"}
-            required
             error={estado.campos?.partnerId}
           >
             {(controle) => (
               <select
                 {...controle}
                 name="partnerId"
-                required
                 className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
               >
                 <option value="">Escolha</option>
@@ -89,6 +91,15 @@ export function FormularioDeTitulo({
               </select>
             )}
           </Field>
+
+          {/* A lista traz os primeiros duzentos; num cadastro maior, o
+              duzentos-e-um so e alcancavel por aqui. */}
+          <Field
+            label="Ou o CPF/CNPJ do parceiro"
+            name="partnerDocument"
+            hint="Use quando ele não estiver na lista acima."
+            error={estado.campos?.partnerDocument}
+          />
 
           <Field label="Filial" required error={estado.campos?.branchId}>
             {(controle) => (

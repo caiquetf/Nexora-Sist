@@ -1,3 +1,4 @@
+import { dataLocal } from "@nexora/contracts";
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import {
@@ -330,7 +331,7 @@ export class LancamentosService {
           number: numero.formatted,
           // A data do estorno e HOJE, e nao a do original: desfazer em agosto
           // um lancamento de marco nao pode reabrir o balancete de marco.
-          entryDate: new Date().toISOString().slice(0, 10),
+          entryDate: dataLocal(),
           memo: `Estorno de ${original.number}: ${motivo}`,
           origin: original.origin,
           referenceId: original.referenceId,

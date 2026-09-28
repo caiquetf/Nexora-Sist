@@ -5,6 +5,8 @@ import { chamarApi } from "../../../lib/acoes";
 import { exigirSessao, pode } from "../../../lib/sessao-servidor";
 import { Badge } from "../../../ui";
 import { SemAcesso } from "../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../lib/listas";
+import { ListasIncompletas } from "../../../shell/listas-incompletas";
 import { atualizarEmpresa } from "./acoes";
 import { DadosDaEmpresa } from "./dados";
 import { ListaDeFiliais } from "./filiais";
@@ -74,7 +76,13 @@ export default async function EmpresaPage() {
           ) : null}
         </header>
 
-        <ListaDeFiliais filiais={filiais.ok ? filiais.data : []} podeGerenciar={podeGerenciar} />
+        {/* A falha nao vira lista vazia: "nenhuma filial" levaria a cadastrar
+            de novo uma que existe - e a gastar um assento da licenca nela. */}
+        {filiais.ok ? (
+          <ListaDeFiliais filiais={filiais.data} podeGerenciar={podeGerenciar} />
+        ) : (
+          <ListasIncompletas falhas={listasQueFalharam({ "a lista de filiais": filiais })} />
+        )}
       </section>
 
       {podeExportar ? (

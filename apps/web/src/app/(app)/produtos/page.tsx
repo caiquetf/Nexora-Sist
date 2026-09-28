@@ -4,6 +4,8 @@ import type { CompanySummary } from "@nexora/contracts";
 import { chamarApi } from "../../../lib/acoes";
 import { exigirSessao, pode } from "../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../lib/listas";
+import { ListasIncompletas } from "../../../shell/listas-incompletas";
 import { ListaDeProdutos } from "./lista";
 import { mensagemDeRecusa } from "./recusa";
 import type { CategoriaNaArvore, PaginaDeProdutos } from "./tipos";
@@ -71,6 +73,12 @@ export default async function ProdutosPage({
           ) : null}
         </div>
       </header>
+
+      <ListasIncompletas
+        falhas={listasQueFalharam({
+          "a lista de categorias": categorias,
+        })}
+      />
 
       <ListaDeProdutos
         produtos={lista.data.items}

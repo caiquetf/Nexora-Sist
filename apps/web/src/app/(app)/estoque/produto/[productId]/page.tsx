@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { chamarApi } from "../../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../../shell/sem-acesso";
+import { listasQueFalharam } from "../../../../../lib/listas";
+import { ListasIncompletas } from "../../../../../shell/listas-incompletas";
 import { definirLimites } from "../../acoes";
 import { mensagemDeRecusa } from "../../recusa";
 import type { LinhaDoHistorico, PaginaDeSaldos } from "../../tipos";
@@ -56,6 +58,12 @@ export default async function EstoqueDoProdutoPage({
           </Link>
         </div>
       </header>
+
+      <ListasIncompletas
+        falhas={listasQueFalharam({
+          "o histórico de movimentos": historico,
+        })}
+      />
 
       <Historico
         productId={productId}

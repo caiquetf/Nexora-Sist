@@ -49,6 +49,21 @@ export function FormularioDeVenda({
   readonly acao: Acao;
 }) {
   const [estado, enviar, enviando] = useActionState(acao, ESTADO_INICIAL);
+
+  // O cliente e o deposito DESTE documento entram na lista mesmo que nao
+  // estejam nela: o cliente pode ter caido fora dos primeiros duzentos, e o
+  // deposito pode ter sido desativado depois do orcamento. Um `<select>` cujo
+  // `defaultValue` nao casa com opcao nenhuma aparece vazio - e salvar trocaria
+  // o cliente, ou tiraria o deposito, sem ninguem pedir (CLAUDE.md, defeito 3).
+  const opcoesDeCliente =
+    venda && !clientes.some((c) => c.id === venda.customerId)
+      ? [{ id: venda.customerId, rotulo: venda.customerName }, ...clientes]
+      : clientes;
+  const opcoesDeDeposito =
+    venda?.warehouseId && !depositos.some((d) => d.id === venda.warehouseId)
+      ? [{ id: venda.warehouseId, rotulo: "(depósito desativado ou removido)" }, ...depositos]
+      : depositos;
+
   const [itens, definirItens] = useState<readonly LinhaDeItem[]>(() =>
     venda?.items.length
       ? venda.items.map((i) =>
@@ -86,17 +101,19 @@ export function FormularioDeVenda({
       <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
         <h2 className="text-lg">Documento</h2>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Cliente" required error={estado.campos?.customerId}>
+          {/* Sem `required`: o cliente pode vir pelo documento, logo abaixo.
+              Com ele, o navegador barraria o envio antes de a acao ter a chance
+              de resolver o documento. */}
+          <Field label="Cliente" error={estado.campos?.customerId}>
             {(controle) => (
               <select
                 {...controle}
                 name="customerId"
-                required
                 defaultValue={venda?.customerId ?? ""}
                 className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
               >
                 <option value="">Escolha</option>
-                {clientes.map((c) => (
+                {opcoesDeCliente.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.rotulo}
                   </option>
@@ -104,6 +121,16 @@ export function FormularioDeVenda({
               </select>
             )}
           </Field>
+
+          {/* A lista traz os primeiros duzentos; num cadastro maior, o
+              duzentos-e-um so e alcancavel por aqui, e a correspondencia e
+              exata. */}
+          <Field
+            label="Ou o CPF/CNPJ do cliente"
+            name="customerDocument"
+            hint="Use quando ele não estiver na lista acima."
+            error={estado.campos?.customerDocument}
+          />
 
           <Field label="Filial" required error={estado.campos?.branchId}>
             {(controle) => (
@@ -136,7 +163,7 @@ export function FormularioDeVenda({
                 className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
               >
                 <option value="">Escolher depois</option>
-                {depositos.map((d) => (
+                {opcoesDeDeposito.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.rotulo}
                   </option>

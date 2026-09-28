@@ -197,4 +197,31 @@ describe("edicao de usuário", () => {
     // E precisa dizer que a filial esta inativa, senao a lista parece errada.
     expect(screen.getByText(/filial inativa/i)).toBeTruthy();
   });
+
+  it("sem a lista de filiais, a edição NÃO abre", async () => {
+    // Com a lista vazia no lugar da falha, o formulario dizia "esta empresa
+    // ainda nao tem filiais", e salvar apagava todos os vinculos - o que da
+    // acesso a TODAS as filiais. Uma requisicao que falhou nao pode conceder
+    // acesso.
+    sessaoAtual.mockResolvedValue(sessao(["core.user.manage"]));
+    respondendo({ "/users/u9": usuario }, { "/companies/current/branches": "INTERNAL_ERROR" });
+
+    render(await EditarUsuarioPage({ params: Promise.resolve({ userId: "u9" }) }));
+
+    expect(screen.queryByRole("button", { name: /Salvar/ })).toBeNull();
+    expect(screen.getByText(/Não foi possível carregar a lista de filiais/)).toBeTruthy();
+    expect(screen.getByText(/t-1/)).toBeTruthy();
+  });
+});
+
+describe("cadastro de usuário sem a lista de filiais", () => {
+  it("não oferece criar: o usuário nasceria com acesso a todas", async () => {
+    sessaoAtual.mockResolvedValue(sessao(["core.user.manage"]));
+    respondendo({}, { "/companies/current/branches": "INTERNAL_ERROR" });
+
+    render(await NovoUsuarioPage());
+
+    expect(screen.queryByRole("button", { name: /Criar/ })).toBeNull();
+    expect(screen.getByText(/Não foi possível carregar a lista de filiais/)).toBeTruthy();
+  });
 });

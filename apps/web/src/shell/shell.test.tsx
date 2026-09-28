@@ -166,3 +166,31 @@ describe("Marca", () => {
     expect(new Set(ids).size).toBe(2);
   });
 });
+
+describe("aviso de lista que não carregou", () => {
+  it("diz qual lista faltou, por quê, e a referência do chamado", async () => {
+    const { ListasIncompletas } = await import("./listas-incompletas");
+    const { listasQueFalharam } = await import("../lib/listas");
+    const falhas = listasQueFalharam({
+      "a lista de filiais": {
+        ok: false,
+        status: 503,
+        error: { code: "INTERNAL_ERROR", message: "API fora do ar", details: [], traceId: "t-9" },
+      },
+      "a lista de clientes": { ok: true, data: [] },
+      // Lista que a tela nem pediu nao e falha.
+      "a lista de depósitos": null,
+    });
+    render(<ListasIncompletas falhas={falhas} />);
+
+    expect(screen.getByRole("status").textContent).toMatch(/A lista de filiais: API fora do ar/);
+    expect(screen.getByText(/t-9/)).toBeTruthy();
+    expect(screen.queryByText(/clientes|depósitos/)).toBeNull();
+  });
+
+  it("não aparece quando tudo carregou", async () => {
+    const { ListasIncompletas } = await import("./listas-incompletas");
+    const { container } = render(<ListasIncompletas falhas={[]} />);
+    expect(container.textContent).toBe("");
+  });
+});
