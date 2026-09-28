@@ -256,6 +256,35 @@ describe("vendas, de ponta a ponta", () => {
     });
   });
 
+  /**
+   * DOIS CLIQUES EM "CONCLUIR" NAO BAIXAM DUAS VEZES.
+   *
+   * A marca `stock_applied_at` era gravada DEPOIS da porta do Estoque, numa
+   * transacao separada. Entre soltar a trava e marcar cabia uma requisicao
+   * inteira, e a "retomada" - que existe para consertar baixa recusada - a
+   * deixava passar de proposito. Uma venda de 3 tirava 6 do estoque.
+   *
+   * Disparadas JUNTAS, e nao em sequencia: em sequencia a segunda sempre
+   * encontraria a marca gravada, e o teste passaria com o defeito presente.
+   */
+  it("duas conclusões simultâneas baixam o estoque uma vez só", async () => {
+    await prepararCatalogo();
+    const venda = await criarVenda().expect(201);
+    await mover(venda.body.id, "confirmed").expect(201);
+
+    const respostas = await Promise.all([
+      mover(venda.body.id, "fulfilled"),
+      mover(venda.body.id, "fulfilled"),
+      mover(venda.body.id, "fulfilled"),
+    ]);
+
+    // Pelo menos uma concluiu. As outras podem ter sido recusadas pela
+    // tabela de transicoes - o que NAO pode e o estoque ter saido mais de uma
+    // vez.
+    expect(respostas.some((r) => r.status === 201)).toBe(true);
+    expect(await saldo()).toBe("97.000000");
+  });
+
   describe("estoque e venda", () => {
     it("sem saldo, concluir a venda e RECUSADO pelo estoque", async () => {
       await prepararCatalogo();

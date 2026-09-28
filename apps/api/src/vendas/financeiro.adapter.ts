@@ -70,9 +70,34 @@ export class FinanceiroDoModuloFinance implements FinanceiroDaVenda {
 
     // Idempotencia por (origem, documento): a retomada da baixa chama isto de
     // novo, e um segundo titulo cobraria o cliente duas vezes.
+    //
+    // A leitura abaixo e o caminho COMUM, e nao a garantia. Ela e seguida de
+    // uma escrita em outra transacao, e duas requisicoes simultaneas passavam
+    // pelas duas - era isso que o comentario acima prometia e nao cumpria.
+    // A garantia e `uq_finance_document_por_venda` (migration 0005 do
+    // Financeiro), e o `catch` mais abaixo e o que transforma o conflito dela
+    // em "ja existe" em vez de 500.
     const jaEmitido = await this.titulos.daOrigem(ator, "sale", venda.orderId);
     if (jaEmitido) return jaEmitido;
 
+    try {
+      // As contas ja foram conferidas acima; passam como texto para o tipo
+      // carregar essa conferencia, em vez de o metodo abaixo reconferir.
+      return await this.emitirNovo(ator, venda, contas.clientes, contas.receitaDeVendas);
+    } catch (erro) {
+      if (codigoDoPostgres(erro) !== "23505") throw erro;
+      // Outra requisicao emitiu entre a leitura e a escrita. O titulo existe -
+      // e o dela, e e o unico.
+      return this.titulos.daOrigem(ator, "sale", venda.orderId);
+    }
+  }
+
+  private async emitirNovo(
+    ator: Parameters<FinanceiroDoModuloFinance["emitirTituloDaVenda"]>[0],
+    venda: Parameters<FinanceiroDoModuloFinance["emitirTituloDaVenda"]>[1],
+    contaDeClientes: string,
+    contaDeReceita: string,
+  ): Promise<string> {
     const titulo = await this.titulos.emitir(ator, {
       branchId: venda.branchId,
       kind: "receivable",
@@ -83,8 +108,8 @@ export class FinanceiroDoModuloFinance implements FinanceiroDaVenda {
       // e da Fase 9, e inventar trinta dias aqui seria pior do que o obvio.
       dueDate: venda.emitidaEm,
       amount: venda.total,
-      accountId: contas.clientes,
-      counterAccountId: contas.receitaDeVendas,
+      accountId: contaDeClientes,
+      counterAccountId: contaDeReceita,
       origin: "sale",
       referenceId: venda.orderId,
     });
@@ -192,3 +217,19 @@ const SISTEMA = "00000000-0000-0000-0000-000000000000";
   exports: [FINANCEIRO_DA_VENDA, ORIGENS_DE_TITULO],
 })
 export class FinanceiroDeVendaModule {}
+
+/**
+ * O codigo do PostgreSQL, andando pela cadeia de `cause`.
+ *
+ * O drizzle embrulha o erro do driver: o `code` de verdade mora em `cause`, e
+ * ler so o topo faz todo conflito de unicidade parecer erro generico.
+ */
+function codigoDoPostgres(erro: unknown): string | undefined {
+  let atual: unknown = erro;
+  for (let salto = 0; salto < 5 && atual; salto += 1) {
+    const codigo = (atual as { code?: unknown }).code;
+    if (typeof codigo === "string") return codigo;
+    atual = (atual as { cause?: unknown }).cause;
+  }
+  return undefined;
+}

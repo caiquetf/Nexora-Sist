@@ -7,12 +7,13 @@ import {
 } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import { recordAudit, withTenantTransaction, type Database } from "@nexora/core";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import {
   CATALOGO_DA_LOJA,
   VENDAS_DA_LOJA,
   type CatalogoDaLoja,
+  type VendaCriada,
   type VendasDaLoja,
 } from "./ports.js";
 import { faltaPara, podeAtenderAgora } from "../domain/disponibilidade.js";
@@ -228,11 +229,16 @@ export class PedidosService {
    *   3. cria a venda pela PORTA, fora de qualquer transacao;
    *   4. grava o vinculo numa transacao propria.
    *
-   * O passo 3 fora da transacao e obrigatorio (defeito 2). E o passo 4 nao pode
-   * falhar em silencio: se ele falhasse, existiria uma venda com estoque
-   * baixado e titulo emitido, e o pedido continuaria dizendo "recebido" - de
-   * onde alguem o aceitaria de novo. Por isso o gatilho do banco recusa trocar
-   * a venda de um pedido ja aceito: o segundo aceite bate na parede.
+   * O passo 3 fora da transacao e obrigatorio (defeito 2). E dois aceites
+   * simultaneos nao podem chegar os dois a ele: antes da porta, o pedido e
+   * REIVINDICADO com `UPDATE ... WHERE accepting_at IS NULL`, e so quem
+   * reivindicou cria a venda.
+   *
+   * Este comentario dizia antes que "o gatilho do banco recusa trocar a venda
+   * de um pedido ja aceito: o segundo aceite bate na parede". Batia - mas
+   * DEPOIS de a venda ter sido criada, e sobrava uma venda concluida sem
+   * pedido nenhum apontando para ela. O gatilho continua la; a parede agora
+   * fica antes da porta.
    */
   async aceitar(ator: Ator, pedidoId: string, customerId: string) {
     const pedido = await this.detalhe(ator.companyId, pedidoId);
@@ -279,24 +285,41 @@ export class PedidosService {
       }
     }
 
+    // A REIVINDICACAO, antes da porta.
+    //
+    // Tudo acima e leitura, e dois operadores passam por ela juntos. Daqui em
+    // diante so passa um: `WHERE accepting_at IS NULL` na propria escrita, e e
+    // a contagem de linhas - e nao a leitura do comeco - que decide quem cria a
+    // venda. Sem isto, as duas requisicoes chamavam a porta e as duas criavam
+    // venda; a segunda so descobria o conflito DEPOIS, no gatilho.
+    await this.reivindicarAceite(ator, pedidoId);
+
     // PORTA, fora de transacao.
-    const venda = await this.vendas.venderDaLoja(
-      { companyId: ator.companyId, userId: ator.userId },
-      {
-        branchId: canal.branchId,
-        customerId: cliente.id,
-        warehouseId: canal.warehouseId,
-        freight: pedido.freight,
-        discount: pedido.discount,
-        notes: `Pedido ${pedido.externalNumber ?? pedido.externalId} — ${canal.name}`,
-        items: pedido.items.map((i) => ({
-          productId: i.productId,
-          quantity: i.quantity,
-          unitPrice: i.unitPrice,
-          discount: i.discount,
-        })),
-      },
-    );
+    let venda: VendaCriada;
+    try {
+      venda = await this.vendas.venderDaLoja(
+        { companyId: ator.companyId, userId: ator.userId },
+        {
+          branchId: canal.branchId,
+          customerId: cliente.id,
+          warehouseId: canal.warehouseId,
+          freight: pedido.freight,
+          discount: pedido.discount,
+          notes: `Pedido ${pedido.externalNumber ?? pedido.externalId} — ${canal.name}`,
+          items: pedido.items.map((i) => ({
+            productId: i.productId,
+            quantity: i.quantity,
+            unitPrice: i.unitPrice,
+            discount: i.discount,
+          })),
+        },
+      );
+    } catch (erro) {
+      // Devolve a vaga: uma venda recusada - saldo, rede - deixaria o pedido
+      // preso em "sendo aceito" para sempre, sem aceite e sem recusa possiveis.
+      await this.liberarAceite(ator, pedidoId);
+      throw erro;
+    }
 
     return withTenantTransaction(
       this.db,
@@ -308,9 +331,16 @@ export class PedidosService {
             status: "aceito",
             saleId: venda.id,
             acceptedAt: new Date(),
+            acceptingAt: null,
             updatedBy: ator.userId,
           })
-          .where(and(eq(orders.companyId, ator.companyId), eq(orders.id, pedidoId)))
+          .where(
+            and(
+              eq(orders.companyId, ator.companyId),
+              eq(orders.id, pedidoId),
+              eq(orders.status, "recebido"),
+            ),
+          )
           .returning();
 
         await recordAudit(tx, {
@@ -343,6 +373,54 @@ export class PedidosService {
     return this.encerrar(ator, pedidoId, "cancelado", null, observacao ?? null);
   }
 
+  /**
+   * Toma a vaga de aceitar este pedido, ou recusa.
+   *
+   * A condicao inteira esta NA ESCRITA - `status = 'recebido'` e
+   * `accepting_at IS NULL` -, e nao numa leitura anterior: e isso que faz de
+   * duas requisicoes simultaneas uma atualizar uma linha e a outra, zero.
+   */
+  private async reivindicarAceite(ator: Ator, pedidoId: string): Promise<void> {
+    const tomada = await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      (tx) =>
+        tx
+          .update(orders)
+          .set({ acceptingAt: new Date(), updatedBy: ator.userId })
+          .where(
+            and(
+              eq(orders.companyId, ator.companyId),
+              eq(orders.id, pedidoId),
+              eq(orders.status, "recebido"),
+              isNull(orders.acceptingAt),
+            ),
+          )
+          .returning({ id: orders.id }),
+      ator.userId,
+    );
+    if (tomada.length === 0) {
+      throw new ConflictException(
+        "Este pedido já está sendo aceito por outra pessoa, ou acabou de mudar. " +
+          "Atualize a tela para ver como ele ficou.",
+      );
+    }
+  }
+
+  /** Devolve a vaga, quando a porta de Vendas recusou a venda. */
+  private async liberarAceite(ator: Ator, pedidoId: string): Promise<void> {
+    await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      (tx) =>
+        tx
+          .update(orders)
+          .set({ acceptingAt: null, updatedBy: ator.userId })
+          .where(and(eq(orders.companyId, ator.companyId), eq(orders.id, pedidoId))),
+      ator.userId,
+    );
+  }
+
   private async encerrar(
     ator: Ator,
     pedidoId: string,
@@ -372,8 +450,25 @@ export class PedidosService {
             refusalNote: observacao,
             updatedBy: ator.userId,
           })
-          .where(and(eq(orders.companyId, ator.companyId), eq(orders.id, pedidoId)))
+          .where(
+            and(
+              eq(orders.companyId, ator.companyId),
+              eq(orders.id, pedidoId),
+              // A leitura acima nao trava. Sem estas duas condicoes NA ESCRITA,
+              // uma recusa simultanea a um aceite sobrescrevia o estado: o
+              // pedido virava "recusado" com a venda sendo criada, e o cliente
+              // recebia a mercadoria de um pedido que a loja disse ter recusado.
+              eq(orders.status, "recebido"),
+              isNull(orders.acceptingAt),
+            ),
+          )
           .returning();
+        if (!atualizado) {
+          throw new ConflictException(
+            "Este pedido está sendo aceito por outra pessoa agora, ou acabou de mudar. " +
+              "Atualize a tela para ver como ele ficou.",
+          );
+        }
 
         await recordAudit(tx, {
           companyId: ator.companyId,

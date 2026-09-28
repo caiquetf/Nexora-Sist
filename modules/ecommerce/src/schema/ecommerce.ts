@@ -152,6 +152,13 @@ export const orders = pgTable(
     /** Preenchido no aceite. A venda passa a mandar dali em diante. */
     saleId: idRef("sale_id"),
     acceptedAt: instant("accepted_at"),
+    /**
+     * Alguem esta ACEITANDO este pedido agora (migration 0002).
+     *
+     * Marca de concorrencia, e nao estado de negocio: vive o tempo da chamada a
+     * porta de Vendas e e apagada no fim, com sucesso ou com erro.
+     */
+    acceptingAt: instant("accepting_at"),
 
     refusalReason: varchar("refusal_reason", { length: 30 }),
     refusalNote: text("refusal_note"),

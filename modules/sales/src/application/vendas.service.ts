@@ -401,7 +401,7 @@ export class VendasService {
     destino: EstadoDaVenda,
     motivo?: string | null,
   ): Promise<VendaDetalhe> {
-    const { itens, atual, jaBaixou } = await withTenantTransaction(
+    const { itens, atual, jaBaixou, reivindicou } = await withTenantTransaction(
       this.db,
       ator.companyId,
       async (tx) => {
@@ -472,6 +472,56 @@ export class VendasService {
         if (destino === "cancelled" || destino === "returned") campos.closedAt = new Date();
 
         await escopo.update(orders, campos, eq(orders.id, id));
+
+        // A REIVINDICACAO DA BAIXA, dentro da transacao que segura a linha.
+        //
+        // Era feita DEPOIS da porta do Estoque, numa transacao separada - e
+        // entre soltar o `FOR UPDATE` (fim desta transacao) e marcar a baixa
+        // cabia uma requisicao inteira. Dois cliques em "Concluir" com 100 ms de
+        // diferenca: a primeira grava `fulfilled` e sai para baixar; a segunda
+        // espera a trava, le `fulfilled` com `stock_applied_at` ainda nulo, e a
+        // "retomada" - que existe para consertar baixa recusada - a deixa
+        // passar de proposito. As duas baixavam. Uma venda de 3 unidades tirava
+        // 6 do estoque, com dois conjuntos de movimentos que pareciam
+        // legitimos, e a devolucao depois creditava so 3.
+        //
+        // `WHERE stock_applied_at IS NULL` na propria escrita: de duas
+        // chamadas, uma atualiza uma linha e a outra atualiza zero - e e a
+        // contagem de linhas, e nao uma leitura anterior, que decide quem
+        // baixa. E o mesmo desenho que Compras ja usava em `aplicarNoEstoque`,
+        // com um comentario que descrevia este defeito literalmente; Vendas
+        // tinha ficado com a versao antiga.
+        //
+        // O PRECO, escrito para ninguem descobrir sozinho: a baixa e de outro
+        // modulo, com transacao propria, e nao existe transacao que cubra as
+        // duas. Uma das duas janelas e inevitavel, e a troca e esta:
+        //
+        //   - marcar DEPOIS (como era): clique duplo baixa duas vezes. Gatilho:
+        //     comportamento comum de usuario.
+        //   - marcar ANTES (como e): se o PROCESSO MORRER no intervalo entre
+        //     esta transacao e a do Estoque, a marca fica sem movimento, e
+        //     `baixaPendente` na ficha deixa de acusar. Gatilho: queda do
+        //     processo numa janela de milissegundos.
+        //
+        // Excecao comum - saldo insuficiente, rede - NAO cai nesse caso: o
+        // `catch` depois da porta devolve a marca, e a venda volta a aparecer
+        // como baixa pendente.
+        let reivindicou = false;
+        if (destino === "fulfilled") {
+          const tomada = await tx
+            .update(orders)
+            .set({ stockAppliedAt: new Date(), updatedBy: ator.userId })
+            .where(
+              and(
+                eq(orders.companyId, ator.companyId),
+                eq(orders.id, id),
+                sql`${orders.stockAppliedAt} IS NULL`,
+              ),
+            )
+            .returning({ id: orders.id });
+          reivindicou = tomada.length > 0;
+        }
+
         await this.registrarEvento(escopo, id, atual, destino, motivo ?? null, ator);
         await recordAudit(tx, {
           companyId: ator.companyId,
@@ -488,6 +538,7 @@ export class VendasService {
           atual,
           jaBaixou,
           retomada,
+          reivindicou,
           itens: linhas.map((l) => ({
             warehouseId: venda.warehouseId!,
             productId: l.productId,
@@ -507,11 +558,21 @@ export class VendasService {
     // Se a baixa falhar, o documento fica em `fulfilled` sem movimento, e a
     // reconciliacao do Estoque acha - que e o modo de falha VISIVEL. O inverso
     // - estoque baixado e documento em aberto - some.
-    if (destino === "fulfilled") {
-      await this.estoque.baixar(ator, id, itens);
-      // So depois que a baixa passou. Marcar antes faria a coluna dizer que a
-      // mercadoria saiu quando ela nao saiu - e a devolucao acreditaria nela.
-      await this.marcarBaixaAplicada(ator, id);
+    //
+    // So quem REIVINDICOU baixa. A segunda requisicao de um clique duplo chega
+    // aqui com `reivindicou = false` e nao toca o estoque nem emite titulo -
+    // quem fez a baixa e quem emite, e ha exatamente um.
+    if (destino === "fulfilled" && reivindicou) {
+      try {
+        await this.estoque.baixar(ator, id, itens);
+      } catch (erro) {
+        // Devolve a reivindicacao: sem isto, uma baixa recusada deixaria a
+        // venda marcada como baixada para sempre, e a retomada - que existe
+        // justamente para esse caso - passaria achando que nao ha o que fazer.
+        // E a devolucao acreditaria numa mercadoria que nunca saiu.
+        await this.desmarcarBaixa(ator, id);
+        throw erro;
+      }
 
       // O titulo a receber, se houver Financeiro. Depois da baixa e fora da
       // transacao do documento, pelo mesmo motivo dela: sao livros de outros
@@ -971,6 +1032,28 @@ export class VendasService {
   }
 
   /** Registra que a mercadoria saiu. Transacao propria, depois da baixa. */
+  /**
+   * Desfaz a reivindicacao da baixa, quando a porta do Estoque recusou.
+   *
+   * Sem condicao de estado, de proposito: quem chama e quem reivindicou, e
+   * ninguem mais baixa enquanto a marca existe.
+   */
+  private async desmarcarBaixa(ator: Ator, id: string): Promise<void> {
+    await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        await escopo.update(
+          orders,
+          { stockAppliedAt: null, updatedBy: ator.userId },
+          eq(orders.id, id),
+        );
+      },
+      ator.userId,
+    );
+  }
+
   private async marcarBaixaAplicada(ator: Ator, id: string): Promise<void> {
     await withTenantTransaction(
       this.db,

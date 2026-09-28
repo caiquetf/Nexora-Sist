@@ -26,6 +26,8 @@ describe("o pedido da loja", () => {
   let pedidos: PedidosService;
   let anuncios: AnunciosService;
   let vitrine: VitrineService;
+  /** O dublê de Vendas, a nivel de `describe` para um caso poder faze-lo falhar. */
+  let vendas: VendasDaLoja;
 
   let acme: string;
   let filial: string;
@@ -78,7 +80,7 @@ describe("o pedido da loja", () => {
       },
     };
 
-    const vendas: VendasDaLoja = {
+    vendas = {
       async venderDaLoja(_ator, venda) {
         vendasCriadas.push(venda);
         // Uma venda de verdade no banco: a chave composta do pedido aponta para
@@ -390,6 +392,53 @@ describe("o pedido da loja", () => {
         /já virou venda|devolução/i,
       );
       expect(vendasCriadas).toHaveLength(1);
+    });
+
+    /**
+     * O CASO QUE O TESTE ACIMA NAO PEGAVA.
+     *
+     * O de cima e SEQUENCIAL: o segundo aceite sempre encontra o primeiro ja
+     * gravado, e passa com o defeito presente - o defeito 6 do CLAUDE.md, o
+     * teste que testa o caminho que ja funciona.
+     *
+     * Simultaneos, os dois liam `recebido`, os dois chamavam a porta, e os
+     * dois criavam venda. O segundo so batia no gatilho DEPOIS - e sobrava uma
+     * venda concluida, com estoque baixado e titulo em aberto, sem pedido
+     * nenhum apontando para ela.
+     */
+    it("aceites SIMULTÂNEOS criam uma venda só", async () => {
+      saldoDoDeposito = "10";
+      await publicar();
+      const recebido = await pedidos.receber(ator, pedido("CORRIDA"));
+
+      const resultados = await Promise.allSettled([
+        pedidos.aceitar(ator, recebido.id, cliente),
+        pedidos.aceitar(ator, recebido.id, cliente),
+        pedidos.aceitar(ator, recebido.id, cliente),
+      ]);
+
+      expect(resultados.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(vendasCriadas).toHaveLength(1);
+    });
+
+    /**
+     * Uma venda recusada pela porta devolve a vaga. Sem isto, o pedido ficava
+     * preso em "sendo aceito" para sempre: nem aceite nem recusa possiveis.
+     */
+    it("a venda recusada devolve o pedido para quem quiser aceitá-lo", async () => {
+      saldoDoDeposito = "10";
+      await publicar();
+      const recebido = await pedidos.receber(ator, pedido("FALHA"));
+
+      const original = vendas.venderDaLoja;
+      vendas.venderDaLoja = async () => {
+        throw new Error("rede caiu");
+      };
+      await expect(pedidos.aceitar(ator, recebido.id, cliente)).rejects.toThrow(/rede caiu/);
+      vendas.venderDaLoja = original;
+
+      const aceito = await pedidos.aceitar(ator, recebido.id, cliente);
+      expect(aceito.status).toBe("aceito");
     });
   });
 

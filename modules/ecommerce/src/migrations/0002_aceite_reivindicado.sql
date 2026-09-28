@@ -1,0 +1,21 @@
+-- A REIVINDICACAO DO ACEITE.
+--
+-- O aceite de um pedido da loja lia o pedido numa transacao sem trava, criava a
+-- venda pela porta FORA de transacao, e so entao gravava `aceito`. Dois
+-- operadores clicando "Aceitar" - ou um operador clicando duas vezes - liam
+-- `recebido` os dois, e os dois criavam venda: estoque baixado, titulo
+-- emitido, duas vezes.
+--
+-- A segunda batia no gatilho `nexora_ecommerce_aceite_nao_volta` e recebia
+-- 500 - mas DEPOIS de a venda existir. Sobrava uma venda concluida, com
+-- mercadoria fora e titulo a receber em aberto, sem nada apontando para ela. O
+-- `doctor` nao a acha: ele procura venda sem titulo, nao venda sem pedido.
+--
+-- O comentario do servico dizia que "o segundo aceite bate na parede". Batia,
+-- mas depois de ter passado por ela.
+--
+-- A coluna e a marca de "alguem esta aceitando", gravada por `UPDATE ... WHERE
+-- accepting_at IS NULL` - de duas requisicoes, uma atualiza uma linha e a
+-- outra atualiza zero, e e a contagem que decide quem chama a porta. O mesmo
+-- desenho de `stock_applied_at` em Vendas e Compras.
+ALTER TABLE "ecommerce_orders" ADD COLUMN "accepting_at" timestamptz;

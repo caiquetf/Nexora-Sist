@@ -152,6 +152,51 @@ describe("titulos: o que o banco nao deixa acontecer", () => {
     await recusaCom(() => estornar(app, c, titulo, baixa), /uq_finance_settlement_estorno_unico/);
   });
 
+  /**
+   * UM TITULO POR VENDA, garantido pelo banco.
+   *
+   * O adaptador prometia "idempotencia por (origem, documento)" e fazia uma
+   * leitura seguida de uma escrita em outra transacao - duas requisicoes
+   * simultaneas passavam pelas duas. O cliente era cobrado duas vezes.
+   */
+  it("a mesma venda não recebe dois títulos", async () => {
+    const venda = uuidv7();
+    await emitirDaOrigem(app, c, "sale", venda);
+    await recusaCom(() => emitirDaOrigem(app, c, "sale", venda), /uq_finance_document_por_venda/);
+  });
+
+  /**
+   * A METADE ADVERSARIA, e ela e o motivo de o indice valer SO para venda.
+   *
+   * Compras emite VARIAS parcelas apontando para o MESMO recebimento, por
+   * desenho. O indice que a revisao sugeriu - (empresa, origem, documento) para
+   * toda origem - teria quebrado toda compra parcelada.
+   */
+  it("a compra parcelada continua emitindo várias parcelas do mesmo recebimento", async () => {
+    const recebimento = uuidv7();
+    await emitirDaOrigem(app, c, "purchase", recebimento);
+    await emitirDaOrigem(app, c, "purchase", recebimento);
+    await emitirDaOrigem(app, c, "purchase", recebimento);
+
+    const { rows } = await admin.execute<{ n: string }>(sql`
+      SELECT count(*)::text AS n FROM finance_documents WHERE reference_id = ${recebimento}
+    `);
+    expect(rows[0]!.n).toBe("3");
+  });
+
+  /**
+   * Titulo CANCELADO nao ocupa a vaga: sem isso, uma venda cujo titulo foi
+   * cancelado nunca mais reemitia, e a cobranca sumia sem erro nenhum.
+   */
+  it("depois de cancelado, a venda pode receber um título novo", async () => {
+    const venda = uuidv7();
+    const primeiro = await emitirDaOrigem(app, c, "sale", venda);
+    await admin.execute(sql`
+      UPDATE finance_documents SET status = 'cancelled' WHERE id = ${primeiro}
+    `);
+    await emitirDaOrigem(app, c, "sale", venda);
+  });
+
   it("o razao continua fechando depois de emissao, baixa e estorno", async () => {
     const titulo = await emitir(app, c, "100.00");
     const baixa = await baixar(app, c, titulo, "40.00");
@@ -262,6 +307,30 @@ async function emitir(db: Database, c: Cenario, valor: string): Promise<string> 
         (id, company_id, branch_id, number, kind, partner_id, issue_date, due_date, amount, account_id, entry_id)
       VALUES (${id}, ${EMPRESA}, ${c.filial}, ${`REC-${uuidv7().slice(-8)}`}, 'receivable',
               ${c.parceiro}, '2026-08-01', '2026-09-01', ${valor}, ${c.clientes}, ${entryId})
+    `);
+    return id;
+  });
+}
+
+/** Um titulo amarrado a um documento de origem - como a emissao automatica faz. */
+async function emitirDaOrigem(
+  db: Database,
+  c: Cenario,
+  origem: "sale" | "purchase",
+  documento: string,
+  valor = "10",
+): Promise<string> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT set_config('app.company_id', ${EMPRESA}, true)`);
+    const entryId = await lancar(tx, c, `EM-${uuidv7().slice(-8)}`, c.clientes, c.receita, valor);
+    const id = uuidv7();
+    await tx.execute(sql`
+      INSERT INTO finance_documents
+        (id, company_id, branch_id, number, kind, partner_id, issue_date, due_date, amount,
+         account_id, entry_id, origin, reference_id)
+      VALUES (${id}, ${EMPRESA}, ${c.filial}, ${`REC-${uuidv7().slice(-8)}`}, 'receivable',
+              ${c.parceiro}, '2026-08-01', '2026-09-01', ${valor}, ${c.clientes}, ${entryId},
+              ${origem}, ${documento})
     `);
     return id;
   });

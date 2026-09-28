@@ -1,0 +1,41 @@
+-- UM TITULO A RECEBER POR VENDA, garantido pelo banco.
+--
+-- O adaptador que emite o titulo da venda dizia, em comentario, "Idempotencia
+-- por (origem, documento)". A implementacao era ler numa transacao e escrever
+-- em outra - `daOrigem` e depois `emitir` -, e nada no banco impedia dois
+-- titulos com o mesmo documento de origem: o indice que existia,
+-- `ix_finance_documents_origem`, e comum, nao unico.
+--
+-- Duas requisicoes simultaneas liam "nao existe" as duas e emitiam as duas. O
+-- cliente era cobrado duas vezes e a receita aparecia em dobro no balancete -
+-- e como os dois titulos eram estruturalmente corretos, nenhuma conferencia
+-- acusava.
+--
+-- ---------------------------------------------------------------------------
+-- Por que SO venda, e nao toda origem
+-- ---------------------------------------------------------------------------
+--
+-- Compras emite VARIAS parcelas apontando para o MESMO recebimento - e por
+-- desenho: cada parcela e uma divida, e todas nascem do mesmo fato. Um unico
+-- em (empresa, origem, documento) quebraria toda compra parcelada. A
+-- idempotencia de Compras e a reivindicacao atomica de `stock_applied_at` no
+-- recebimento, que serializa a emissao antes de ela chegar aqui.
+--
+-- Venda emite exatamente um titulo por documento. Se um dia a venda passar a
+-- ter condicao de pagamento parcelada, este indice precisa mudar JUNTO - e e
+-- ele que vai reprovar a primeira tentativa, que e o jeito certo de descobrir.
+--
+-- ---------------------------------------------------------------------------
+-- Por que o cancelado fica de fora
+-- ---------------------------------------------------------------------------
+--
+-- `daOrigem` ignora titulo cancelado de proposito: sem isso, uma venda cujo
+-- titulo automatico foi cancelado nunca mais reemitia, e a cobranca sumia sem
+-- erro. O indice acompanha a mesma regra.
+--
+-- Se esta migration falhar numa instalacao existente, e porque o defeito ja
+-- aconteceu ali: a mensagem do PostgreSQL nomeia a venda duplicada. Cancele o
+-- titulo em excesso pela aplicacao e rode de novo - nunca apague a linha a mao.
+CREATE UNIQUE INDEX "uq_finance_document_por_venda"
+  ON "finance_documents" ("company_id", "reference_id")
+  WHERE "origin" = 'sale' AND "status" <> 'cancelled';
