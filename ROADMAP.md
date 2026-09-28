@@ -498,7 +498,7 @@ apareceu como está de verdade:
 | ------------------ | ----------- | ---- | ----------------------------------------- |
 | `module-inventory` | 5,9%        | 60%  | não                                       |
 | `module-finance`   | 7,1%        | 60%  | não                                       |
-| `module-sales`     | 8,1%        | 60%  | não                                       |
+| `module-sales`     | 76,7%       | 60%  | **sim** (`servico.test.ts`)               |
 | `module-registry`  | 11,4%       | 60%  | não                                       |
 | `api-kit`          | 50%         | 80%  | exercitado pelos testes da API            |
 | `web`              | 59,5%       | 70%  | páginas de servidor ficam com o navegador |
@@ -525,7 +525,9 @@ mesmo commit.
 Baixar para o valor atual e chamar de resolvido seria o defeito 6 do
 `CLAUDE.md` em outra roupa — por isso a tabela acima existe, com a meta ao lado
 do que há. O trabalho de verdade é escrever teste de serviço para os quatro
-módulos, e ele continua por fazer.
+módulos, e ele continua por fazer em três deles. Vendas saiu da lista na revisão
+do projeto: a catraca pegou a queda de 8% para 7,8% causada pelo próprio código
+da revisão, e a resposta foi o teste de serviço, e não baixar o número.
 
 ---
 

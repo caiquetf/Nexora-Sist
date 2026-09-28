@@ -17,16 +17,19 @@ export default defineConfig({
         "src/sales.module.ts",
         "src/module.manifest.ts",
       ],
-      // LIMIAR DE CATRACA, e nao a meta.
+      // LIMIAR DE CATRACA: o que este pacote tem HOJE, com um par de pontos de
+      // folga, para que a cobertura nunca DESCA.
       //
-      // A meta continua sendo 60. O numero abaixo e o que este pacote tem
-      // HOJE, com um par de pontos de folga: ele existe para que a cobertura
-      // nunca DESCA, e nao para dizer que esta boa. Mesma causa de Cadastros: os testes atacam o banco direto, e o servico nao e instanciado.
+      // Era 8, porque os testes atacavam o banco direto e o servico nunca era
+      // instanciado - a meta de 60 estava registrada como divida no
+      // `ROADMAP.md`. `servico.test.ts` instancia o servico com dublês nas
+      // portas e cobre o que so se ve assim (a baixa unica sob concorrencia, a
+      // reivindicacao devolvida quando a porta falha); o numero subiu junto.
       //
       // Regra: este numero so sobe. Quem escrever o teste que falta sobe o
       // limiar junto, no mesmo commit - senao a folga vira permissao para
-      // desfazer o trabalho na semana seguinte. A divida esta no `ROADMAP.md`.
-      thresholds: { lines: 8, functions: 70, branches: 75, statements: 8 },
+      // desfazer o trabalho na semana seguinte.
+      thresholds: { lines: 74, functions: 85, branches: 79, statements: 74 },
     },
     // Os casos de banco compartilham UM banco e limpam as tabelas entre eles.
     // Em paralelo, um arquivo trunca o cenario que o outro acabou de montar - e
