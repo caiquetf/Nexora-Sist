@@ -8,7 +8,30 @@ import { z } from "zod";
  * mesmo erro na partida e um log claro antes de qualquer trafego.
  */
 const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  /**
+   * SEM PADRAO, de proposito - e este e o unico campo do arquivo assim.
+   *
+   * `NODE_ENV` nao configura so o modo de log: ele decide TRES defesas de uma
+   * vez. `usesDevelopmentLicense` libera todos os modulos sem limite quando
+   * nao e producao; `assertRlsEnforceable` so AVISA em vez de recusar a
+   * partida; e `LICENSE_PUBLIC_KEYS` (chave publica arbitraria por variavel de
+   * ambiente) passa a ser aceita.
+   *
+   * Com `default("development")`, um unico `env` esquecido derrubava as tres
+   * em silencio. O LICENSING.md justifica a condicao dizendo que ela depende de
+   * `NODE_ENV` "e nao da ausencia de uma variavel, justamente para que nao
+   * exista configuracao capaz de liga-la no servidor de um cliente" - o padrao
+   * fazia exatamente o contrario do que o texto prometia.
+   *
+   * Exigir nao quebra caminho nenhum que exista: as duas imagens gravam
+   * `ENV NODE_ENV=production`, os dois composes declaram, o vitest define
+   * `test`. Quem esquecer recebe uma recusa de partida com o motivo escrito.
+   */
+  NODE_ENV: z.enum(["development", "test", "production"], {
+    error:
+      "NODE_ENV e obrigatoria e precisa ser development, test ou production. " +
+      "Em producao ela vale como chave de seguranca: sem ela o sistema nao sobe.",
+  }),
   API_PORT: z.coerce.number().int().positive().default(3001),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL e obrigatoria"),

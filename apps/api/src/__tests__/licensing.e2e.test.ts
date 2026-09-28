@@ -1,6 +1,6 @@
 import { RequiresModule, RequiresPermission } from "@nexora/api-kit";
 import { generateKeyPairSync } from "node:crypto";
-import { Controller, Get } from "@nestjs/common";
+import { Controller, Get, Post } from "@nestjs/common";
 import {
   companyModules,
   installation,
@@ -39,6 +39,20 @@ class TesteSalesController {
   @RequiresModule("sales")
   @RequiresPermission("core.settings.view")
   listar(): { ok: boolean } {
+    return { ok: true };
+  }
+
+  /**
+   * A METADE DE ESCRITA, e ela existe para o contraponto.
+   *
+   * Sem uma rota que MUDA estado no mesmo modulo, o caso que prova "leitura
+   * passa" nao teria como provar tambem "escrita nao passa" - e a correcao
+   * ficaria indistinguivel de ter aberto o gate inteiro.
+   */
+  @Post()
+  @RequiresModule("sales")
+  @RequiresPermission("core.settings.view")
+  criar(): { ok: boolean } {
     return { ok: true };
   }
 }
@@ -224,6 +238,74 @@ describe("licenciamento", () => {
         .set("Authorization", auth)
         .expect(403);
       expect(res.body.code).toBe("MODULE_NOT_ACTIVE");
+    });
+  });
+
+  /**
+   * A REGRA 1 DO PRODUTO, no guard que a quebrava.
+   *
+   * `licensedModules` fica VAZIO em tres estados que nao significam "nao
+   * contratado": licenca ausente, licenca de outra instalacao, e versao do
+   * kernel fora da faixa da licenca. Como `@RequiresModule` esta na CLASSE dos
+   * controllers, o `AuthGuard` negava todo `GET` de todo modulo nesses
+   * estados - e o `SEM_LICENCA` prometia, na mensagem que o cliente le, que
+   * "os dados continuam legiveis".
+   */
+  describe("criterio de saida: licenca INVALIDA nunca impede ler", () => {
+    /** Faixa de versao que este kernel nunca satisfaz: estado `incompatible`. */
+    const foraDaFaixa = () => envelope({ license_id: "LIC-INCOMP", engine: ">=99.0.0" });
+
+    /**
+     * Um usuario com o modulo CONTRATADO e ATIVO, e so entao a licenca quebra.
+     *
+     * A ordem importa: ativar para outra empresa faria a rota negar por
+     * `MODULE_NOT_ACTIVE`, que e uma chave do proprio cliente, e o caso
+     * passaria a testar outra coisa.
+     */
+    async function comSalesAtivo() {
+      const { auth, user } = await entrar();
+      await aplicar(auth, envelope({ modules: ["registry", "sales"] })).expect(200);
+      await withTenantTransaction(h.db, user.companyId, (tx) =>
+        tx.insert(companyModules).values({
+          companyId: user.companyId,
+          moduleId: "sales",
+          isActive: true,
+          activatedVersion: "1.0.0",
+          activatedAt: new Date(),
+        }),
+      );
+      await aplicar(auth, foraDaFaixa()).expect(200);
+      return auth;
+    }
+
+    it("com a licenca FORA DA FAIXA de versao, a leitura do modulo responde", async () => {
+      const auth = await comSalesAtivo();
+
+      const estado = await request(h.app.getHttpServer())
+        .get(`${api}/license`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(estado.body.capabilities.state).toBe("incompatible");
+
+      // O caso do cliente com perpetua que instalou a correcao critica que o
+      // proprio produto mandou instalar. Antes, respondia 403.
+      await request(h.app.getHttpServer())
+        .get(`${api}/teste-sales`)
+        .set("Authorization", auth)
+        .expect(200);
+    });
+
+    it("no MESMO estado, a escrita continua negada", async () => {
+      // O contraponto que prova que a correcao nao abriu o gate: o que se
+      // perde sem licenca valida e o direito de USO, nunca o acesso ao dado.
+      const auth = await comSalesAtivo();
+
+      const res = await request(h.app.getHttpServer())
+        .post(`${api}/teste-sales`)
+        .set("Authorization", auth)
+        .send({})
+        .expect(403);
+      expect(res.body.code).toBe("MODULE_NOT_LICENSED");
     });
   });
 

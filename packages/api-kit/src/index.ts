@@ -26,3 +26,4 @@ export * from "./request-context.js";
 export * from "./zod-validation.pipe.js";
 export * from "./database.token.js";
 export * from "./public.decorator.js";
+export * from "./metodos.js";

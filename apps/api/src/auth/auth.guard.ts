@@ -1,4 +1,5 @@
 import {
+  apenasLeitura,
   REQUIRED_MODULE,
   REQUIRED_PERMISSION,
   type RequestWithContext,
@@ -165,8 +166,35 @@ export class AuthGuard implements CanActivate {
       //
       // A licenca vem primeiro: sem contrato, se a empresa ativou ou nao e
       // irrelevante.
-      const { licensedModules } = this.license.capabilities();
-      if (!licensedModules.has(requiredModule)) {
+      // A LICENCA AUSENTE OU INVALIDA NAO TRANCA O QUE JA FOI GRAVADO.
+      //
+      // `licensedModules` fica VAZIO em tres estados que nao sao "nao
+      // contratado": licenca ausente, licenca emitida para outra instalacao, e
+      // versao do kernel fora da faixa da licenca. Como `@RequiresModule` esta
+      // na CLASSE dos controllers, negar nesses estados derrubava todo `GET`
+      // de todo modulo - o Financeiro sozinho tem doze.
+      //
+      // O caminho mais absurdo: cliente com licenca PERPETUA e manutencao
+      // vencida instala uma correcao critica de seguranca - que o produto
+      // manda instalar -, o kernel novo sai da faixa `engine`, o estado vira
+      // `incompatible`, e o sistema inteiro fica ilegivel. Perpetua nunca
+      // degrada, e o cliente teria obedecido ao proprio produto para perder
+      // acesso aos proprios dados.
+      //
+      // O `SEM_LICENCA` sempre disse - em comentario e na mensagem que o
+      // cliente le - que "os dados continuam legiveis". Era este guard que
+      // discordava.
+      //
+      // MODULO NAO CONTRATADO continua respondendo 403 inclusive em leitura, e
+      // e o criterio de saida da Fase 3: com licenca valida, o que nao esta no
+      // contrato nao abre - e nao ha dado do cliente ali para trancar, porque
+      // o modulo nunca funcionou nesta instalacao.
+      const licenca = this.license.capabilities();
+      const licencaIndisponivel =
+        licenca.state === "no_license" || licenca.state === "incompatible";
+      const podeLerMesmoSemContrato = licencaIndisponivel && apenasLeitura(request.method);
+
+      if (!licenca.licensedModules.has(requiredModule) && !podeLerMesmoSemContrato) {
         throw new ForbiddenException({
           code: ApiErrorCode.MODULE_NOT_LICENSED,
           message: `O módulo "${requiredModule}" não está contratado nesta licença.`,
