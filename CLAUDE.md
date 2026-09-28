@@ -203,6 +203,12 @@ Chave privada **nunca** entra aqui. `EMBEDDED_LICENSE_KEYS` guarda só as
 públicas; `LICENSE_PUBLIC_KEYS` é recusada em produção. Emissão é
 `tools/licensing/issue-license.mjs`, que nunca entra numa imagem.
 
+A renovação que chega pelo **heartbeat só amplia** (`renovacaoAmplia`): mais
+nova que a em uso, sem tirar módulo, teto, prazo, edição ou recurso, e nunca
+trocando perpétua por assinatura. Sem isso, o servidor do fabricante — ou quem
+repetisse uma resposta antiga dele — teria uma trava remota sobre a escrita do
+cliente. Reduzir é pela tela, por decisão de quem administra a instalação.
+
 Fora de produção e sem licença, `usesDevelopmentLicense` libera tudo. Depende de
 `NODE_ENV !== "production"` de propósito — não de arquivo ou variável ausente —
 para que nenhuma configuração a ligue no servidor de um cliente.
@@ -292,9 +298,10 @@ pnpm test:coverage && pnpm build` e `node scripts/check-licenses.mjs`. É o que 
 
 ## Os defeitos que se repetem
 
-Quatro revisões de código (Fases 5 a 8) acharam 40 defeitos. Estes seis padrões
-apareceram **mais de uma vez**, em módulos diferentes, escritos com semanas de
-distância. Procure por eles antes de a revisão procurar.
+As revisões de código das Fases 5 a 9 e a do projeto inteiro, depois delas,
+acharam dezenas de defeitos. Estes padrões apareceram **mais de uma vez**, em
+módulos diferentes, escritos com semanas de distância. Procure por eles antes de
+a revisão procurar.
 
 ### 1. Chave estrangeira simples entre módulos
 
@@ -327,6 +334,11 @@ busque antes e passe o valor. Quando o caso de uso precisa dos dois na mesma
 transação, exponha um método que **recebe** a transação (`lancarNaTransacao`),
 em vez de abrir outra.
 
+A revisão do projeto achou mais duas (contagem de inventário e reativação de
+filial). `apps/api/src/__tests__/pool-de-uma-conexao.e2e.test.ts` sobe a API com
+**uma** conexão no pool: ali, porta dentro de transação não trava em silêncio —
+falha. Fluxo novo que chama porta entra nesse arquivo.
+
 ### 3. Janela fixa de busca que mente
 
 `?pageSize=200` e comparação em JavaScript depois. O item 201 some, e a tela
@@ -341,6 +353,19 @@ Em Compras houve a variante que **trava** em vez de esconder: na edição, um
 `<select>` cujo `defaultValue` não casa com nenhuma opção aparece vazio, e com
 `required` o formulário não envia — sem dizer o que falta. Toda lista de escolha
 precisa conter o valor que o documento **já tem**, venha ele de onde vier.
+
+Quem está fora da janela precisa de outra porta de entrada, e ela é **exata**:
+cliente, fornecedor e parceiro de título chegam pelo documento
+(`?document=`, resolvido em `apps/web/src/lib/parceiro.ts`), e o item da vitrine
+por igualdade de SKU — nunca por busca de trecho seguida de `find`.
+
+A variante mais perigosa é a **falha que vira lista vazia**:
+`resposta.ok ? resposta.data : []`. A tela afirma que o cadastro está vazio com a
+rede fora do ar — e, pior, a lista vazia alimenta formulário. Na edição de
+usuário, "nenhuma filial" fazia salvar apagar os vínculos, e sem vínculo a pessoa
+alcança **todas** as filiais: uma requisição que falhou concedia acesso. Lista
+que falhou é `listasQueFalharam` + `ListasIncompletas`, e formulário que depende
+dela não abre sem ela.
 
 ### 4. Valor derivado escrito pela aplicação
 
@@ -398,6 +423,12 @@ a tela dizia "aplicar de novo não duplica" enquanto a idempotência era uma
 leitura seguida de uma escrita em transações diferentes, que dois cliques
 simultâneos atravessam.
 
+A revisão do projeto achou mais: o log "nunca registra query string" gravava
+`originalUrl`; o piso de permissão era "elevado" e o código descarta; a rota da
+vitrine dizia buscar o SKU no banco e filtrava uma janela; e o `SECURITY.md`
+prometia CSP sem `unsafe-inline` e lint contra `dangerouslySetInnerHTML` e SQL
+cru — nenhum dos três existia. Documento de segurança é contrato do mesmo jeito.
+
 Quando um comentário afirma um contrato, **leia o código abaixo dele com essa
 afirmação na mão**. Comentário que mente é pior que comentário ausente, porque
 a próxima pessoa confia nele.
@@ -412,3 +443,34 @@ Todo teste de invariante precisa da metade adversária — a que **tenta** grava
 o estado proibido, por todos os caminhos que existem, inclusive os que a
 aplicação não usa. E vale conferir por sabotagem: desfaça a correção e veja o
 teste reprovar. Um teste que passa nos dois lados não testa nada.
+
+### 7. Ler e depois escrever, em instruções separadas
+
+"Já existe? Então não faço" — uma leitura e, depois, a escrita. Dois cliques
+simultâneos passam os dois pela leitura. Apareceu seis vezes numa revisão só: a
+venda concluída duas vezes baixava o estoque em dobro; o título da venda saía
+duplicado; o pedido da loja aceito duas vezes gerava duas vendas; a NF-e ia duas
+vezes à SEFAZ; o anúncio salvo duas vezes dava 500; e a reconciliação de estoque
+gravava a soma lida antes por cima de um movimento confirmado no meio.
+
+Quem decide é o banco, numa instrução só: a **reivindicação**
+(`UPDATE ... SET x = now() WHERE x IS NULL RETURNING`, e o número de linhas diz
+quem age — devolvida se a porta falhar), o **índice único** com o conflito
+traduzido, o **upsert** (`ON CONFLICT DO UPDATE`), ou a **trava antes da soma**.
+
+E o teste precisa ser determinístico. Chamadas em paralelo raramente se cruzam —
+as transações são curtas demais, e o teste passa com o código errado. O que
+funciona: uma conexão abre a transação e **segura**, a operação sob teste roda e
+fica esperando a trava (`pg_stat_activity`, `wait_event_type = 'Lock'`), e só
+então a primeira confirma. Veja `ateAlguemEsperarPorTrava` em
+`modules/inventory/src/__tests__/saldo.test.ts`.
+
+### 8. A data de hoje em UTC
+
+`new Date().toISOString().slice(0, 10)` é a data de Greenwich. No Brasil, das 21h
+à meia-noite, já é amanhã: o título que vence hoje aparecia vencido, a baixa da
+noite saía datada do dia seguinte, e a venda das 22h do último dia do mês lançava
+receita no mês **seguinte**. Estava em doze lugares.
+
+A data de hoje é `dataLocal()` (`@nexora/contracts`), no fuso do processo — o
+`TZ` que o compose passa à API e à interface. Uma regra de lint impede a volta.
