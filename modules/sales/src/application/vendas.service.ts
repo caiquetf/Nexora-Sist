@@ -203,8 +203,9 @@ export class VendasService {
           createdBy: ator.userId,
         });
 
-        for (const linha of linhas) {
-          await escopo.insertInto(orderItems, {
+        await escopo.insertManyInto(
+          orderItems,
+          linhas.map((linha) => ({
             id: uuidv7(),
             orderId: novo,
             productId: linha.productId,
@@ -215,8 +216,8 @@ export class VendasService {
             discount: linha.discount,
             total: linha.total,
             createdBy: ator.userId,
-          });
-        }
+          })),
+        );
 
         await this.registrarEvento(escopo, novo, null, "quote", null, ator);
         await recordAudit(tx, {
@@ -328,8 +329,9 @@ export class VendasService {
           createdBy: ator.userId,
         });
 
-        for (const linha of linhas) {
-          await escopo.insertInto(orderItems, {
+        await escopo.insertManyInto(
+          orderItems,
+          linhas.map((linha) => ({
             id: uuidv7(),
             orderId: novo,
             productId: linha.productId,
@@ -340,8 +342,8 @@ export class VendasService {
             discount: linha.discount,
             total: linha.total,
             createdBy: ator.userId,
-          });
-        }
+          })),
+        );
 
         // O historico registra o salto, e nao um estado que nunca existiu: quem
         // ler a ficha meses depois precisa ver que esta venda nasceu no balcao,
@@ -774,8 +776,9 @@ export class VendasService {
         await tx
           .delete(orderItems)
           .where(and(eq(orderItems.companyId, ator.companyId), eq(orderItems.orderId, id)));
-        for (const linha of linhas) {
-          await escopo.insertInto(orderItems, {
+        await escopo.insertManyInto(
+          orderItems,
+          linhas.map((linha) => ({
             id: uuidv7(),
             orderId: id,
             productId: linha.productId,
@@ -786,8 +789,8 @@ export class VendasService {
             discount: linha.discount,
             total: linha.total,
             createdBy: ator.userId,
-          });
-        }
+          })),
+        );
 
         // A edicao reescreve precos, itens e totais - e nao deixava rastro
         // nenhum, enquanto todo o resto do sistema audita a alteracao. "Por que
@@ -829,7 +832,11 @@ export class VendasService {
           .select()
           .from(orders)
           .where(onde)
-          .orderBy(desc(orders.issuedAt))
+          // O `id` desempata. So a emissao deixava o empate sem ordem, e cada
+          // pagina - uma consulta nova - o resolvia de um jeito: o mesmo
+          // documento aparecia em duas paginas, e outro em nenhuma. uuid v7
+          // e ordenado no tempo, entao o desempate nao muda o que a pessoa ve.
+          .orderBy(desc(orders.issuedAt), desc(orders.id))
           .limit(pageSize)
           .offset((page - 1) * pageSize);
 

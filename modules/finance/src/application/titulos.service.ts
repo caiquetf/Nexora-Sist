@@ -506,7 +506,11 @@ export class TitulosService {
           .select()
           .from(documents)
           .where(onde)
-          .orderBy(asc(documents.dueDate), asc(documents.number))
+          // O `id` desempata. Vencimento e numero nao bastam: a numeracao e
+          // por FILIAL, e o titulo 000001 da matriz e o da loja vencem no
+          // mesmo dia. Sem desempate, cada pagina resolvia o empate de um
+          // jeito, e um titulo aparecia em duas paginas enquanto outro sumia.
+          .orderBy(asc(documents.dueDate), asc(documents.number), asc(documents.id))
           .limit(pageSize)
           .offset((page - 1) * pageSize);
 

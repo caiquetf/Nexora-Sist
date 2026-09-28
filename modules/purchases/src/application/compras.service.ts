@@ -927,7 +927,11 @@ export class ComprasService {
           .select()
           .from(purchaseOrders)
           .where(onde)
-          .orderBy(desc(purchaseOrders.issuedAt))
+          // O `id` desempata. So a emissao deixava o empate sem ordem, e cada
+          // pagina - uma consulta nova - o resolvia de um jeito: o mesmo
+          // documento aparecia em duas paginas, e outro em nenhuma. uuid v7
+          // e ordenado no tempo, entao o desempate nao muda o que a pessoa ve.
+          .orderBy(desc(purchaseOrders.issuedAt), desc(purchaseOrders.id))
           .limit(pageSize)
           .offset((page - 1) * pageSize);
 
@@ -1173,8 +1177,12 @@ export class ComprasService {
     linhas: readonly (LinhaDaCompra & { productId: string })[],
     ator: Ator,
   ): Promise<void> {
-    for (const linha of linhas) {
-      await escopo.insertInto(purchaseOrderItems, {
+    // Numa instrucao so: os itens entram dentro da transacao que segura a
+    // trava da numeracao, e um por vez eram ate quinhentas idas ao banco com a
+    // serie inteira da filial esperando.
+    await escopo.insertManyInto(
+      purchaseOrderItems,
+      linhas.map((linha) => ({
         id: uuidv7(),
         orderId,
         productId: linha.productId,
@@ -1188,8 +1196,8 @@ export class ComprasService {
         // nasce sem nada recebido.
         receivedQuantity: "0",
         createdBy: ator.userId,
-      });
-    }
+      })),
+    );
   }
 
   /**

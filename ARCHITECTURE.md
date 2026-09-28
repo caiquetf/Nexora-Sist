@@ -414,6 +414,7 @@ onde importa) e o que ele perdeu (integridade referencial e consulta indexada).
 | Nomes          | `snake_case`, tabela no plural, FK `<entidade>_id`                                        |
 | Prefixo        | Tabela de módulo prefixada pelo módulo: `sales_orders`, `inv_movements`                   |
 | Índice         | Toda FK indexada; todo filtro de listagem coberto por índice — verificado em teste        |
+| Paginação      | `ORDER BY` termina na chave primária (desempate), e o índice cobre a ordem inteira        |
 | Migration      | Sempre versionada, sempre reversível, nunca alteração manual                              |
 
 ### 5.3 Multiempresa e filial

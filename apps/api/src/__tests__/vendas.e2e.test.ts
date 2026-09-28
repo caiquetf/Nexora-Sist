@@ -1,4 +1,5 @@
 import { branches, companyModules } from "@nexora/core";
+import { sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createHarness, seedUser, type Harness } from "./app.harness";
@@ -283,6 +284,31 @@ describe("vendas, de ponta a ponta", () => {
     // vez.
     expect(respostas.some((r) => r.status === 201)).toBe(true);
     expect(await saldo()).toBe("97.000000");
+  });
+
+  it("a paginação não repete nem perde documento emitido no mesmo instante", async () => {
+    // Ordenar so pela emissao deixava o EMPATE sem ordem definida: cada
+    // pagina e uma consulta nova, o PostgreSQL resolve o empate como achar
+    // melhor em cada uma, e o mesmo orcamento aparecia em duas paginas
+    // enquanto outro nao aparecia em nenhuma. Empate acontece de verdade -
+    // importacao em lote, integracao que manda varios na mesma transacao.
+    await prepararCatalogo();
+    const criados: string[] = [];
+    for (let i = 0; i < 23; i += 1) criados.push((await criarVenda().expect(201)).body.id);
+    await h.db.execute(
+      sql`UPDATE sales_orders SET issued_at = '2026-09-01T12:00:00Z' WHERE company_id = ${companyId}`,
+    );
+
+    const vistos: string[] = [];
+    for (let pagina = 1; pagina <= 5; pagina += 1) {
+      const res = await request(h.app.getHttpServer())
+        .get(`${api}/sales/orders?pageSize=5&page=${pagina}`)
+        .set("Authorization", auth)
+        .expect(200);
+      vistos.push(...res.body.items.map((v: { id: string }) => v.id));
+    }
+    expect(vistos).toHaveLength(23);
+    expect(new Set(vistos)).toEqual(new Set(criados));
   });
 
   describe("estoque e venda", () => {

@@ -69,6 +69,27 @@ export class ScopedDb {
     return this.executor.insert(table).values({ ...values, companyId: this.scope.companyId });
   }
 
+  /**
+   * Varias linhas numa instrucao so, cada uma com `company_id` carimbado.
+   *
+   * Existe porque os itens de um documento - ate quinhentos - eram gravados um
+   * por vez, dentro da transacao que segura a trava da numeracao: quinhentas
+   * idas ao banco com a serie inteira daquela filial esperando. O carimbo e o
+   * mesmo de `insertInto`, linha a linha, e nao um valor do chamador.
+   *
+   * Lista vazia nao vai ao banco: `VALUES` sem linha e erro de sintaxe, e
+   * "nada a gravar" nao e erro.
+   */
+  async insertManyInto<V extends Record<string, unknown>>(
+    table: TenantTable,
+    rows: readonly V[],
+  ): Promise<void> {
+    if (rows.length === 0) return;
+    await this.executor
+      .insert(table)
+      .values(rows.map((values) => ({ ...values, companyId: this.scope.companyId })));
+  }
+
   /** Atualizacao restrita ao escopo. */
   update<V extends Record<string, unknown>>(table: TenantTable, values: V, condition?: SQL) {
     return this.executor.update(table).set(values).where(this.where(table, condition));

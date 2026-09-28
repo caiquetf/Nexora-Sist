@@ -88,6 +88,25 @@ describe("isolamento entre empresas", () => {
       expect(row!.companyId).toBe(acme);
     });
 
+    it("carimba company_id em CADA linha da insercao em lote", async () => {
+      await withTenantTransaction(db, acme, async (tx) => {
+        const scoped = new ScopedDb(tx, { companyId: acme, userId: userA });
+        await scoped.insertManyInto(branches, [
+          { code: "701", name: "Lote 1" },
+          // A linha adulterada no meio do lote tambem e carimbada.
+          { companyId: globex, code: "702", name: "Lote 2" },
+        ]);
+        // Lote vazio nao e erro: nao vai ao banco.
+        await scoped.insertManyInto(branches, []);
+      });
+
+      const linhas = await admin.select().from(branches).where(eq(branches.name, "Lote 2"));
+      expect(linhas).toHaveLength(1);
+      expect(linhas[0]!.companyId).toBe(acme);
+      const [primeira] = await admin.select().from(branches).where(eq(branches.code, "701"));
+      expect(primeira!.companyId).toBe(acme);
+    });
+
     it("nao atualiza registro de outra empresa", async () => {
       await withTenantTransaction(db, acme, async (tx) => {
         const scoped = new ScopedDb(tx, { companyId: acme, userId: userA });

@@ -63,6 +63,7 @@ export const orders = pgTable(
     uniqueIndex("uq_sales_order_numero").on(t.companyId, t.branchId, t.orderNumber),
     index("ix_sales_orders_cliente").on(t.companyId, t.customerId, t.issuedAt),
     index("ix_sales_orders_status").on(t.companyId, t.status, t.issuedAt),
+    index("ix_sales_orders_emissao").on(t.companyId, t.issuedAt.desc(), t.id.desc()),
   ],
 );
 

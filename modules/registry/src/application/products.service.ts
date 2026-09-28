@@ -1,7 +1,7 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import { ScopedDb, recordAudit, withTenantTransaction, type Database } from "@nexora/core";
-import { and, asc, count, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { limiteSuperior, palavrasDaBusca, textoDeBusca } from "../domain/busca.js";
 import { normalizarGtin } from "../domain/gtin.js";
 import type {
@@ -390,9 +390,12 @@ export class ProductsService {
     if (unitId) unidades.add(unitId);
     for (const u of alternativas ?? []) unidades.add(u.unitId);
 
-    for (const id of unidades) {
-      const [linha] = await escopo.selectFrom(units, eq(units.id, id)).limit(1);
-      if (!linha) throw new NotFoundException("Unidade não encontrada nesta empresa.");
+    // Uma consulta para todas, e nao uma por unidade.
+    if (unidades.size > 0) {
+      const achadas = await escopo.selectFrom(units, inArray(units.id, [...unidades]));
+      if (achadas.length !== unidades.size) {
+        throw new NotFoundException("Unidade não encontrada nesta empresa.");
+      }
     }
     if (categoryId) {
       const [linha] = await escopo.selectFrom(categories, eq(categories.id, categoryId)).limit(1);
@@ -407,15 +410,16 @@ export class ProductsService {
       readonly { unitId: string; factor: string; barcode?: string | null }[] | undefined,
     ator: Ator,
   ): Promise<void> {
-    for (const u of alternativas ?? []) {
-      await escopo.insertInto(productUnits, {
+    await escopo.insertManyInto(
+      productUnits,
+      (alternativas ?? []).map((u) => ({
         productId,
         unitId: u.unitId,
         factor: u.factor,
         barcode: u.barcode ? normalizarGtin(u.barcode) : null,
         createdBy: ator.userId,
-      });
-    }
+      })),
+    );
   }
 
   private resumo(p: LinhaDeProduto, categoria: string | null, unidade: string): ProdutoResumo {

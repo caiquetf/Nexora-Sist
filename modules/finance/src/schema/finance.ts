@@ -179,6 +179,7 @@ export const documents = pgTable(
   (t) => [
     uniqueIndex("uq_finance_document_numero_idx").on(t.companyId, t.branchId, t.number),
     index("ix_finance_documents_parceiro_idx").on(t.companyId, t.partnerId, t.dueDate),
+    index("ix_finance_documents_vencimento_idx").on(t.companyId, t.dueDate, t.number, t.id),
   ],
 );
 
