@@ -44,6 +44,33 @@ function proximaChave(): string {
 }
 
 /**
+ * O NÚMERO QUE O OPERADOR DIGITOU, ou `null` quando não é número.
+ *
+ * O teclado brasileiro produz vírgula, e as duas conversões nativas erram com
+ * ela de formas diferentes e igualmente silenciosas: `Number("1,5")` é `NaN`,
+ * e `Number.parseFloat("1,5")` é `1` — o parseFloat PARA na vírgula e devolve
+ * a parte inteira, que parece um número plausível.
+ *
+ * Os dois defeitos estavam aqui. O peso de 1,5 kg virava zero no total do
+ * cupom (a mercadoria saía de graça na conferência de tela), e um pagamento de
+ * R$ 1,50 digitado com vírgula virava R$ 1,00.
+ *
+ * `null` e não zero: quantidade ilegível é erro do operador, e zerar em
+ * silêncio é o que fazia o item sumir da conta. Quem chama decide o que exibir,
+ * e `finalizar` recusa fechar o cupom.
+ */
+export function numeroDigitado(texto: string): number | null {
+  const limpo = texto.trim().replace(",", ".");
+  if (limpo === "") return null;
+  // A conferência de formato vem ANTES da conversão: `Number(" 12 ")` é 12 e
+  // `Number("0x1f")` é 31 - nenhum dos dois é o que o operador quis dizer num
+  // campo de peso.
+  if (!/^\d+(\.\d+)?$/.test(limpo)) return null;
+  const numero = Number(limpo);
+  return Number.isFinite(numero) ? numero : null;
+}
+
+/**
  * Centavos como inteiro, para a PRÉVIA da tela.
  *
  * `number` com ponto flutuante somaria 0,1 + 0,2 e daria 0,30000000000000004;
@@ -52,8 +79,8 @@ function proximaChave(): string {
  * catálogo.
  */
 function centavos(valor: string): number {
-  const numero = Number.parseFloat(valor);
-  return Number.isFinite(numero) ? Math.round(numero * 100) : 0;
+  const numero = numeroDigitado(valor);
+  return numero === null ? 0 : Math.round(numero * 100);
 }
 
 function deCentavos(valor: number): string {
@@ -89,14 +116,19 @@ export function Balcao({
   const [ocupado, iniciar] = useTransition();
   const campoDoCodigo = useRef<HTMLInputElement>(null);
 
-  // `|| 0` na quantidade, como na linha: "1,5" digitado com vírgula vira `NaN`,
-  // e `NaN` contamina o total, a falta e o troco de uma vez — a tela mostraria
-  // "NaN" nos três e preencheria a primeira forma de pagamento com ele.
-  const total = linhas.reduce(
-    (soma, l) =>
-      soma + Math.round(centavos(l.produto.salePrice ?? "0") * (Number(l.quantity) || 0)),
-    0,
-  );
+  // AS LINHAS QUE NAO DA PARA SOMAR SAO NOMEADAS, e nao zeradas.
+  //
+  // Zerar era o defeito: `Number("1,5")` e `NaN`, o `|| 0` de antes o
+  // transformava em zero, e o queijo de 1,5 kg saia da conta sem nada na tela
+  // dizer por que. Agora a linha aparece marcada, `falta` nao mente, e
+  // `finalizar` recusa fechar enquanto houver uma.
+  const ilegiveis = linhas.filter((l) => numeroDigitado(l.quantity) === null);
+
+  const total = linhas.reduce((soma, l) => {
+    const quantidade = numeroDigitado(l.quantity);
+    if (quantidade === null) return soma;
+    return soma + Math.round(centavos(l.produto.salePrice ?? "0") * quantidade);
+  }, 0);
   const pago = pagamentos.reduce((soma, p) => soma + centavos(p.amount), 0);
   const emDinheiro = pagamentos
     .filter((p) => FORMAS_EM_ESPECIE.includes(p.method))
@@ -133,7 +165,12 @@ export function Balcao({
         );
         if (existente >= 0) {
           const linha = atual[existente]!;
-          const somada = { ...linha, quantity: String(Number(linha.quantity) + 1) };
+          // Somar sobre uma quantidade ilegivel gravava a string "NaN" na
+          // linha, e era ELA que seguia para a API no fechamento. Sem numero
+          // para somar, a linha fica como esta e o operador corrige.
+          const atualQuantidade = numeroDigitado(linha.quantity);
+          if (atualQuantidade === null) return atual;
+          const somada = { ...linha, quantity: String(atualQuantidade + 1) };
           return atual.map((l, i) => (i === existente ? somada : l));
         }
         return [
@@ -152,6 +189,19 @@ export function Balcao({
   }
 
   function finalizar(): void {
+    // A RECUSA E O PONTO: sem ela, a quantidade ilegivel ia para a API como
+    // texto, e o cupom fechava por um valor que nao era o da mercadoria.
+    if (ilegiveis.length > 0) {
+      const nomes = ilegiveis.map((l) => l.produto.name).join(", ");
+      setEstado({
+        ok: false,
+        mensagem:
+          `Corrija a quantidade de: ${nomes}. ` +
+          "Use apenas números — vírgula e ponto valem como separador decimal.",
+        traceId: TRACE_LOCAL,
+      });
+      return;
+    }
     setEstado({ ok: false });
     iniciar(async () => {
       const resposta = await fecharCupom(sessionId, {
@@ -237,17 +287,26 @@ export function Balcao({
                         ),
                       )
                     }
-                    className="min-h-11 w-24 rounded-md border border-border-control bg-surface px-2 text-right"
+                    aria-invalid={numeroDigitado(linha.quantity) === null}
+                    className="min-h-11 w-24 rounded-md border border-border-control bg-surface px-2 text-right aria-[invalid=true]:border-danger"
                   />
                 </label>
                 <span className="w-28 text-right font-medium">
-                  {dinheiro(
-                    deCentavos(
-                      Math.round(
-                        centavos(linha.produto.salePrice ?? "0") * (Number(linha.quantity) || 0),
+                  {numeroDigitado(linha.quantity) === null ? (
+                    // "Quantidade?" e nao "R$ 0,00": zero e um total plausivel,
+                    // e era ele que fazia a mercadoria sumir da conta sem que
+                    // ninguem percebesse.
+                    <span className="text-danger">Quantidade?</span>
+                  ) : (
+                    dinheiro(
+                      deCentavos(
+                        Math.round(
+                          centavos(linha.produto.salePrice ?? "0") *
+                            (numeroDigitado(linha.quantity) ?? 0),
+                        ),
                       ),
-                    ),
-                    moeda,
+                      moeda,
+                    )
                   )}
                 </span>
                 <Button
@@ -370,9 +429,21 @@ export function Balcao({
         <Button
           type="button"
           onClick={finalizar}
-          disabled={ocupado || linhas.length === 0 || pagamentos.length === 0 || falta > 0}
+          disabled={
+            ocupado ||
+            linhas.length === 0 ||
+            pagamentos.length === 0 ||
+            falta > 0 ||
+            ilegiveis.length > 0
+          }
         >
-          {ocupado ? "Registrando…" : falta > 0 ? "Pagamento incompleto" : "Finalizar venda"}
+          {ocupado
+            ? "Registrando…"
+            : ilegiveis.length > 0
+              ? "Quantidade inválida"
+              : falta > 0
+                ? "Pagamento incompleto"
+                : "Finalizar venda"}
         </Button>
       </section>
 

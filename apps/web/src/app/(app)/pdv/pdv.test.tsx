@@ -164,6 +164,97 @@ describe("frente de caixa", () => {
     expect(screen.getByLabelText("Quantidade de Banana")).toHaveValue("");
   });
 
+  /**
+   * A VIRGULA DO TECLADO BRASILEIRO, e o item que saia de graca.
+   *
+   * O campo de peso e texto livre com `inputMode="decimal"`, e o teclado
+   * brasileiro produz virgula. `Number("1,5")` e `NaN`, e o `|| 0` que existia
+   * aqui - posto justamente para proteger do `NaN` - transformava o item em
+   * ZERO: a linha mostrava R$ 0,00, o total ignorava a mercadoria, e o
+   * operador recebia o dinheiro por esse valor.
+   *
+   * 1,5 kg a R$ 6,00 sao R$ 9,00.
+   */
+  it("quantidade com vírgula é o número que o operador quis dizer, e não zero", async () => {
+    const usuario = userEvent.setup();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([BANANA])}
+        fecharCupom={vi.fn()}
+      />,
+    );
+
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "KG-BANANA{Enter}");
+    await waitFor(() => expect(screen.getByText("Banana")).toBeInTheDocument());
+    await usuario.type(screen.getByLabelText("Quantidade de Banana"), "1,5");
+
+    // "Falta pagar" e o numero que o operador COBRA do cliente. Era R$ 0,00.
+    await waitFor(() => expect(screen.getByLabelText("Falta pagar")).toHaveTextContent("R$ 9,00"));
+  });
+
+  /**
+   * E o que NAO e numero precisa APARECER, em vez de virar zero.
+   *
+   * Zero e um total plausivel: ninguem confere uma linha que diz R$ 0,00 e
+   * conclui que a balanca falhou. "Quantidade?" obriga a olhar.
+   */
+  it("quantidade ilegível aparece na linha e impede fechar o cupom", async () => {
+    const usuario = userEvent.setup();
+    const fechar = vi.fn();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([BANANA])}
+        fecharCupom={fechar}
+      />,
+    );
+
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "KG-BANANA{Enter}");
+    await waitFor(() => expect(screen.getByText("Banana")).toBeInTheDocument());
+    await usuario.type(screen.getByLabelText("Quantidade de Banana"), "um quilo");
+
+    expect(screen.getByText("Quantidade?")).toBeInTheDocument();
+
+    // O botao diz POR QUE nao da para fechar. "Pagamento incompleto" mandaria
+    // o operador mexer no lugar errado.
+    expect(screen.getByRole("button", { name: /Quantidade inválida/i })).toBeDisabled();
+    expect(fechar).not.toHaveBeenCalled();
+  });
+
+  /**
+   * O pagamento tinha o defeito GEMEO, por outra funcao.
+   *
+   * `Number.parseFloat("1,5")` nao e `NaN` - e `1`. O parseFloat PARA na
+   * virgula e devolve a parte inteira, que parece um numero plausivel: R$ 3,50
+   * digitado com virgula virava R$ 3,00, e o botao travava em "Pagamento
+   * incompleto" com o cliente tendo pago certo.
+   */
+  it("valor pago com vírgula vale o que foi digitado", async () => {
+    const usuario = userEvent.setup();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([AGUA])}
+        fecharCupom={vi.fn()}
+      />,
+    );
+
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
+    await waitFor(() => expect(screen.getByText("Água 500ml")).toBeInTheDocument());
+
+    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
+    await usuario.clear(screen.getByLabelText("Valor pago"));
+    await usuario.type(screen.getByLabelText("Valor pago"), "3,50");
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Finalizar venda/i })).toBeEnabled(),
+    );
+  });
+
   it("o troco só sai do dinheiro: cartão não devolve troco", async () => {
     const usuario = userEvent.setup();
     render(
