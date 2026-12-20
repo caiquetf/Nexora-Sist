@@ -101,6 +101,22 @@ ferramenta, não pela expectativa**:
 | Nginx                      | BSD-2              | ☐          |
 | Docker (engine)            | Apache-2.0         | ☐          |
 
+A **instalação Windows** (`desktop/windows/`) distribui mais quatro
+componentes, verificados à mão porque não passam pelo `check-licenses.mjs`:
+
+| Componente                    | Licença                         | Como entra                                               |
+| ----------------------------- | ------------------------------- | -------------------------------------------------------- |
+| Node.js 22 (`node.exe`)       | MIT                             | binário oficial, hash em `dependencias.json`             |
+| PostgreSQL 17 (EDB, binários) | PostgreSQL License              | `bin`, `lib` e `share` do zip oficial, hash conferido    |
+| WinSW 2.12                    | MIT                             | executável que vira cada serviço do Windows              |
+| Tauri 2 e crates da janela    | MIT / Apache-2.0, cinco MPL-2.0 | compilados na janela; MPL sem modificação (§1.3)         |
+| Inno Setup 6                  | Inno Setup License              | ferramenta de build; o stub do instalador é distribuível |
+
+Os cinco crates MPL-2.0 (`cssparser`, `cssparser-macros`, `selectors`,
+`dtoa-short`, `option-ext`) entram sem modificação, que é a condição da §1.3.
+Na lista de crates aparecem também opções LGPL, sempre como alternativa
+(`MIT OR Apache-2.0 OR LGPL-2.1-or-later`), e a escolha aqui é a permissiva.
+
 O **Playwright** entrou na Fase 4, como dependência **apenas de
 desenvolvimento**: ele dirige o navegador nos testes de ponta a ponta e nunca
 entra no artefato instalado no cliente. Foi verificado à mão porque

@@ -96,10 +96,12 @@ async function bootstrap(): Promise<void> {
     jsonDocumentUrl: "api/docs.json",
   });
 
-  // Escuta em todas as interfaces DENTRO do container. A API nunca publica
-  // porta no host: so o Nginx e exposto (ARCHITECTURE.md 3.1, SECURITY.md 5).
-  await app.listen(env.API_PORT, "0.0.0.0");
-  bootLogger.log(`API NEXORA na porta ${env.API_PORT} (${env.NODE_ENV})`);
+  // No contentor, `0.0.0.0` e a rede interna do compose: a API nunca publica
+  // porta no host, so o Nginx e exposto (ARCHITECTURE.md 3.1, SECURITY.md 5).
+  // Na instalacao Windows nao ha Nginx, e o instalador grava `API_HOST=
+  // 127.0.0.1` para a API nao aparecer na rede da loja (ver config/env.ts).
+  await app.listen(env.API_PORT, env.API_HOST);
+  bootLogger.log(`API NEXORA em ${env.API_HOST}:${env.API_PORT} (${env.NODE_ENV})`);
 }
 
 void bootstrap();

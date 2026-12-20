@@ -28,3 +28,8 @@ Thumbs.db
 # Resultados e rastros do Playwright: saida de execucao, nunca fonte.
 e2e/test-results/
 e2e/playwright-report/
+
+# Instalacao Windows: saida de build, nunca fonte.
+desktop/windows/pacote/
+desktop/windows/saida/
+desktop/windows/janela/target/

@@ -1,0 +1,180 @@
+name: Instalador Windows
+
+# GERA E TESTA O INSTALADOR .exe NUMA MAQUINA WINDOWS DE VERDADE.
+#
+# O instalador e a unica parte do produto que nao roda no Linux do CI comum:
+# servicos do Windows, permissoes por SID, o PostgreSQL para Windows. Sem este
+# workflow, o primeiro lugar em que ele seria executado seria o notebook da
+# loja.
+#
+# Dois jobs:
+#   instalador  monta o pacote e gera o .exe
+#   teste       instala em silencio, confere o que importa, atualiza por cima,
+#               desinstala, confere que os DADOS FICARAM, e instala de novo.
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+    paths:
+      - "desktop/**"
+      - "apps/**"
+      - "packages/**"
+      - "modules/**"
+      - "database/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/instalador-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instalador-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instalador:
+    name: Gerar o instalador
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - id: versao
+        shell: bash
+        run: |
+          set -euo pipefail
+          declarada="$(node -p 'require("./package.json").version')"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            if [ "${GITHUB_REF_NAME#v}" != "$declarada" ]; then
+              echo "::error::a tag diz ${GITHUB_REF_NAME#v} e o package.json diz ${declarada}."
+              exit 1
+            fi
+            echo "versao=${declarada}" >> "$GITHUB_OUTPUT"
+          else
+            # Fora de tag, o nome do arquivo diz que e teste: este build leva uma
+            # chave de licenca descartavel e nao serve para loja nenhuma.
+            echo "versao=${declarada}-teste.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Modo plano: o `standalone` do Next sobre o layout padrao do pnpm e feito
+      # de links simbolicos, e o instalador do Windows nao cria link nenhum
+      # (ver montar-pacote.mjs).
+      - run: pnpm install --frozen-lockfile --config.node-linker=hoisted
+
+      - name: Chave de licenca descartavel (so fora de tag)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: node desktop/windows/chave-de-teste.mjs
+
+      - name: Lancamento exige a chave publica de producao
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -q 'EMBEDDED_LICENSE_KEYS: Readonly<Record<string, string>> = Object.freeze({})' apps/api/src/licensing/keys.ts; then
+            echo "::error::EMBEDDED_LICENSE_KEYS esta vazio. Sem a chave publica de producao, a API instalada nao sobe."
+            exit 1
+          fi
+          if grep -q 'teste-instalador' apps/api/src/licensing/keys.ts; then
+            echo "::error::a chave embarcada e a descartavel de teste."
+            exit 1
+          fi
+
+      - run: pnpm build
+
+      - name: Montar o pacote
+        run: node desktop/windows/montar-pacote.mjs desktop/windows/pacote
+
+      - name: Node, PostgreSQL e WinSW (hash conferido)
+        shell: pwsh
+        run: ./desktop/windows/baixar-dependencias.ps1 -Pacote desktop/windows/pacote
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/windows/janela/target
+          key: janela-${{ runner.os }}-${{ hashFiles('desktop/windows/janela/Cargo.lock') }}
+
+      - name: Janela (Tauri)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path desktop/windows/janela/Cargo.toml
+          cp desktop/windows/janela/target/release/nexora.exe desktop/windows/pacote/Nexora.exe
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc /Qp "/DVersao=${{ steps.versao.outputs.versao }}" "/DPacote=$PWD\desktop\windows\pacote" "/DSaida=$PWD\desktop\windows\saida" desktop\windows\nexora.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
+          Get-ChildItem desktop\windows\saida | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-windows
+          path: desktop/windows/saida/*.exe
+          retention-days: 14
+
+  teste:
+    name: Instalar, atualizar, desinstalar
+    needs: instalador
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador-windows
+          path: instalador
+
+      - name: Instalar em silencio
+        shell: pwsh
+        run: ./desktop/windows/teste/instalar.ps1 -Instalador (Get-ChildItem instalador\*.exe).FullName
+
+      - name: Conferir a instalacao
+        shell: pwsh
+        run: ./desktop/windows/teste/conferir.ps1
+
+      - name: Atualizar por cima (mesmo instalador de novo)
+        shell: pwsh
+        run: |
+          $antes = (Get-FileHash C:\ProgramData\Nexora\config\nexora.env).Hash
+          ./desktop/windows/teste/instalar.ps1 -Instalador (Get-ChildItem instalador\*.exe).FullName
+          ./desktop/windows/teste/conferir.ps1
+          if ((Get-FileHash C:\ProgramData\Nexora\config\nexora.env).Hash -ne $antes) {
+            throw "a atualizacao regerou a configuracao: os backups antigos deixariam de abrir"
+          }
+
+      - name: Desinstalar e conferir que os dados ficaram
+        shell: pwsh
+        run: ./desktop/windows/teste/desinstalar.ps1
+
+      - name: Instalar de novo sobre os dados que ficaram
+        shell: pwsh
+        run: |
+          ./desktop/windows/teste/instalar.ps1 -Instalador (Get-ChildItem instalador\*.exe).FullName
+          ./desktop/windows/teste/conferir.ps1
+
+      - name: Logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-instalacao
+          path: |
+            C:\ProgramData\Nexora\logs
+            C:\ProgramData\Nexora\banco\log
+            ${{ runner.temp }}\instalador-*.log
+          retention-days: 7

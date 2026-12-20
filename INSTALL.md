@@ -2,6 +2,10 @@
 
 Instalação do NEXORA ERP no servidor do cliente. Cobre a §21 do briefing.
 
+> **Uma loja com um computador Windows?** Há um instalador `.exe` que dispensa
+> Docker e terminal: `desktop/windows/README.md`. Este documento cobre o
+> servidor Linux.
+
 Um comando:
 
 ```bash

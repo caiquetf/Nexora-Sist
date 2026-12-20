@@ -1,0 +1,155 @@
+<!doctype html>
+<!--
+  Tela de espera da janela do NEXORA.
+
+  Ao ligar o notebook, a janela pode abrir antes de os servicos terminarem de
+  subir. Sem esta tela, o usuario veria "pagina nao encontrada" e acharia que o
+  sistema quebrou. Aqui ela pergunta as telas a cada segundo e, quando
+  respondem, navega para elas.
+
+  A pergunta usa `mode: "no-cors"`: a resposta vem opaca, e nao precisa ser
+  lida - basta que exista. Servidor fora do ar rejeita a promessa; qualquer
+  resposta a resolve.
+-->
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NEXORA</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --fundo: #f8fafc;
+        --texto: #0f172a;
+        --secundario: #64748b;
+        --azul: #2563eb;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --fundo: #0b1120;
+          --texto: #f8fafc;
+          --secundario: #94a3b8;
+          --azul: #60a5fa;
+        }
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        background: var(--fundo);
+        color: var(--texto);
+        font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      }
+      main {
+        text-align: center;
+        max-width: 28rem;
+        padding: 1.5rem;
+      }
+      svg {
+        width: 72px;
+        height: 72px;
+      }
+      h1 {
+        font-size: 1.25rem;
+        font-weight: 600;
+        margin: 1rem 0 0.25rem;
+      }
+      p {
+        color: var(--secundario);
+        margin: 0.25rem 0;
+        line-height: 1.5;
+      }
+      .barra {
+        margin: 1.5rem auto 0;
+        width: 160px;
+        height: 4px;
+        border-radius: 2px;
+        background: color-mix(in srgb, var(--azul) 20%, transparent);
+        overflow: hidden;
+      }
+      .barra::after {
+        content: "";
+        display: block;
+        width: 40%;
+        height: 100%;
+        border-radius: 2px;
+        background: var(--azul);
+        animation: andar 1.2s ease-in-out infinite;
+      }
+      @keyframes andar {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(250%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .barra::after {
+          animation: none;
+          width: 100%;
+        }
+      }
+      #demora {
+        display: none;
+        margin-top: 1.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <defs>
+          <linearGradient id="n" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0%" stop-color="#7C3AED" />
+            <stop offset="55%" stop-color="#2563EB" />
+            <stop offset="100%" stop-color="#60A5FA" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M9 32 V11 L31 29 V13"
+          fill="none"
+          stroke="url(#n)"
+          stroke-width="5.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <circle cx="9" cy="32" r="3.6" fill="#7C3AED" />
+        <circle cx="31" cy="10" r="3.2" fill="#60A5FA" />
+      </svg>
+      <h1>Abrindo o NEXORA</h1>
+      <p id="estado">Preparando o sistema…</p>
+      <div class="barra" role="progressbar" aria-label="Abrindo o sistema"></div>
+      <p id="demora">
+        Está demorando mais que o normal. Se o computador acabou de ligar, aguarde mais um pouco. Se
+        não abrir, reinicie o computador.
+      </p>
+    </main>
+    <script>
+      // A mesma porta que o instalador configura (runtime/comum.mjs, PORTAS.telas).
+      const TELAS = "http://127.0.0.1:43100";
+      const inicio = Date.now();
+
+      async function tentar() {
+        try {
+          await fetch(`${TELAS}/entrar`, { mode: "no-cors", cache: "no-store" });
+          document.getElementById("estado").textContent = "Pronto.";
+          window.location.replace(`${TELAS}/`);
+          return;
+        } catch {
+          // Ainda subindo. Tenta de novo.
+        }
+        if (Date.now() - inicio > 90_000) {
+          document.getElementById("demora").style.display = "block";
+        }
+        setTimeout(tentar, 1000);
+      }
+
+      tentar();
+    </script>
+  </body>
+</html>

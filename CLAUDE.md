@@ -66,6 +66,13 @@ pessimismo: os testes de integração compartilham um banco e truncam tabelas en
 casos, então em paralelo um apaga o cenário do outro — e isso aparece como teste
 instável, nunca como erro claro.
 
+**O instalador Windows** (`desktop/windows/`) só roda de verdade no workflow
+`instalador-windows.yml`, num runner Windows. Aqui dá para testar o configurador
+(`pnpm --filter @nexora/desktop-windows test`) e ensaiar o pacote: o build que
+vai para ele exige `pnpm install --config.node-linker=hoisted` — com o layout
+padrão do pnpm, as telas empacotadas morrem com `Cannot find module` só na
+máquina da loja. `desktop/windows/README.md` tem o porquê.
+
 Migrations, fora do teste:
 
 ```bash

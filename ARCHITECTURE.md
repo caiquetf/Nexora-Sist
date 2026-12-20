@@ -243,6 +243,14 @@ in-process por padrão, com interface trocável.
 - Perda de conexão com o servidor de licenciamento **não interrompe operação**
   (§11 do briefing; detalhes em `LICENSING.md`).
 
+**Segunda topologia: um computador Windows** (`desktop/windows/README.md`). Para
+a loja com um notebook no balcão, sem Docker: instalador `.exe`, PostgreSQL 17,
+API e telas como **serviços do Windows**, e uma janela própria (Tauri) aberta
+pelo ícone. Não há Nginx, e por isso a regra muda de forma sem mudar de
+conteúdo: em vez de "só o Nginx publica porta", **nada escuta fora de
+`127.0.0.1`** — `API_HOST` existe para isso. O código é o mesmo artefato; só o
+empacotamento difere.
+
 ### 3.2 Estrutura do monorepo
 
 ```

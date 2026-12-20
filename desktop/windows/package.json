@@ -1,0 +1,10 @@
+{
+  "name": "@nexora/desktop-windows",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Instalacao Windows do NEXORA: servicos, configurador e instalador",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"runtime/__tests__/*.test.mjs\""
+  }
+}

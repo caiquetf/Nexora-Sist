@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { z } from "zod";
 
 /**
@@ -10,6 +11,24 @@ import { z } from "zod";
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   API_PORT: z.coerce.number().int().positive().default(3001),
+
+  /**
+   * Interface em que a API escuta.
+   *
+   * O padrao `0.0.0.0` serve ao contentor, onde "todas as interfaces" e so a
+   * rede interna do compose e quem publica porta e o Nginx. Na instalacao
+   * Windows nao ha contentor nem Nginx: ali `0.0.0.0` poria a API na rede da
+   * loja, alcancavel por qualquer maquina do Wi-Fi, e o instalador grava
+   * `127.0.0.1` - so a interface, na mesma maquina, fala com ela.
+   *
+   * So IP literal ou `localhost`. Um nome qualquer seria resolvido por DNS na
+   * partida, e um DNS que respondesse outro endereco mudaria onde a API escuta
+   * sem nenhuma linha de configuracao ter mudado.
+   */
+  API_HOST: z
+    .string()
+    .default("0.0.0.0")
+    .refine((v) => v === "localhost" || isIP(v) !== 0, "use um IP (127.0.0.1) ou localhost"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL e obrigatoria"),
 

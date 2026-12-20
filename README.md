@@ -119,6 +119,11 @@ A fundação:
 - **Operação** — migrations com checksum aplicadas por um processo próprio,
   OpenAPI, log estruturado com correlação, CI completo.
 
+- **Instalação Windows** — para a loja com um computador no balcão: instalador
+  `.exe`, ícone na área de trabalho e janela própria, com banco, API e telas
+  como serviços do Windows que sobem com a máquina. Sem Docker e sem terminal
+  para quem usa. Ver [`desktop/windows/README.md`](desktop/windows/README.md).
+
 Roadmap das 17 fases em [`ROADMAP.md`](ROADMAP.md).
 
 ## Documentação

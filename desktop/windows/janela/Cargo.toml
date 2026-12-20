@@ -1,0 +1,28 @@
+# A janela do NEXORA no Windows: o programa que o icone da area de trabalho abre.
+#
+# Ela NAO contem o sistema. O sistema roda como servicos do Windows (banco, API
+# e telas), ligados com a maquina; a janela so espera as telas responderem e as
+# mostra, sem barra de endereco. Fechar a janela nao para nada - a venda que
+# chegou pela loja online continua sendo recebida.
+[package]
+name = "nexora"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "UNLICENSED"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# `custom-protocol` embute a tela de espera no executavel. Sem ele o Tauri
+# compila em modo de desenvolvimento e procura um servidor de dev que nao existe.
+tauri = { version = "2", features = ["custom-protocol"] }
+
+[profile.release]
+# Um executavel pequeno: ele e baixado a cada atualizacao.
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

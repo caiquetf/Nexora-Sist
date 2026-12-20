@@ -166,6 +166,13 @@ Celerp (`CELERP_ANALYSIS.md` §3.10):
    `no-new-privileges`.
 6. **Segredos** em arquivo com permissão restrita ou secrets do Docker — nunca em
    `docker-compose.yml` versionado.
+7. **Na instalação Windows** (`desktop/windows/README.md`) não há Nginx nem TLS,
+   e isso só é aceitável porque **nada escuta fora de `127.0.0.1`**: o tráfego
+   em claro nunca sai do próprio computador. Banco, API e telas são conferidos
+   por teste numa máquina Windows real. Abrir para a rede da loja (o celular,
+   por exemplo) exige TLS **antes**, pelo mesmo motivo do item 3. Os serviços
+   rodam como LocalService e NetworkService, e as pastas de senha, banco e
+   backup ficam fechadas para usuários comuns do Windows.
 
 ---
 
