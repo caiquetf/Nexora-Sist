@@ -20,11 +20,13 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -176,10 +178,18 @@ function criarBanco(c, config) {
   }
   mkdirSync(c.banco, { recursive: true });
 
-  // A senha do superusuario vai por arquivo, que vive so durante o initdb e na
-  // pasta protegida - na linha de comando ela apareceria para qualquer processo.
-  const arquivoSenha = join(c.config, ".initdb-senha");
-  writeFileSync(arquivoSenha, config.POSTGRES_SUPERUSER_PASSWORD, { mode: 0o600 });
+  // A senha do superusuario vai por arquivo, que vive so durante o initdb - na
+  // linha de comando ela apareceria para qualquer processo.
+  //
+  // Na pasta temporaria do PROPRIO usuario, e nao na pasta protegida da
+  // configuracao: no Windows o initdb abre mao do grupo Administradores antes
+  // de rodar (recusa criar banco como administrador), e a pasta protegida so
+  // admite administradores e servicos. O primeiro teste numa maquina Windows
+  // parou aqui com "Permission denied". `mkdtemp` cria uma pasta nova, com nome
+  // sorteado, que so esse usuario le.
+  const pastaSenha = mkdtempSync(join(tmpdir(), "nexora-initdb-"));
+  const arquivoSenha = join(pastaSenha, "senha");
+  writeFileSync(arquivoSenha, config.POSTGRES_SUPERUSER_PASSWORD, { mode: 0o600, flag: "wx" });
   try {
     passo("criando o banco de dados");
     rodar(
@@ -202,7 +212,7 @@ function criarBanco(c, config) {
       { silencioso: true },
     );
   } finally {
-    rmSync(arquivoSenha, { force: true });
+    rmSync(pastaSenha, { recursive: true, force: true });
   }
   appendFileSync(join(c.banco, "postgresql.conf"), confDoBanco());
 }
