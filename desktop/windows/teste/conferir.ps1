@@ -36,14 +36,21 @@ function Esperar($url) {
 }
 $saude = Esperar "http://127.0.0.1:43101/api/v1/health"
 if ($saude.Content -notmatch '"status":"ok"') { Falhar "saude da API: $($saude.Content)" }
-$entrar = Esperar "http://127.0.0.1:43100/entrar"
-$js = [regex]::Match($entrar.Content, '/_next/static/[^"]+\.js').Value
-if (-not $js) { Falhar "a tela de entrada nao referencia JavaScript" }
+# A pagina segue redirecionamentos: numa instalacao nova, sem loja cadastrada,
+# /entrar manda para /instalacao - o que e o comportamento certo, e a primeira
+# versao deste teste confundia com falha.
+Esperar "http://127.0.0.1:43100/entrar" | Out-Null
+$pagina = Invoke-WebRequest -Uri "http://127.0.0.1:43100/entrar" -UseBasicParsing
+$js = [regex]::Match($pagina.Content, '/_next/static/[^"]+\.js').Value
+if (-not $js) {
+  $inicio = $pagina.Content.Substring(0, [Math]::Min(600, $pagina.Content.Length))
+  Falhar "a tela ($($pagina.BaseResponse.RequestMessage.RequestUri)) nao referencia JavaScript: $inicio"
+}
 # Sem o .next/static no pacote, o HTML chega e o JavaScript nao: a tela aparece
 # inteira e nao reage a clique nenhum.
 $r = Invoke-WebRequest -Uri "http://127.0.0.1:43100$js" -UseBasicParsing
 if ($r.StatusCode -ne 200) { Falhar "JavaScript das telas: HTTP $($r.StatusCode)" }
-Write-Host "ok: API saudavel, telas entregam HTML e JavaScript"
+Write-Host "ok: API saudavel, telas em $($pagina.BaseResponse.RequestMessage.RequestUri.AbsolutePath) entregam HTML e JavaScript"
 
 # 4. Nada escuta fora desta maquina. O banco, a API e as telas na rede da loja
 # seriam alcancaveis por qualquer aparelho do Wi-Fi.
