@@ -21,7 +21,8 @@
  * Perpetua troca `--valid-until` por `--maintenance-until`, e exige
  * `--perpetual-since` na RENOVACAO, para preservar a data original.
  *
- * Gere o par com `node scripts/generate-keys.mjs`, guarde a metade privada fora
+ * Gere o par com `node tools/licensing/gerar-chave.mjs` (so Node, sem
+ * dependencias), guarde a metade privada fora
  * de qualquer repositorio, e embarque a publica em
  * apps/api/src/licensing/keys.ts.
  */

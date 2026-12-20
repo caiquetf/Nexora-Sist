@@ -99,7 +99,11 @@ arquivo sai com `-teste` no nome: ele não serve para loja nenhuma. Numa tag
 
 1. Clicar no ícone **NEXORA**. Na primeira vez abre a tela de instalação: nome
    da loja e o administrador.
-2. Aplicar a licença (menu Licença). Sem licença o sistema abre e mostra tudo,
+2. Aplicar a licença (menu Licença). O par de chaves que assina as licenças é
+   gerado **uma vez**, no computador de quem vende, com
+   `node tools/licensing/gerar-chave.mjs` (só precisa do Node). A metade
+   pública vai para `apps/api/src/licensing/keys.ts`; a privada nunca sai
+   daquele computador. Sem licença o sistema abre e mostra tudo,
    mas **não grava** (`LICENSING.md` §2). A licença é emitida para o código de
    instalação que essa tela mostra.
 3. Guardar `BACKUP_PASSPHRASE`, de `C:\ProgramData\Nexora\config\nexora.env`,

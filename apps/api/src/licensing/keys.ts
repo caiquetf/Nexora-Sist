@@ -15,7 +15,7 @@ import type { LicenseEnv } from "./license.tokens";
  * houver licenca viva assinada por ela.
  *
  * Vazio ate a primeira chave de producao ser gerada
- * (`node scripts/generate-keys.mjs`, metade privada guardada fora daqui). Um
+ * (`node tools/licensing/gerar-chave.mjs`, metade privada guardada fora daqui). Um
  * artefato de producao com este conjunto vazio nao consegue validar licenca
  * nenhuma, entao o boot recusa subir - falha alta na instalacao, e nao um
  * cliente inteiro em "sem licenca" sem explicacao.
