@@ -97,11 +97,12 @@ foreach ($par in $exigencias) {
 Write-Host "ok: arquivos herdam o acesso da pasta (administrador, servicos)"
 
 # 6. O banco nao tem superusuario na aplicacao: a API recusaria subir, mas a
-# conferencia direta diz POR QUE, se um dia falhar.
+# conferencia direta diz POR QUE, se um dia falhar. Booleano concatenado a
+# texto vira 'false' e nao 'f' (diferente da saida do psql), dai o case.
 $env:PGPASSWORD = ((Get-Content C:\ProgramData\Nexora\config\nexora.env) | Where-Object { $_ -like "POSTGRES_SUPERUSER_PASSWORD=*" }).Split("=", 2)[1]
-$papeis = & "C:\Program Files\Nexora\pgsql\bin\psql.exe" -h 127.0.0.1 -p 43102 -U postgres -d nexora -At -c "select rolname||':'||rolsuper||':'||rolbypassrls from pg_roles where rolname like 'nexora%' order by 1"
+$papeis = & "C:\Program Files\Nexora\pgsql\bin\psql.exe" -h 127.0.0.1 -p 43102 -U postgres -d nexora -At -c "select rolname||':'||case when rolsuper then 's' else 'n' end||':'||case when rolbypassrls then 's' else 'n' end from pg_roles where rolname like 'nexora%' order by 1"
 Remove-Item Env:\PGPASSWORD
-if (($papeis -join ",") -ne "nexora_app:f:f,nexora_owner:f:f") { Falhar "papeis do banco: $papeis" }
+if (($papeis -join ",") -ne "nexora_app:n:n,nexora_owner:n:n") { Falhar "papeis do banco: $papeis" }
 Write-Host "ok: nenhum papel da aplicacao contorna Row Level Security"
 
 # 7. O icone existe.
