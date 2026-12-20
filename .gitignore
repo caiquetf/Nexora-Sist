@@ -33,3 +33,4 @@ e2e/playwright-report/
 desktop/windows/pacote/
 desktop/windows/saida/
 desktop/windows/janela/target/
+desktop/windows/janela/gen/
