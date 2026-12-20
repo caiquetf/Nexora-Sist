@@ -17,12 +17,13 @@
  */
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
-  appendFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -83,9 +84,20 @@ function permissoes(pasta, concessoes) {
   if (!WINDOWS) return;
   // `/inheritance:r` corta o que vem de cima: ProgramData deixa qualquer
   // usuario ler, e nesta pasta estao o banco e as senhas.
-  rodar("icacls", [pasta, "/inheritance:r", "/grant:r", ...concessoes, "/T", "/C", "/Q"], {
+  //
+  // So na PASTA, sem `/T`. Com `/T`, cada arquivo que ja existia perdia a
+  // heranca e recebia concessoes `(OI)(CI)` - que so valem para pasta -, e
+  // ficava sem acesso para ninguem: nem o administrador lia o log da
+  // instalacao, e os arquivos que o initdb acabara de criar ficariam fora do
+  // alcance do proprio PostgreSQL.
+  rodar("icacls", [pasta, "/inheritance:r", "/grant:r", ...concessoes, "/C", "/Q"], {
     silencioso: true,
   });
+  // O conteudo passa a HERDAR da pasta, que e o que o Windows faz com tudo o
+  // que for criado nela daqui em diante.
+  if (readdirSync(pasta).length > 0) {
+    rodar("icacls", [join(pasta, "*"), "/reset", "/T", "/C", "/Q"], { silencioso: true });
+  }
 }
 
 const total = (sid) => `${sid}:(OI)(CI)F`;

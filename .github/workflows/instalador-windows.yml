@@ -168,13 +168,23 @@ jobs:
           ./desktop/windows/teste/instalar.ps1 -Instalador (Get-ChildItem instalador\*.exe).FullName
           ./desktop/windows/teste/conferir.ps1
 
+      # O upload exige um ancestral comum, e os logs estao em C: e D:. Junta
+      # tudo numa pasta antes.
+      - name: Juntar os logs
+        if: ${{ always() }}
+        shell: pwsh
+        run: |
+          $destino = Join-Path $env:RUNNER_TEMP "logs-nexora"
+          New-Item -ItemType Directory -Force -Path $destino | Out-Null
+          foreach ($origem in "C:\ProgramData\Nexora\logs", "C:\ProgramData\Nexora\banco\log") {
+            if (Test-Path $origem) { Copy-Item -Recurse -Force $origem (Join-Path $destino (Split-Path $origem -Leaf)) -ErrorAction Continue }
+          }
+          Copy-Item (Join-Path $env:RUNNER_TEMP "instalador-*.log") $destino -ErrorAction SilentlyContinue
+
       - name: Logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: logs-instalacao
-          path: |
-            C:\ProgramData\Nexora\logs
-            C:\ProgramData\Nexora\banco\log
-            ${{ runner.temp }}\instalador-*.log
+          path: ${{ runner.temp }}/logs-nexora
           retention-days: 7

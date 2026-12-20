@@ -67,6 +67,28 @@ foreach ($pasta in "C:\ProgramData\Nexora\config", "C:\ProgramData\Nexora\banco"
 }
 Write-Host "ok: configuracao, banco e backups fechados para usuarios comuns"
 
+# 5b. E abertos para quem precisa, ARQUIVO por arquivo. Fechar demais tambem e
+# defeito: uma versao aplicava a permissao arquivo a arquivo com concessoes que
+# so valem para pasta, e os arquivos ficavam sem acesso para ninguem - nem o
+# administrador lia o log, e o PostgreSQL nao leria o proprio banco.
+function Concede($arquivo, $sid) {
+  foreach ($regra in (Get-Acl $arquivo).Access) {
+    if ($regra.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $sid) { return $true }
+  }
+  return $false
+}
+$exigencias = @(
+  @("C:\ProgramData\Nexora\config\nexora.env", "S-1-5-32-544"),
+  @("C:\ProgramData\Nexora\config\nexora.env", "S-1-5-19"),
+  @("C:\ProgramData\Nexora\banco\PG_VERSION", "S-1-5-20"),
+  @("C:\ProgramData\Nexora\banco\postgresql.conf", "S-1-5-20"),
+  @("C:\ProgramData\Nexora\logs\instalacao.log", "S-1-5-32-544")
+)
+foreach ($par in $exigencias) {
+  if (-not (Concede $par[0] $par[1])) { Falhar "$($par[0]) nao concede acesso a $($par[1])" }
+}
+Write-Host "ok: arquivos herdam o acesso da pasta (administrador, servicos)"
+
 # 6. O banco nao tem superusuario na aplicacao: a API recusaria subir, mas a
 # conferencia direta diz POR QUE, se um dia falhar.
 $env:PGPASSWORD = ((Get-Content C:\ProgramData\Nexora\config\nexora.env) | Where-Object { $_ -like "POSTGRES_SUPERUSER_PASSWORD=*" }).Split("=", 2)[1]
