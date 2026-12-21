@@ -28,6 +28,7 @@ vi.mock("next/link", () => ({
 
 const { ListaDeSaldos } = await import("./lista");
 const { Lancamento } = await import("./lancamento");
+const { PainelDeQuebras } = await import("./quebras/painel");
 const { lancarMovimento, transferir, definirLimites, registrarQuebra } = await import("./acoes");
 import type { DepositoResumo, LinhaDeSaldo } from "./tipos";
 
@@ -346,5 +347,75 @@ describe("a quebra", () => {
     expect(chamarApi.mock.calls[0]?.[0]).toBe("/inventory/losses");
     expect(corpo).not.toHaveProperty("unitCost");
     expect(revalidatePath).toHaveBeenCalledWith("/estoque/quebras");
+  });
+});
+
+describe("a tela de quebras", () => {
+  const RELATORIO = {
+    from: "2026-12-01",
+    to: "2026-12-21",
+    totalQuantity: "2.000000",
+    totalCost: "40.000000",
+    items: [
+      {
+        id: "m-1",
+        occurredAt: "2026-12-20T15:00:00Z",
+        productId: "p-1",
+        sku: "IMG-30",
+        productName: "São Bento 30 cm",
+        warehouseName: "Loja",
+        quantity: "2.000000",
+        unitCost: "20.000000",
+        total: "40.000000",
+        reason: "caiu da prateleira",
+        createdBy: null,
+        reversed: false,
+      },
+      {
+        id: "m-2",
+        occurredAt: "2026-12-19T15:00:00Z",
+        productId: "p-2",
+        sku: "TER-01",
+        productName: "Terço",
+        warehouseName: "Loja",
+        quantity: "1.000000",
+        unitCost: "5.000000",
+        total: "5.000000",
+        reason: "lancada por engano",
+        createdBy: null,
+        reversed: true,
+      },
+    ],
+  };
+
+  it("mostra o total perdido e marca a estornada", () => {
+    render(
+      <PainelDeQuebras
+        relatorio={RELATORIO}
+        depositos={[CD, LOJA]}
+        deposito=""
+        moeda="BRL"
+        podeRegistrar
+        registrar={async () => ({ ok: true })}
+      />,
+    );
+    expect(screen.getAllByText(/40,00/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Estornada").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Registrar quebra").length).toBeGreaterThan(0);
+  });
+
+  it("sem permissao de ajuste, so o relatorio", () => {
+    render(
+      <PainelDeQuebras
+        relatorio={{ ...RELATORIO, items: [] }}
+        depositos={[CD]}
+        deposito=""
+        moeda="BRL"
+        podeRegistrar={false}
+        registrar={async () => ({ ok: true })}
+      />,
+    );
+    expect(screen.queryByText("Registrar quebra")).toBeNull();
+    expect(screen.getAllByText("Nenhuma quebra no período.").length).toBeGreaterThan(0);
   });
 });

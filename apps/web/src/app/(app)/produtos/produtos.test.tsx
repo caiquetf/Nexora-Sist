@@ -524,3 +524,81 @@ describe("caracteristicas e variacoes", () => {
     expect(chamarApi).not.toHaveBeenCalled();
   });
 });
+
+describe("o formulario com familia e caracteristicas", () => {
+  const MATERIAL = {
+    id: "a-mat",
+    name: "Material",
+    position: 0,
+    isActive: true,
+    values: [{ id: "v-res", value: "Resina", isActive: true, productCount: 1 }],
+  };
+  const VARIACAO = {
+    ...comUnidades([]),
+    id: "p-30",
+    sku: "NSA-30",
+    name: "Aparecida 30 cm",
+    variantOf: "p-main",
+    attributes: [
+      { attributeId: "a-mat", attributeName: "Material", valueId: "v-res", value: "Resina" },
+    ],
+    variants: [
+      {
+        id: "p-main",
+        sku: "NSA",
+        name: "Aparecida",
+        salePrice: null,
+        isActive: true,
+        isMain: true,
+      },
+      {
+        id: "p-30",
+        sku: "NSA-30",
+        name: "Aparecida 30 cm",
+        salePrice: "9",
+        isActive: true,
+        isMain: false,
+      },
+    ],
+  };
+
+  it("nova variacao a partir de uma variacao vai para o PRINCIPAL, sem o codigo", () => {
+    // Variacao de variacao o banco recusa; a tela ja aponta para o principal.
+    const { container } = render(
+      <FormularioDeProduto
+        modelo={VARIACAO}
+        categorias={[]}
+        unidades={UNIDADES}
+        atributos={[MATERIAL]}
+        acao={async () => ({ ok: true })}
+      />,
+    );
+    const oculto = container.querySelector('input[name="variantOf"]') as HTMLInputElement;
+    expect(oculto.value).toBe("p-main");
+    expect((container.querySelector('input[name="sku"]') as HTMLInputElement).value).toBe("");
+    expect(
+      (container.querySelector('input[name="attributes.value"]') as HTMLInputElement).value,
+    ).toBe("Resina");
+  });
+
+  it("a ficha mostra a familia, com o principal marcado e link para as outras", () => {
+    render(
+      <FormularioDeProduto
+        produto={VARIACAO}
+        categorias={[]}
+        unidades={UNIDADES}
+        atributos={[MATERIAL]}
+        acao={async () => ({ ok: true })}
+      />,
+    );
+    expect(screen.getByText("principal")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Aparecida" })).toHaveAttribute(
+      "href",
+      "/produtos/p-main",
+    );
+    expect(screen.getByRole("link", { name: "Nova variação" })).toHaveAttribute(
+      "href",
+      "/produtos/novo?de=p-30",
+    );
+  });
+});
