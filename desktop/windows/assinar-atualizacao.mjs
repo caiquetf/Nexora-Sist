@@ -70,9 +70,19 @@ function main() {
   const o = argumentos(process.argv.slice(2));
   if (o["gerar-chave"]) {
     const { privateKey } = generateKeyPairSync("ed25519");
-    writeFileSync(o["gerar-chave"], privateKey.export({ type: "pkcs8", format: "pem" }), {
-      mode: 0o600,
-    });
+    // `wx`: recusa sobrescrever. Regerar a chave faria toda loja recusar a
+    // proxima versao, ate receber um instalador novo a mao.
+    try {
+      writeFileSync(o["gerar-chave"], privateKey.export({ type: "pkcs8", format: "pem" }), {
+        flag: "wx",
+        mode: 0o600,
+      });
+    } catch (erro) {
+      if (erro?.code === "EEXIST") {
+        throw new Error(`ja existe uma chave em ${o["gerar-chave"]}. Nada foi alterado.`);
+      }
+      throw erro;
+    }
     console.log(`chave privada em ${o["gerar-chave"]}; NUNCA a coloque no repositorio.`);
     console.log(`chave publica (para a janela): ${publicaEmBase64(privateKey)}`);
     return;
