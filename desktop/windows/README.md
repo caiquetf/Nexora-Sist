@@ -53,7 +53,9 @@ roda numa máquina Windows de verdade.
    `NT AUTHORITY\SYSTEM` se chama `AUTORIDADE NT\SISTEMA`.
 6. **Os papéis do banco continuam sujeitos a RLS.** O mesmo `nexora_owner` e
    `nexora_app` do Docker (`database/scripts/bootstrap-roles.sh`), reafirmados a
-   cada instalação.
+   cada instalação. A exceção é `nexora_backup`: só leitura, com `BYPASSRLS`,
+   porque o `pg_dump` erra sob RLS (`BACKUP.md` §7). Uma instalação anterior
+   ganha a senha dele na atualização, sem que nenhuma outra mude.
 7. **Os serviços rodam em produção, sempre.** O ambiente de cada serviço é
    montado do zero (`ambienteDoServico`): um `NODE_ENV=development` esquecido
    na máquina ligaria as permissões de desenvolvimento do licenciamento.

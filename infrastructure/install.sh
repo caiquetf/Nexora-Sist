@@ -97,6 +97,7 @@ segredo() { openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c "${1:-32}"; }
 POSTGRES_PASSWORD="$(segredo 32)"
 NEXORA_OWNER_PASSWORD="$(segredo 32)"
 NEXORA_APP_PASSWORD="$(segredo 32)"
+NEXORA_BACKUP_PASSWORD="$(segredo 32)"
 BACKUP_PASSPHRASE="$(segredo 48)"
 
 mkdir -p "$SEGREDOS"
@@ -159,6 +160,7 @@ POSTGRES_DB=nexora
 # NOSUPERUSER NOBYPASSRLS: superusuario ignora toda policy de RLS em silencio.
 NEXORA_OWNER_PASSWORD=${NEXORA_OWNER_PASSWORD}
 NEXORA_APP_PASSWORD=${NEXORA_APP_PASSWORD}
+NEXORA_BACKUP_PASSWORD=${NEXORA_BACKUP_PASSWORD}
 
 # Backup. Esta senha NAO e recuperavel: sem ela, nenhum backup abre - nem com
 # ajuda do fabricante, porque nao existe chave mestra.

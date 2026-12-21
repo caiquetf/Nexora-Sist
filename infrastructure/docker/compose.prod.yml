@@ -16,6 +16,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?defina POSTGRES_DB}
       NEXORA_OWNER_PASSWORD: ${NEXORA_OWNER_PASSWORD:?defina NEXORA_OWNER_PASSWORD}
       NEXORA_APP_PASSWORD: ${NEXORA_APP_PASSWORD:?defina NEXORA_APP_PASSWORD}
+      NEXORA_BACKUP_PASSWORD: ${NEXORA_BACKUP_PASSWORD:?defina NEXORA_BACKUP_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - backups:/backups
@@ -59,7 +60,9 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      BACKUP_DATABASE_URL: postgresql://nexora_owner:${NEXORA_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      # nexora_backup, e nao o dono: com FORCE RLS o pg_dump do dono falha
+      # (database/scripts/bootstrap-roles.sh).
+      BACKUP_DATABASE_URL: postgresql://nexora_backup:${NEXORA_BACKUP_PASSWORD}@postgres:5432/${POSTGRES_DB}
       # Sem ela o processo nem comeca. Guarde-a FORA deste servidor: um backup
       # cifrado com uma senha que so existe na maquina que ele deveria salvar
       # nao protege de incendio, roubo nem ransomware.

@@ -92,9 +92,10 @@ describe("ambiente dos servicos", () => {
     assert.equal(amb.DATABASE_URL, undefined);
   });
 
-  it("o backup usa o papel dono e acha o pg_dump embarcado antes de qualquer outro", () => {
+  it("o backup usa o papel de backup, e nao o dono, e acha o pg_dump embarcado antes de qualquer outro", () => {
     const amb = ambienteDoServico("backup", config, c, herdado);
-    assert.match(amb.BACKUP_DATABASE_URL, /^postgresql:\/\/nexora_owner:/);
+    // O dono esta sob FORCE RLS: o pg_dump dele falha em toda tabela com policy.
+    assert.match(amb.BACKUP_DATABASE_URL, /^postgresql:\/\/nexora_backup:/);
     assert.ok(amb.PATH.startsWith(c.pgBin + ";"));
   });
 
@@ -162,6 +163,13 @@ describe("XML do servico", () => {
 });
 
 describe("SQL dos papeis", () => {
+  it("so o papel de backup contorna RLS, e ele so le", () => {
+    const sql = sqlDosPapeis(gerarSegredos().config);
+    assert.match(sql, /ALTER ROLE nexora_backup NOSUPERUSER BYPASSRLS/);
+    assert.match(sql, /GRANT pg_read_all_data TO nexora_backup;/);
+    assert.doesNotMatch(sql, /pg_write_all_data/);
+  });
+
   it("nenhum dos dois papeis contorna RLS", () => {
     const sql = sqlDosPapeis(gerarSegredos().config);
     assert.match(sql, /ALTER ROLE nexora_owner NOSUPERUSER NOBYPASSRLS/);

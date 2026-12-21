@@ -156,7 +156,8 @@ Interface em http://localhost:3000, API em http://localhost:3001/api/v1/health.
 ### O banco de desenvolvimento usa os MESMOS dois papeis de producao
 
 `nexora_owner` aplica as migrations, `nexora_app` e por onde a aplicacao
-conecta, e **nenhum dos dois e superusuario**. Nao e zelo excessivo: superusuario
+conecta, e **nenhum dos dois e superusuario**. (O terceiro, `nexora_backup`, so
+le e e o unico com `BYPASSRLS`: ver `BACKUP.md` §7.) Nao e zelo excessivo: superusuario
 ignora toda policy de Row Level Security **em silencio**, entao desenvolver como
 superusuario e desenvolver com a segunda barreira do isolamento multiempresa
 desligada — e um defeito que devolveria zero linhas em producao funcionaria

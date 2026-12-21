@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { caminhos, gerarSegredos } from "../comum.mjs";
+import { caminhos, escreverConfig, gerarSegredos } from "../comum.mjs";
 import { carregarOuCriarConfig, conferirVersaoDoBanco, lerOpcoes } from "../configurar.mjs";
 import { lerArgumentos } from "../servico.mjs";
 
@@ -36,6 +36,21 @@ describe("configuracao na instalacao", () => {
     assert.equal(segunda.nova, false);
     assert.equal(chamado, false);
     assert.deepEqual(segunda.config, primeira);
+  });
+
+  it("a configuracao da versao anterior ganha a senha do papel de backup, e nada mais muda", () => {
+    const c = maquina();
+    const primeira = carregarOuCriarConfig(c).config;
+    // Como a versao anterior gravava: sem NEXORA_BACKUP_PASSWORD.
+    const { NEXORA_BACKUP_PASSWORD: _, ...antiga } = primeira;
+    writeFileSync(c.arquivoConfig, escreverConfig(antiga));
+
+    const atualizada = carregarOuCriarConfig(c).config;
+    assert.match(atualizada.NEXORA_BACKUP_PASSWORD, /^[0-9a-f]{48}$/);
+    for (const [chave, valor] of Object.entries(antiga))
+      assert.equal(atualizada[chave], valor, chave);
+    // E ficou gravada: a proxima atualizacao nao gera outra.
+    assert.deepEqual(carregarOuCriarConfig(c).config, atualizada);
   });
 
   it("banco existente sem configuracao para, em vez de gerar senhas que nao o abrem", () => {

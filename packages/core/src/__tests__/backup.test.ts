@@ -623,3 +623,113 @@ describe("a verificacao profunda", () => {
     }
   });
 });
+
+/**
+ * O papel que o backup usa EM PRODUCAO.
+ *
+ * Todo o resto deste arquivo tira backup pelo superusuario do teste, que
+ * ignora RLS. Em producao o backup conectava como `nexora_owner`, que esta sob
+ * FORCE ROW LEVEL SECURITY: o `pg_dump` desliga `row_security` e ERRA quando
+ * uma policy se aplicaria a quem conecta. O backup automatico falhava todo
+ * dia, nas instalacoes reais, enquanto este arquivo passava inteiro (CLAUDE.md,
+ * regra 4: teste que passa com superusuario nao testou RLS). Achado pelo
+ * teste do instalador Windows, no backup de antes de atualizar.
+ */
+describe("o papel de backup de producao", () => {
+  const SENHA_DO_PAPEL = "papel-de-backup-do-teste";
+  const comPapel = (papel: string): string => {
+    const url = new URL(ADMIN_DATABASE_URL);
+    url.username = papel;
+    url.password = SENHA_DO_PAPEL;
+    return url.toString();
+  };
+  const manutencao = (): string => {
+    const url = new URL(ADMIN_DATABASE_URL);
+    url.pathname = "/postgres";
+    return url.toString();
+  };
+
+  beforeAll(async () => {
+    // Os mesmos atributos de database/scripts/bootstrap-roles.sh e do
+    // instalador Windows (runtime/comum.mjs, sqlDosPapeis).
+    await admin.execute(
+      sql.raw(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nexora_backup_teste') THEN
+          CREATE ROLE nexora_backup_teste LOGIN;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nexora_sem_bypass_teste') THEN
+          CREATE ROLE nexora_sem_bypass_teste LOGIN;
+        END IF;
+      END
+      $$;
+      ALTER ROLE nexora_backup_teste NOSUPERUSER BYPASSRLS PASSWORD '${SENHA_DO_PAPEL}';
+      ALTER ROLE nexora_sem_bypass_teste NOSUPERUSER NOBYPASSRLS PASSWORD '${SENHA_DO_PAPEL}';
+      GRANT pg_read_all_data TO nexora_backup_teste, nexora_sem_bypass_teste;
+    `),
+    );
+  });
+
+  async function tirarComo(papel: string): Promise<string> {
+    const destino = join(pasta, `papel-${++contador}.nxbk`);
+    await criarBackup({
+      databaseUrl: comPapel(papel),
+      destino,
+      senha: SENHA,
+      instalacao: "NXR-A2B3-C4D5-E6F7",
+      versaoApp: "0.1.0",
+      migrations: await migracoesAplicadas(admin),
+      custo: CUSTO_DE_TESTE,
+    });
+    return destino;
+  }
+
+  it(
+    "com BYPASSRLS e so leitura, o backup sai com os dados de todas as empresas",
+    LIMITE,
+    async () => {
+      await semear(admin);
+      const arquivo = await tirarComo("nexora_backup_teste");
+
+      const resultado = await verificarRestaurando({
+        arquivo,
+        senha: SENHA,
+        manutencaoUrl: manutencao(),
+        prefixo: "nexora_verifica_papel",
+        prepararSchema: async (destino) => {
+          await runMigrations(destino, MIGRATIONS_DIR);
+        },
+      });
+      expect(resultado.ok, JSON.stringify(resultado)).toBe(true);
+      if (resultado.ok) {
+        expect(resultado.tabelas.find((t) => t.tabela === "companies")?.linhas).toBe(1);
+      }
+    },
+  );
+
+  it("sem BYPASSRLS (como era o dono) o pg_dump recusa, e nenhum arquivo fica", async () => {
+    await semear(admin);
+    const antes = contador;
+    await expect(tirarComo("nexora_sem_bypass_teste")).rejects.toThrow(
+      /row-level security|pg_dump/,
+    );
+    await expect(stat(join(pasta, `papel-${antes + 1}.nxbk`))).rejects.toThrow(/ENOENT/);
+  });
+
+  it("o papel de backup nao escreve", async () => {
+    const pool = createPool(comPapel("nexora_backup_teste"), 1);
+    try {
+      const erro = await createDatabase(pool)
+        .execute(sql`DELETE FROM companies`)
+        .then(
+          () => null,
+          (e: unknown) => e as { cause?: { message?: string } },
+        );
+      expect(erro, "o papel de backup apagou").not.toBeNull();
+      expect(erro?.cause?.message).toMatch(/permission denied/);
+    } finally {
+      await pool.end();
+    }
+  });
+});

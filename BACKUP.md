@@ -168,6 +168,26 @@ link plantado no caminho cujo alvo tem de sair intacto.
 
 ## 7. Requisito de instalação
 
+**O backup conecta como `nexora_backup`**, um papel só de leitura
+(`pg_read_all_data`) com `BYPASSRLS`. Não como o dono do schema.
+
+O `pg_dump` desliga `row_security` e, em vez de exportar só o que a policy
+deixaria ver, **erra** quando alguma policy se aplicaria a quem conecta. Com
+`FORCE ROW LEVEL SECURITY`, ela se aplica ao dono. Até a correção, o backup
+conectava como `nexora_owner` e **falhava todo dia nas instalações reais**,
+enquanto os testes passavam, porque tiravam backup como superusuário. Quem
+achou foi o teste do instalador Windows, no backup de antes de atualizar. O
+caso `o papel de backup de producao` (`packages/core/src/__tests__/backup.test.ts`)
+tira o backup com os mesmos atributos de produção, e o adversário sem
+`BYPASSRLS` precisa ser recusado.
+
+`BYPASSRLS` num papel que **só lê** é o mínimo para um backup completo:
+exportar com `--enable-row-security` daria um arquivo íntegro e **vazio**, já
+que fora de uma requisição nenhuma empresa está publicada. Instalação Docker
+criada antes disso precisa do papel: rodar de novo
+`database/scripts/bootstrap-roles.sh` (com `NEXORA_BACKUP_PASSWORD`) e apontar
+`BACKUP_DATABASE_URL` para ele.
+
 `pg_dump` e `pg_restore` precisam existir onde o backup roda, em versão **igual
 ou maior** que a do servidor. A imagem da API já os traz na versão 17, a mesma do
 compose. Ferramentas mais antigas recusam com _"server version mismatch"_ — é

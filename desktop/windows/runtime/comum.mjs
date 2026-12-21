@@ -125,6 +125,7 @@ export function gerarSegredos(aleatorio = randomBytes) {
       POSTGRES_SUPERUSER_PASSWORD: senha(),
       NEXORA_OWNER_PASSWORD: senha(),
       NEXORA_APP_PASSWORD: senha(),
+      NEXORA_BACKUP_PASSWORD: senha(),
       BACKUP_PASSPHRASE: aleatorio(32).toString("hex"),
       // Meio-dia, e nao a madrugada do compose: o servidor aqui e um notebook,
       // e notebook desligado a noite significaria nunca haver backup.
@@ -140,8 +141,26 @@ const CHAVES_OBRIGATORIAS = [
   "POSTGRES_SUPERUSER_PASSWORD",
   "NEXORA_OWNER_PASSWORD",
   "NEXORA_APP_PASSWORD",
+  "NEXORA_BACKUP_PASSWORD",
   "BACKUP_PASSPHRASE",
 ];
+
+/**
+ * Senhas que versoes novas passaram a exigir, acrescentadas a uma configuracao
+ * existente. So ACRESCENTA: nenhuma chave que ja existe e tocada, porque
+ * regerar uma senha deixa o banco ou os backups sem abrir (INSTALL.md 4).
+ * A do papel de backup e uma senha de papel do banco, que o configurador
+ * reafirma no mesmo passo; nao abre nada que ja exista.
+ */
+export function completarConfig(config, aleatorio = randomBytes) {
+  const acrescentadas = [];
+  const completa = { ...config };
+  if (!completa.NEXORA_BACKUP_PASSWORD) {
+    completa.NEXORA_BACKUP_PASSWORD = aleatorio(24).toString("hex");
+    acrescentadas.push("NEXORA_BACKUP_PASSWORD");
+  }
+  return { config: completa, acrescentadas };
+}
 
 export function conferirConfig(config) {
   const faltando = CHAVES_OBRIGATORIAS.filter((c) => !config[c]);
@@ -207,7 +226,9 @@ export function ambienteDoServico(servico, config, c, base = {}) {
         // de qualquer outro PostgreSQL que exista na maquina, porque versao mais
         // antiga recusa com "server version mismatch" (BACKUP.md 7).
         PATH: [c.pgBin, base.PATH].filter(Boolean).join(";"),
-        BACKUP_DATABASE_URL: urlDoBanco("nexora_owner", config.NEXORA_OWNER_PASSWORD),
+        // O papel de backup, e nao o dono: com FORCE RLS, o pg_dump do dono
+        // falha em toda tabela com policy (bootstrap-roles.sh, BACKUP.md 7).
+        BACKUP_DATABASE_URL: urlDoBanco("nexora_backup", config.NEXORA_BACKUP_PASSWORD),
         BACKUP_PASSPHRASE: config.BACKUP_PASSPHRASE,
         BACKUP_HOUR: config.BACKUP_HOUR ?? "12",
         BACKUP_KEEP: config.BACKUP_KEEP ?? "14",
@@ -331,7 +352,7 @@ export function xmlDoServico({ id, nome, descricao, c, servico, depende = [] }) 
 
 /** O SQL que estabelece os dois papeis. Espelha database/scripts/bootstrap-roles.sh. */
 export function sqlDosPapeis(config) {
-  for (const chave of ["NEXORA_OWNER_PASSWORD", "NEXORA_APP_PASSWORD"]) {
+  for (const chave of ["NEXORA_OWNER_PASSWORD", "NEXORA_APP_PASSWORD", "NEXORA_BACKUP_PASSWORD"]) {
     // As senhas entram no SQL como literal. O formato hexadecimal e o que torna
     // isso seguro, entao ele e conferido aqui, e nao presumido.
     if (!/^[0-9a-f]+$/.test(config[chave] ?? "")) throw new Error(`${chave} invalida`);
@@ -345,12 +366,20 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nexora_app') THEN
     CREATE ROLE nexora_app LOGIN;
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nexora_backup') THEN
+    CREATE ROLE nexora_backup LOGIN;
+  END IF;
 END
 $$;
 
 -- Reafirmado a cada instalacao e atualizacao: um ALTER manual nao sobrevive.
 ALTER ROLE nexora_owner NOSUPERUSER NOBYPASSRLS NOCREATEROLE PASSWORD '${config.NEXORA_OWNER_PASSWORD}';
 ALTER ROLE nexora_app   NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '${config.NEXORA_APP_PASSWORD}';
+-- O backup le tudo e nao escreve nada. BYPASSRLS porque o pg_dump desliga
+-- row_security e ERRA quando uma policy se aplicaria a quem conecta.
+ALTER ROLE nexora_backup NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '${config.NEXORA_BACKUP_PASSWORD}';
+GRANT pg_read_all_data TO nexora_backup;
+GRANT CONNECT ON DATABASE "${NOME_DO_BANCO}" TO nexora_backup;
 
 GRANT CONNECT ON DATABASE "${NOME_DO_BANCO}" TO nexora_owner, nexora_app;
 GRANT USAGE, CREATE ON SCHEMA public TO nexora_owner;

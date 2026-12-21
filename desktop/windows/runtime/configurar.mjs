@@ -35,6 +35,7 @@ import {
   SERVICOS,
   backupsAntesParaApagar,
   caminhos,
+  completarConfig,
   conferirConfig,
   confDoBanco,
   escreverConfig,
@@ -125,9 +126,17 @@ function prepararPastas(c) {
 
 export function carregarOuCriarConfig(c, { gerar = gerarSegredos } = {}) {
   if (existsSync(c.arquivoConfig)) {
-    const config = lerConfig(readFileSync(c.arquivoConfig, "utf8"));
+    const lida = lerConfig(readFileSync(c.arquivoConfig, "utf8"));
+    const { config, acrescentadas } = completarConfig(lida);
     conferirConfig(config);
-    passo("configuracao existente mantida (atualizacao)");
+    if (acrescentadas.length > 0) {
+      // Sobrescrever o arquivo mantem a permissao dele (so SYSTEM e
+      // administradores): writeFileSync nao recria a ACL.
+      writeFileSync(c.arquivoConfig, escreverConfig(config));
+      passo(`configuracao existente mantida, com ${acrescentadas.join(", ")} acrescentada`);
+    } else {
+      passo("configuracao existente mantida (atualizacao)");
+    }
     return { config, nova: false };
   }
 

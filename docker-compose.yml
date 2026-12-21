@@ -32,6 +32,7 @@ services:
       # ter de descobri-la para abrir um psql.
       NEXORA_OWNER_PASSWORD: nexora
       NEXORA_APP_PASSWORD: nexora
+      NEXORA_BACKUP_PASSWORD: nexora
     ports:
       - "5432:5432"
     volumes:
