@@ -28,6 +28,7 @@
  */
 import { createPrivateKey, sign } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 
 const EDICOES = ["starter", "professional", "business", "enterprise"];
 /** LICENSING.md 4.3: perpetua exige negociacao, e so faz sentido no topo. */
@@ -208,6 +209,9 @@ async function main() {
 }
 
 // Só executa quando chamado direto: o teste importa `montarPayload`.
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop())) {
+// Comparar URLs, e nao o fim do caminho: no Windows o argv[1] vem com barra
+// invertida, `split("/")` nao achava nada, e o emissor saia com codigo 0 sem
+// emitir nem avisar - na primeira licenca de verdade.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   await main();
 }
