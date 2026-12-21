@@ -15,16 +15,24 @@ export interface ProdutoParaVenda {
   readonly unitCode: string;
   /** Casas decimais da unidade: peca vendida em "UN" nao tem meia peca. */
   readonly casasDaUnidade: number;
-  /** Preco de tabela. O documento congela o preco do MOMENTO; este e a sugestao. */
+  /**
+   * O preco sugerido. Com cliente, ja e o preco DELE - a tabela de preco
+   * (paroquia, revenda) resolvida por quem fornece o catalogo; sem cliente, o
+   * preco de venda. O documento congela o preco do MOMENTO; este e a sugestao.
+   */
   readonly salePrice: string | null;
 }
 
 export interface CatalogoParaVenda {
   produto(companyId: string, productId: string): Promise<ProdutoParaVenda | null>;
-  /** Em lote, para montar a lista de itens de um documento numa consulta so. */
+  /**
+   * Em lote, para montar a lista de itens de um documento numa consulta so.
+   * Com `customerId`, o preco vem pela tabela do cliente.
+   */
   produtos(
     companyId: string,
     productIds: readonly string[],
+    customerId?: string,
   ): Promise<ReadonlyMap<string, ProdutoParaVenda>>;
   /** O cliente existe NESTA empresa, e e cliente - nao apenas fornecedor? */
   cliente(companyId: string, partnerId: string): Promise<{ id: string; name: string } | null>;

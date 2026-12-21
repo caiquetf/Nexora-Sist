@@ -3,6 +3,7 @@ export * from "./domain/documento.js";
 export * from "./domain/busca.js";
 export * from "./domain/gtin.js";
 export * from "./domain/unidade.js";
+export * from "./domain/tabela-de-preco.js";
 export * from "./schema/index.js";
 export { RegistryModule } from "./registry.module.js";
 export {
@@ -32,3 +33,11 @@ export {
   type CategoriaNaArvore,
   type UnidadeResumo,
 } from "./application/catalog.service.js";
+export {
+  TabelasDePrecoService,
+  precosParaCliente,
+  type ItemDaTabela,
+  type TabelaDePreco,
+  type TabelaDetalhada,
+} from "./application/tabelas-de-preco.service.js";
+export * from "./api/tabelas-de-preco.dto.js";

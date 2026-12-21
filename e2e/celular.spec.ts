@@ -41,6 +41,8 @@ const TELAS = [
   // mao e o telefone na outra; a caracteristica e consultada no balcao.
   { nome: "quebras", caminho: "/estoque/quebras", precisaDeSessao: true },
   { nome: "caracteristicas", caminho: "/atributos", precisaDeSessao: true },
+  // O preco da paroquia e consultado no balcao, com o cliente na frente.
+  { nome: "tabelas de preco", caminho: "/tabelas-de-preco", precisaDeSessao: true },
   // Fase 7. Vender e o que mais acontece longe de uma mesa: o orcamento sai no
   // balcao, com o cliente esperando de pe do outro lado.
   { nome: "vendas", caminho: "/vendas", precisaDeSessao: true },

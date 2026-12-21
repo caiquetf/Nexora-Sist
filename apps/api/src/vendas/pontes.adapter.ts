@@ -1,8 +1,8 @@
 import { DATABASE } from "@nexora/api-kit";
 import { Global, Inject, Injectable, Module } from "@nestjs/common";
-import { withTenantTransaction, type Database } from "@nexora/core";
+import { companies, withTenantTransaction, type Database } from "@nexora/core";
 import { InventoryModule, MovimentosService, warehouses } from "@nexora/module-inventory";
-import { partners, products, units } from "@nexora/module-registry";
+import { partners, precosParaCliente, products, units } from "@nexora/module-registry";
 import {
   CATALOGO_PARA_VENDA,
   ESTOQUE_PARA_VENDA,
@@ -37,6 +37,7 @@ export class CatalogoDoRegistryParaVenda implements CatalogoParaVenda {
   async produtos(
     companyId: string,
     productIds: readonly string[],
+    customerId?: string,
   ): Promise<ReadonlyMap<string, ProdutoParaVenda>> {
     if (productIds.length === 0) return new Map();
 
@@ -64,6 +65,24 @@ export class CatalogoDoRegistryParaVenda implements CatalogoParaVenda {
           ),
         );
 
+      // A tabela do cliente, na MESMA transacao: `precosParaCliente` recebe o
+      // executor em vez de abrir outra (CLAUDE.md, defeito 2).
+      let precos: ReadonlyMap<string, string | null> | null = null;
+      if (customerId) {
+        const [empresa] = await tx
+          .select({ moeda: companies.baseCurrency })
+          .from(companies)
+          .where(eq(companies.id, companyId))
+          .limit(1);
+        precos = await precosParaCliente(
+          tx,
+          companyId,
+          customerId,
+          linhas,
+          empresa?.moeda ?? "BRL",
+        );
+      }
+
       return new Map(
         linhas.map((l) => [
           l.id,
@@ -73,7 +92,7 @@ export class CatalogoDoRegistryParaVenda implements CatalogoParaVenda {
             name: l.name,
             unitCode: l.unitCode,
             casasDaUnidade: l.decimals,
-            salePrice: l.salePrice,
+            salePrice: precos ? (precos.get(l.id) ?? null) : l.salePrice,
           },
         ]),
       );

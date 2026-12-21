@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { chamarApi, falha } from "../../../lib/acoes";
+import { acharProdutoPorCodigo } from "../../../lib/produto-por-codigo";
 import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
 
 /**
@@ -53,7 +54,7 @@ async function itensDoFormulario(dados: FormData): Promise<
     // quis preencher.
     if (!termo && !quantidade) continue;
 
-    const achado = await acharProduto(termo);
+    const achado = await acharProdutoPorCodigo(termo);
     if (!achado.ok) {
       return {
         ok: false,
@@ -71,34 +72,6 @@ async function itensDoFormulario(dados: FormData): Promise<
   }
 
   return { ok: true, items };
-}
-
-/** Correspondencia EXATA de codigo ou codigo de barras. */
-async function acharProduto(
-  termo: string,
-): Promise<{ ok: true; id: string } | { ok: false; mensagem: string }> {
-  if (!termo) return { ok: false, mensagem: "Informe o código do produto." };
-
-  // `code`, e nao `q`: a consulta por codigo casa EXATO no banco, sobre coluna
-  // indexada. Com `q` a tela pedia os 50 primeiros resultados de uma busca por
-  // palavra e comparava aqui - e um codigo curto que fosse prefixo do NOME de
-  // muitos produtos ficava de fora dos 50, com a tela dizendo "nenhum produto
-  // com o codigo" para um produto que existe.
-  const resposta = await chamarApi<{
-    items: { id: string; sku: string; barcode: string | null }[];
-  }>(`/registry/products?code=${encodeURIComponent(termo)}&pageSize=5`);
-  if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
-
-  const alvo = termo.toUpperCase();
-  const exatos = resposta.data.items.filter(
-    (p) => p.sku.toUpperCase() === alvo || (p.barcode ?? "").toUpperCase() === alvo,
-  );
-  // Aproximacao NAO serve: vender o produto errado e o pior desfecho aqui.
-  if (exatos.length === 1) return { ok: true, id: exatos[0]!.id };
-  if (exatos.length > 1) {
-    return { ok: false, mensagem: "Mais de um produto com este código. Use o código de barras." };
-  }
-  return { ok: false, mensagem: `Nenhum produto com o código "${termo}".` };
 }
 
 function corpo(dados: FormData, items: unknown[]) {

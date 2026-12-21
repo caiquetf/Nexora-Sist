@@ -10,6 +10,7 @@ import {
   transferSchema,
 } from "@nexora/module-inventory/contracts";
 import { chamarApi, falha } from "../../../lib/acoes";
+import { acharProdutoPorCodigo } from "../../../lib/produto-por-codigo";
 import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
 
 /**
@@ -31,56 +32,19 @@ function texto(dados: FormData, campo: string): string {
 }
 
 /**
- * Acha o produto pelo que a pessoa digitou: codigo ou codigo de barras.
+ * O produto do formulario: id escolhido na lista, ou codigo digitado.
  *
- * A tela nao pode oferecer uma lista com o catalogo inteiro - numa instalacao
- * com 200 mil produtos, um `<select>` com os 200 primeiros esconde o resto e a
- * pessoa conclui que o produto nao existe. No deposito e no balcao, alias, o
- * caminho natural e o mesmo: bipar o codigo de barras.
- *
- * A busca acontece no SERVIDOR, e exige correspondencia exata de codigo ou de
- * codigo de barras: uma busca por aproximacao lancaria movimento no produto
- * errado, que e o pior desfecho possivel aqui.
+ * Nada de `<select>` com o catalogo inteiro: com 200 mil produtos, os 200
+ * primeiros escondem o resto e a pessoa conclui que o produto nao existe. No
+ * deposito, alias, o caminho natural e bipar o codigo de barras.
  */
-async function acharProduto(
-  termo: string,
-): Promise<
-  { readonly ok: true; readonly id: string } | { readonly ok: false; readonly mensagem: string }
-> {
-  if (!termo) return { ok: false, mensagem: "Informe o código ou o código de barras." };
-
-  // `code`, e nao `q`: a consulta por codigo casa EXATO no banco, sobre coluna
-  // indexada. Com `q` a tela pedia os 50 primeiros resultados de uma busca por
-  // palavra e comparava aqui - e um codigo curto que fosse prefixo do NOME de
-  // muitos produtos ficava de fora dos 50, com a tela dizendo "nenhum produto
-  // com o codigo" para um produto que existe.
-  const resposta = await chamarApi<{
-    items: { id: string; sku: string; barcode: string | null }[];
-  }>(`/registry/products?code=${encodeURIComponent(termo)}&pageSize=5`);
-  if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
-
-  const alvo = termo.trim().toUpperCase();
-  const exatos = resposta.data.items.filter(
-    (p) => p.sku.toUpperCase() === alvo || (p.barcode ?? "").toUpperCase() === alvo,
-  );
-  if (exatos.length === 1) return { ok: true, id: exatos[0]!.id };
-  if (exatos.length > 1) {
-    return { ok: false, mensagem: "Mais de um produto com este código. Use o código de barras." };
-  }
-  return {
-    ok: false,
-    mensagem: `Nenhum produto com o código "${termo}". Confira na tela de Produtos.`,
-  };
-}
-
-/** O produto do formulario: id escolhido na lista, ou codigo digitado. */
 async function produtoDoFormulario(
   dados: FormData,
 ): Promise<{ readonly ok: true; readonly id: string } | EstadoDeFormulario> {
   const escolhido = texto(dados, "productId");
   if (escolhido) return { ok: true, id: escolhido };
 
-  const achado = await acharProduto(texto(dados, "productCode"));
+  const achado = await acharProdutoPorCodigo(texto(dados, "productCode"));
   if (achado.ok) return achado;
   return {
     ok: false,

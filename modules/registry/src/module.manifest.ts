@@ -96,6 +96,14 @@ export default defineModule({
       },
       {
         group: "Cadastros",
+        key: "registry.price_tables",
+        href: "/tabelas-de-preco",
+        label: "Tabelas de preço",
+        order: 25,
+        permission: "registry.product.view",
+      },
+      {
+        group: "Cadastros",
         key: "registry.attributes",
         href: "/atributos",
         label: "Características",

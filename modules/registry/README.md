@@ -73,6 +73,25 @@ Idempotente: aplicar de novo só acrescenta o que falta, e nunca renomeia nem
 apaga o que a loja já mudou. É dado de partida, e não regra: depois de aplicado,
 é cadastro da loja como qualquer outro.
 
+**Tabelas de preço (`registry_price_tables`, `registry:0007`).** "Paróquias",
+"Revenda": um ajuste percentual sobre o preço de venda e, quando precisa, preço
+**fixo** por produto. O cliente aponta para no máximo uma tabela
+(`registry_partners.price_table_id`, chave composta por empresa). A ordem de
+resolução é curta de propósito (`src/domain/tabela-de-preco.ts`): preço fixo →
+preço de venda com o ajuste, arredondado pela moeda → preço de venda. Tabela
+desativada volta ao preço de venda **inteira**, fixos inclusive.
+
+Vendas não sabe que tabela existe: a ponte da aplicação passa o cliente ao
+catálogo, e `precosParaCliente` resolve o preço **na transação que a ponte já
+abriu** (recebe o executor, em vez de abrir outra — defeito 2). O documento
+congela o preço do momento: mudar a tabela não mexe em orçamento já feito.
+
+Mexer em tabela, e **escolher a tabela de um cliente**, exige
+`registry.product.manage` — a mesma permissão de quem muda o preço do produto.
+Por isso a escolha tem rota própria (`PUT /registry/partners/:id/price-table`)
+e não está no `PATCH` do parceiro, que o operador usa: dar a tabela de revenda a
+um cliente é dar desconto.
+
 ## A busca de produto, e o que ela ensinou sobre RLS
 
 O catálogo tem uma coluna `search_text` — nome, código e código de barras

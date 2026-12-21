@@ -52,6 +52,8 @@ export interface PartnerDetail extends PartnerSummary {
   readonly municipalRegistration: string | null;
   readonly icmsTaxpayer: string;
   readonly notes: string | null;
+  /** Tabela de preco do cliente; null e o preco de venda do produto. */
+  readonly priceTableId: string | null;
   readonly addresses: readonly Record<string, unknown>[];
   readonly contacts: readonly Record<string, unknown>[];
 }
@@ -134,6 +136,7 @@ export class PartnersService {
           municipalRegistration: parceiro.municipalRegistration,
           icmsTaxpayer: parceiro.icmsTaxpayer,
           notes: parceiro.notes,
+          priceTableId: parceiro.priceTableId,
           addresses: enderecos as unknown as Record<string, unknown>[],
           contacts: contatos as unknown as Record<string, unknown>[],
         };

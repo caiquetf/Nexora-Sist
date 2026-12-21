@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  numeric,
   pgTable,
   primaryKey,
   smallint,
@@ -227,4 +228,38 @@ export const productAttributes = pgTable(
     createdBy: idRef("created_by"),
   },
   (t) => [primaryKey({ columns: [t.productId, t.attributeId] })],
+);
+
+/**
+ * Tabela de preco: "Paroquias", "Revenda". Ajuste percentual sobre o preco de
+ * venda e, quando precisa, preco fixo por produto (migration registry:0007).
+ */
+export const priceTables = pgTable("registry_price_tables", {
+  id: primaryId(),
+  companyId: idRef("company_id")
+    .notNull()
+    .references(() => companies.id),
+  name: text("name").notNull(),
+  /** -10 e dez por cento abaixo do preco de venda. */
+  adjustmentPercent: numeric("adjustment_percent", { precision: 9, scale: 4 })
+    .notNull()
+    .default("0"),
+  isActive: boolean("is_active").notNull().default(true),
+  notes: text("notes"),
+  ...auditColumns,
+});
+
+/** Preco fixo de um produto numa tabela. Vence o ajuste da tabela. */
+export const priceTableItems = pgTable(
+  "registry_price_table_items",
+  {
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    tableId: idRef("table_id").notNull(),
+    productId: idRef("product_id").notNull(),
+    price: money("price").notNull(),
+    ...auditColumns,
+  },
+  (t) => [primaryKey({ columns: [t.tableId, t.productId] })],
 );

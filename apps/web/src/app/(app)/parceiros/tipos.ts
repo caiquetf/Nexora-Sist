@@ -47,6 +47,8 @@ export interface ParceiroDetalhe extends ParceiroResumo {
   readonly municipalRegistration: string | null;
   readonly icmsTaxpayer: string;
   readonly notes: string | null;
+  /** Tabela de preco do cliente; null e o preco de venda. */
+  readonly priceTableId: string | null;
   readonly addresses: readonly Endereco[];
   readonly contacts: readonly Contato[];
 }

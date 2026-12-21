@@ -6,6 +6,9 @@ import { atualizarParceiro } from "../acoes";
 import { FormularioDeParceiro } from "../formulario";
 import { documento as formatarDocumento } from "../../../../lib/rotulos";
 import type { ParceiroDetalhe } from "../tipos";
+import { definirTabelaDoCliente } from "../../tabelas-de-preco/acoes";
+import type { TabelaDePreco } from "../../tabelas-de-preco/tipos";
+import { TabelaDoCliente } from "./tabela-do-cliente";
 
 export const metadata: Metadata = { title: "Cadastro · NEXORA" };
 
@@ -18,7 +21,10 @@ export default async function ParceiroPage({
   const sessao = await exigirSessao();
   if (!pode(sessao, "registry.partner.manage")) notFound();
 
-  const parceiro = await chamarApi<ParceiroDetalhe>(`/registry/partners/${partnerId}`);
+  const [parceiro, tabelas] = await Promise.all([
+    chamarApi<ParceiroDetalhe>(`/registry/partners/${partnerId}`),
+    chamarApi<TabelaDePreco[]>("/registry/price-tables"),
+  ]);
   if (!parceiro.ok) notFound();
 
   return (
@@ -30,6 +36,15 @@ export default async function ParceiroPage({
         </p>
       </header>
       <FormularioDeParceiro parceiro={parceiro.data} acao={atualizarParceiro} />
+      {parceiro.data.roles.includes("customer") && tabelas.ok ? (
+        <TabelaDoCliente
+          partnerId={parceiro.data.id}
+          atual={parceiro.data.priceTableId}
+          tabelas={tabelas.data}
+          podeEscolher={pode(sessao, "registry.product.manage")}
+          definir={definirTabelaDoCliente}
+        />
+      ) : null}
     </div>
   );
 }

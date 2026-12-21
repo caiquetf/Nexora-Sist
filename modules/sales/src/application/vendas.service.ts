@@ -172,7 +172,7 @@ export class VendasService {
       throw new BadRequestException("Um orçamento sem itens não é uma proposta.");
     }
 
-    const linhas = await this.montarItens(ator, entrada.items);
+    const linhas = await this.montarItens(ator, entrada.customerId, entrada.items);
     const totais = totaisDoDocumento(linhas, {
       discount: entrada.discount ?? "0",
       addition: entrada.addition ?? "0",
@@ -285,7 +285,7 @@ export class VendasService {
       throw new BadRequestException("O balcão precisa saber de qual depósito a mercadoria sai.");
     }
 
-    const linhas = await this.montarItens(ator, entrada.items);
+    const linhas = await this.montarItens(ator, entrada.customerId, entrada.items);
     const totais = totaisDoDocumento(linhas, {
       discount: entrada.discount ?? "0",
       addition: entrada.addition ?? "0",
@@ -767,7 +767,7 @@ export class VendasService {
       throw new BadRequestException("Um orçamento sem itens não é uma proposta.");
     }
 
-    const linhas = await this.montarItens(ator, entrada.items);
+    const linhas = await this.montarItens(ator, entrada.customerId, entrada.items);
     // Antes da transacao, pelo mesmo motivo de `criar`: porta nao se chama de
     // dentro de transacao.
     if (entrada.warehouseId) await this.exigirDeposito(ator, entrada.warehouseId);
@@ -1040,11 +1040,15 @@ export class VendasService {
   /** Os itens, com preco e descricao congelados do catalogo. */
   private async montarItens(
     ator: Ator,
+    customerId: string,
     itens: readonly ItemDaVenda[],
   ): Promise<readonly (LinhaDaVenda & { readonly productId: string })[]> {
+    // O cliente vai junto: o preco sugerido e o da tabela DELE. Preco digitado
+    // no item continua vencendo - a tabela sugere, quem atende decide.
     const produtos = await this.catalogo.produtos(
       ator.companyId,
       itens.map((i) => i.productId),
+      customerId,
     );
 
     return itens.map((item) => {

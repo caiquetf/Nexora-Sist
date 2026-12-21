@@ -363,6 +363,7 @@ function comEnderecos(enderecos: readonly Partial<Endereco>[]): import("./tipos"
     stateRegistration: null,
     municipalRegistration: null,
     icmsTaxpayer: "not_contributor",
+    priceTableId: null,
     notes: null,
     contacts: [],
     addresses: enderecos.map((e) => ({

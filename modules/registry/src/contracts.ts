@@ -20,3 +20,4 @@ export * from "./api/attributes.dto.js";
 export * from "./domain/pacotes.js";
 export * from "./domain/csv.js";
 export * from "./api/import.dto.js";
+export * from "./api/tabelas-de-preco.dto.js";

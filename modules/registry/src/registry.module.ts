@@ -1,12 +1,14 @@
 import { Module } from "@nestjs/common";
 import { PartnersController } from "./api/partners.controller.js";
 import { ProductsController } from "./api/products.controller.js";
+import { TabelasDePrecoController } from "./api/tabelas-de-preco.controller.js";
 import { AttributesService } from "./application/attributes.service.js";
 import { CatalogService } from "./application/catalog.service.js";
 import { ImportService } from "./application/import.service.js";
 import { PacotesService } from "./application/pacotes.service.js";
 import { PartnersService } from "./application/partners.service.js";
 import { ProductsService } from "./application/products.service.js";
+import { TabelasDePrecoService } from "./application/tabelas-de-preco.service.js";
 
 /**
  * Ponto de entrada do modulo Cadastros para o NestJS.
@@ -18,7 +20,7 @@ import { ProductsService } from "./application/products.service.js";
  * resposta do guard (MODULE_SYSTEM.md 5).
  */
 @Module({
-  controllers: [PartnersController, ProductsController],
+  controllers: [PartnersController, ProductsController, TabelasDePrecoController],
   providers: [
     PartnersService,
     ProductsService,
@@ -26,6 +28,7 @@ import { ProductsService } from "./application/products.service.js";
     ImportService,
     AttributesService,
     PacotesService,
+    TabelasDePrecoService,
   ],
   exports: [
     PartnersService,
@@ -34,6 +37,7 @@ import { ProductsService } from "./application/products.service.js";
     ImportService,
     AttributesService,
     PacotesService,
+    TabelasDePrecoService,
   ],
 })
 export class RegistryModule {}

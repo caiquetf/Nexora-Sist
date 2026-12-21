@@ -39,6 +39,11 @@ export const partners = pgTable(
     phone: varchar("phone", { length: 32 }),
     notes: text("notes"),
     isActive: boolean("is_active").notNull().default(true),
+    /**
+     * Tabela de preco do cliente. Muda por rota propria, com a permissao de
+     * quem mexe em preco: dar a tabela de revenda a um cliente e dar desconto.
+     */
+    priceTableId: idRef("price_table_id"),
     ...auditColumns,
     ...softDelete,
   },
