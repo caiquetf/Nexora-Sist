@@ -37,7 +37,7 @@ vi.mock("next/link", () => ({
 const { Balcao } = await import("./balcao");
 const { FormularioDeFechamento } = await import("./gaveta");
 const { fecharCupom, definirConsumidorPadrao } = await import("./acoes");
-import type { ProdutoNoBalcao, SessaoDetalhe } from "./tipos";
+import { descontoDaLinhaEmCentavos, type ProdutoNoBalcao, type SessaoDetalhe } from "./tipos";
 
 const AGUA: ProdutoNoBalcao = {
   id: "01a0-agua",
@@ -223,10 +223,8 @@ describe("frente de caixa", () => {
     await usuario.clear(valor);
     await usuario.type(valor, "1.00");
 
-    // O servidor cria a venda ANTES de conferir o pagamento - e a ordem certa,
-    // porque dinheiro na gaveta sem venda seria pior. Um valor digitado a menos
-    // viraria venda concluida, estoque baixado e titulo em aberto, sem
-    // pagamento. A API recusa; o que a tela evita e o operador chegar la.
+    // O servidor confere o pagamento contra o total real antes de gravar, e
+    // recusa. O que a tela evita e o operador esperar por essa recusa.
     expect(screen.getByRole("button", { name: /Pagamento incompleto/i })).toBeDisabled();
     expect(fechar).not.toHaveBeenCalled();
 
@@ -388,5 +386,97 @@ describe("a tela concorda com o domínio", () => {
     for (const forma of modulo.FORMAS_DE_PAGAMENTO) {
       expect(ROTULO_DA_FORMA[forma], `falta rótulo para "${forma}"`).toBeTruthy();
     }
+  });
+});
+
+describe("o desconto de pagamento no caixa", () => {
+  const PIX = { percentual: "10.0000", formas: ["cash", "pix"] };
+
+  async function cupomDeDuasAguas(
+    fechar: ReturnType<typeof vi.fn>,
+    produto: ProdutoNoBalcao = AGUA,
+    regra: typeof PIX | null = PIX,
+  ) {
+    const usuario = userEvent.setup();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([produto])}
+        fecharCupom={fechar}
+        descontoDePagamento={regra}
+      />,
+    );
+    await usuario.type(screen.getByLabelText(/Código de barras/i), `${produto.sku}{Enter}`);
+    await waitFor(() => expect(screen.getByText(produto.name)).toBeInTheDocument());
+    await usuario.type(screen.getByLabelText(/Código de barras/i), `${produto.sku}{Enter}`);
+    return usuario;
+  }
+
+  it("sem regra na loja, o caixa nao oferece", async () => {
+    await cupomDeDuasAguas(vi.fn(), AGUA, null);
+    expect(screen.queryByLabelText(/Desconto para/)).toBeNull();
+  });
+
+  it("ligado, mostra o desconto, preenche o Pix com o total certo e avisa a API", async () => {
+    const fechar = vi.fn(async () => ({ ok: false, mensagem: "x" }) as const);
+    const usuario = await cupomDeDuasAguas(fechar);
+    await usuario.click(screen.getByLabelText(/Desconto para Dinheiro ou Pix \(10%\)/));
+    expect(screen.getByLabelText("Desconto de pagamento")).toHaveTextContent("0,70");
+
+    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
+    expect(screen.getByLabelText("Valor pago")).toHaveValue("6.30");
+    await usuario.selectOptions(screen.getByLabelText("Forma de pagamento"), "pix");
+    await usuario.click(screen.getByRole("button", { name: /Finalizar venda/i }));
+    expect(fechar).toHaveBeenCalledWith(
+      "01a0-sessao",
+      expect.objectContaining({ paymentDiscount: true }),
+    );
+  });
+
+  it("a forma ja preenchida com o total sem desconto e refeita ao ligar", async () => {
+    const usuario = await cupomDeDuasAguas(vi.fn());
+    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
+    expect(screen.getByLabelText("Valor pago")).toHaveValue("7.00");
+    await usuario.click(screen.getByLabelText(/Desconto para/));
+    expect(screen.queryByLabelText("Valor pago")).toBeNull();
+  });
+
+  it("cartao com o desconto ligado e avisado antes do clique", async () => {
+    const usuario = await cupomDeDuasAguas(vi.fn());
+    await usuario.click(screen.getByLabelText(/Desconto para/));
+    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
+    await usuario.selectOptions(screen.getByLabelText("Forma de pagamento"), "credit");
+    expect(screen.getByRole("alert")).toHaveTextContent(/só em Dinheiro ou Pix/);
+  });
+
+  it("o teto do produto entra na previa", async () => {
+    const usuario = await cupomDeDuasAguas(vi.fn(), {
+      ...AGUA,
+      teto: { tipo: "percent", valor: "5" },
+    });
+    await usuario.click(screen.getByLabelText(/Desconto para/));
+    expect(screen.getByLabelText("Desconto de pagamento")).toHaveTextContent("0,35");
+  });
+
+  it("a conta da linha: para baixo no centavo, e nunca acima do teto", () => {
+    expect(descontoDaLinhaEmCentavos(355, 1, 10, null)).toBe(35);
+    expect(descontoDaLinhaEmCentavos(15000, 1, 10, { tipo: "amount", valor: "8" })).toBe(800);
+    expect(descontoDaLinhaEmCentavos(15000, 2, 10, { tipo: "amount", valor: "8" })).toBe(1500);
+    expect(descontoDaLinhaEmCentavos(1000, 1, 10, { tipo: "percent", valor: "0" })).toBe(0);
+    expect(descontoDaLinhaEmCentavos(0, 1, 10, null)).toBe(0);
+    expect(descontoDaLinhaEmCentavos(Number.NaN, 1, 10, null)).toBe(0);
+  });
+
+  it("a acao manda o pedido de desconto so quando ligado", async () => {
+    chamarApi.mockResolvedValue({ ok: true, data: { numero: "PED-1" } });
+    const cupom = {
+      items: [{ codigo: "AGUA-500", quantity: "1" }],
+      payments: [{ method: "pix", amount: "3.15" }],
+    };
+    await fecharCupom("s", { ...cupom, paymentDiscount: true });
+    expect(chamarApi.mock.calls[0]![1].body.paymentDiscount).toBe(true);
+    await fecharCupom("s", cupom);
+    expect(chamarApi.mock.calls[1]![1].body).not.toHaveProperty("paymentDiscount");
   });
 });

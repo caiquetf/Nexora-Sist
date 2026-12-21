@@ -148,3 +148,21 @@ export type DefaultLimitInput = z.infer<typeof defaultLimitSchema>;
 /** `null` e sem limite. Para voltar ao padrao da loja, DELETE. */
 export const userLimitSchema = z.object({ limitPercent: limitePercentual.nullable() });
 export type UserLimitInput = z.infer<typeof userLimitSchema>;
+
+/**
+ * O desconto de pagamento da loja. As formas sao as do caixa; repetir uma
+ * nao muda nada, e a lista vazia so faz sentido com percentual zero.
+ */
+export const paymentDiscountSchema = z
+  .object({
+    paymentDiscountPercent: limitePercentual,
+    paymentDiscountMethods: z
+      .array(z.enum(["cash", "pix", "debit", "credit", "voucher", "other"]))
+      .max(6)
+      .transform((formas) => [...new Set(formas)]),
+  })
+  .refine((v) => Number(v.paymentDiscountPercent) === 0 || v.paymentDiscountMethods.length > 0, {
+    message: "escolha ao menos uma forma de pagamento",
+    path: ["paymentDiscountMethods"],
+  });
+export type PaymentDiscountInput = z.infer<typeof paymentDiscountSchema>;

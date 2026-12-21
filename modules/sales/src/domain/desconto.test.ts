@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { conferirDescontos, type LinhaParaConferir } from "./desconto.js";
+import {
+  conferirDescontos,
+  descontoDePagamentoPorLinha,
+  type LinhaParaConferir,
+} from "./desconto.js";
 
 const terco = (parcial: Partial<LinhaParaConferir> = {}): LinhaParaConferir => ({
   descricao: "TER-01 — Terço",
@@ -148,5 +152,64 @@ describe("os casos de borda da conferencia", () => {
     expect(conferir([zerado], null).ok).toBe(true);
     const r = conferir([{ ...zerado, teto: { tipo: "percent", valor: "50" } }], null);
     expect(r).toMatchObject({ ok: false, motivo: expect.stringMatching(/limite do produto \(50/) });
+  });
+});
+
+describe("o desconto de pagamento de cada linha", () => {
+  const pix = (linhas: LinhaParaConferir[], doc = "0", pct = "10") =>
+    descontoDePagamentoPorLinha(linhas, doc, pct).map(Number);
+
+  it("10% de cada linha, arredondado para baixo no centavo", () => {
+    expect(pix([terco({ unitPrice: "29.90", sugerido: "29.90" })])).toEqual([2.99]);
+    // 10% de 3,55 = 0,355: o cliente ganha 0,35, nunca meio centavo.
+    expect(pix([terco({ unitPrice: "3.55", sugerido: "3.55" })])).toEqual([0.35]);
+    expect(pix([terco({ unitPrice: "10", sugerido: "10", quantity: "3" })])).toEqual([3]);
+  });
+
+  it("produto com teto fica com o que o teto deixa, e o resto do cupom com os 10%", () => {
+    const vela = terco({ unitPrice: "5", sugerido: "5", teto: { tipo: "percent", valor: "0" } });
+    const imagem = terco({
+      unitPrice: "150",
+      sugerido: "150",
+      teto: { tipo: "amount", valor: "8" },
+    });
+    const terco1 = terco({ unitPrice: "20", sugerido: "20" });
+    expect(pix([vela, imagem, terco1])).toEqual([0, 8, 2]);
+  });
+
+  it("calcula sobre o que sobra do desconto negociado, sem passar do teto junto com ele", () => {
+    // Linha de 100 com 10 de desconto: 10% de 90.
+    expect(pix([terco({ unitPrice: "100", sugerido: "100", discount: "10" })])).toEqual([9]);
+    // Desconto de 20 no documento, rateado 10/10 em duas linhas de 100.
+    const cem = terco({ unitPrice: "100", sugerido: "100" });
+    expect(pix([cem, cem], "20")).toEqual([9, 9]);
+    // Teto de 15 por unidade, 10 ja dados: sobram 5.
+    expect(
+      pix(
+        [terco({ unitPrice: "100", sugerido: "100", teto: { tipo: "amount", valor: "15" } })],
+        "10",
+      ),
+    ).toEqual([5]);
+    // Teto ja estourado pelo desconto negociado: zero, e nunca negativo.
+    expect(
+      pix([terco({ unitPrice: "80", sugerido: "100", teto: { tipo: "percent", valor: "10" } })]),
+    ).toEqual([0]);
+  });
+
+  it("linha zerada nao ganha desconto", () => {
+    expect(pix([terco({ unitPrice: "10", sugerido: "10", discount: "10" })])).toEqual([0]);
+  });
+
+  it("a soma das linhas e o desconto de pagamento que a conferencia aceita", () => {
+    const linhas = [
+      terco({ unitPrice: "100", sugerido: "100", teto: { tipo: "percent", valor: "10" } }),
+      terco({ unitPrice: "33.33", sugerido: "33.33" }),
+    ];
+    const total = descontoDePagamentoPorLinha(linhas, "0", "10")
+      .reduce((s, v) => s + Number(v), 0)
+      .toFixed(2);
+    expect(total).toBe("13.33");
+    // Quem tem limite 0 recebe o desconto da loja inteiro, e nada por cima.
+    expect(conferir(linhas, "0", { pagamento: total }).ok).toBe(true);
   });
 });

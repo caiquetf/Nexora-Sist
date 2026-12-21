@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { chamarApi } from "../../../../lib/acoes";
 import { exigirSessao } from "../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../shell/sem-acesso";
-import { definirDaPessoa, definirPadrao } from "./acoes";
+import { definirDaPessoa, definirPadrao, definirPagamento } from "./acoes";
 import { PainelDeDescontos } from "./painel";
 import type { PoliticaDeDesconto } from "./tipos";
 
@@ -49,6 +49,7 @@ export default async function DescontosPage() {
         politica={politica.data}
         definirPadrao={definirPadrao}
         definirDaPessoa={definirDaPessoa}
+        definirPagamento={definirPagamento}
       />
     </div>
   );

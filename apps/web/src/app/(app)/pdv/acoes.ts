@@ -119,6 +119,8 @@ export interface CupomRegistrado {
   readonly numero: string;
   readonly total: string;
   readonly troco: string;
+  /** Quanto do desconto veio da regra "no Pix ou no dinheiro". */
+  readonly descontoDePagamento?: string;
   readonly items: readonly {
     readonly description: string;
     readonly unitCode: string;
@@ -144,6 +146,8 @@ export async function fecharCupom(
     readonly payments: readonly { method: string; amount: string; authorization?: string }[];
     readonly discount?: string;
     readonly customerId?: string;
+    /** O cliente quis o desconto de pagamento da loja. */
+    readonly paymentDiscount?: boolean;
   },
 ): Promise<{ ok: true; cupom: CupomRegistrado } | EstadoDeFormulario> {
   if (cupom.items.length === 0) {
@@ -160,6 +164,7 @@ export async function fecharCupom(
       payments: cupom.payments,
       ...(cupom.discount ? { discount: cupom.discount } : {}),
       ...(cupom.customerId ? { customerId: cupom.customerId } : {}),
+      ...(cupom.paymentDiscount ? { paymentDiscount: true } : {}),
     },
   });
   if (!resultado.ok) return falha(resultado.error);

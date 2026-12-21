@@ -176,19 +176,27 @@ export class VendasDoModuloSalesParaLoja implements VendasDaLoja {
     // O nome vem do PDV, que foi o primeiro a precisar disso; o comportamento e
     // o mesmo, e duplicar o metodo com outro nome criaria dois caminhos para
     // concluir uma venda, que e o que este sistema existe para evitar.
-    const detalhe = await this.vendas.venderNoBalcao(ator, {
-      branchId: venda.branchId,
-      customerId: venda.customerId,
-      warehouseId: venda.warehouseId,
-      discount: venda.discount,
-      notes: venda.notes,
-      items: venda.items.map((i) => ({
-        productId: i.productId,
-        quantity: i.quantity,
-        unitPrice: i.unitPrice,
-        discount: i.discount,
-      })),
-    });
+    //
+    // `descontoJaCombinado`: o preco e o desconto vieram do canal, ja pagos pelo
+    // cliente. Quem aceita o pedido nao esta concedendo desconto, e conferir o
+    // limite DELE recusaria um pedido que a loja ja vendeu.
+    const detalhe = await this.vendas.venderNoBalcao(
+      ator,
+      {
+        branchId: venda.branchId,
+        customerId: venda.customerId,
+        warehouseId: venda.warehouseId,
+        discount: venda.discount,
+        notes: venda.notes,
+        items: venda.items.map((i) => ({
+          productId: i.productId,
+          quantity: i.quantity,
+          unitPrice: i.unitPrice,
+          discount: i.discount,
+        })),
+      },
+      { descontoJaCombinado: true },
+    );
 
     return {
       id: detalhe.id,

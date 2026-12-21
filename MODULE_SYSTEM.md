@@ -114,6 +114,11 @@ A regra que saiu daí:
    venda antes dos pagamentos: dinheiro na gaveta sem venda registrada é uma
    sobra que ninguém explica, e venda sem pagamento é uma pendência **visível**,
    que a conferência do turno aponta. Entre as duas, só a segunda é aceitável.
+   E, desde o desconto de pagamento, nem essa pendência nasce por pagamento
+   curto: o total depende do teto de cada produto, que só Vendas conhece, e o
+   PDV pede a Vendas uma **simulação** (`simularBalcao`, sem gravar) e confere
+   o pagamento contra ela antes de criar a venda. A conferência depois da venda
+   continua, como defesa.
 3. **O elo opcional falha sem derrubar o resto, e falha VISÍVEL.** A baixa do
    título é a última coisa, num `catch` que registra e segue: o `doctor`
    financeiro acha o título em aberto de uma venda paga. Recusar a venda porque

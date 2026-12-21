@@ -17,6 +17,12 @@ export interface ProdutoNoBalcao {
   readonly unitCode: string;
   readonly casasDaUnidade: number;
   readonly salePrice: string | null;
+  /**
+   * O teto de desconto do produto, para a PREVIA do desconto de pagamento na
+   * tela. Quem decide e Vendas; sem isto, a tela mostraria 10% numa peca com
+   * teto de 5%, e o Pix pago pela tela nao cobriria a venda.
+   */
+  readonly teto?: { readonly tipo: "percent" | "amount"; readonly valor: string } | null;
 }
 
 export interface CatalogoDoBalcao {
@@ -54,6 +60,22 @@ export interface VendaDoBalcao {
   readonly id: string;
   readonly numero: string;
   readonly total: string;
+  /** Quanto do desconto veio da regra "no Pix ou no dinheiro". */
+  readonly descontoDePagamento: string;
+}
+
+export interface PedidoDoBalcao {
+  readonly branchId: string;
+  readonly customerId: string;
+  readonly warehouseId: string;
+  readonly discount?: string | null;
+  readonly items: readonly ItemDoCupom[];
+}
+
+/** O cliente quis o desconto de pagamento da loja, e paga nestas formas. */
+export interface PagamentoComDesconto {
+  readonly comDesconto: boolean;
+  readonly formas: readonly string[];
 }
 
 export interface VendasDoBalcao {
@@ -66,14 +88,23 @@ export interface VendasDoBalcao {
    */
   venderNoBalcao(
     ator: { companyId: string; userId: string },
-    venda: {
-      readonly branchId: string;
-      readonly customerId: string;
-      readonly warehouseId: string;
-      readonly discount?: string | null;
-      readonly items: readonly ItemDoCupom[];
-    },
+    venda: PedidoDoBalcao,
+    pagamento?: PagamentoComDesconto,
   ): Promise<VendaDoBalcao>;
+
+  /**
+   * O total que `venderNoBalcao` daria, sem gravar nada.
+   *
+   * Para conferir o pagamento ANTES de a venda existir: o desconto de
+   * pagamento e o teto de cada produto sao calculados em Vendas, e um total
+   * calculado aqui (ou na tela) que divergisse deixaria a venda registrada e
+   * sem pagamento.
+   */
+  simularBalcao(
+    ator: { companyId: string; userId: string },
+    venda: PedidoDoBalcao,
+    pagamento?: PagamentoComDesconto,
+  ): Promise<{ readonly total: string; readonly descontoDePagamento: string }>;
 
   /** A venda, para o cupom e para a ficha do caixa. */
   detalhe(

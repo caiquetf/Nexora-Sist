@@ -133,6 +133,28 @@ em `user_company_access`, e não só o usuário: um limite para quem não é des
 empresa seria uma porta para o dia em que a pessoa entrasse nela. O dono não
 recebe limite — um gerente que pode configurar não trava o dono fora do caixa.
 
+### Desconto de pagamento
+
+"No dinheiro ou no Pix, 10%" é regra da **loja** (`sales:0007`), configurada
+na mesma tela: percentual e as formas em que vale. O balcão oferece, o cliente
+escolhe, e Vendas calcula — o PDV só diz "o cliente quis" e em que formas paga.
+
+- **Por linha**, e não no total: rateado no total, uma vela com teto de 0%
+  tiraria o desconto do cupom inteiro. Por linha, ela fica sem, e o resto tem os
+  10%. O valor entra no desconto de cada item (como a nota quer) e fica também
+  em `sales_orders.payment_discount`, para o cartão fidelidade saber, meses
+  depois, que aquela compra teve desconto de pagamento.
+- **Para baixo, no centavo**: o cliente paga no Pix o que a tela mostra, e meio
+  centavo de desconto daria um total que nenhuma forma paga exato.
+- **Conta no limite da pessoa**, mas passa inteiro mesmo para quem tem limite
+  menor: o que a pessoa ainda pode negociar é o que sobrar do limite.
+- Forma fora da regra (cartão, ou Pix com cartão) é recusada; a loja sem regra
+  configurada também.
+
+O pedido da **loja virtual** não passa pela conferência de limite
+(`descontoJaCombinado`): o preço e o desconto vieram do canal, já pagos, e quem
+aceita o pedido não está concedendo nada.
+
 ## Critério de saída da fase
 
 > O fluxo login → cadastrar cliente → cadastrar produto → criar venda → baixar

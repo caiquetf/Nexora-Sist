@@ -10,7 +10,8 @@ import {
   VENDAS_DO_BALCAO,
   type CatalogoDoBalcao,
   type EstoqueDoBalcao,
-  type ItemDoCupom,
+  type PagamentoComDesconto,
+  type PedidoDoBalcao,
   type ProdutoNoBalcao,
   type VendaDoBalcao,
   type VendasDoBalcao,
@@ -44,6 +45,8 @@ export class CatalogoDoRegistryParaBalcao implements CatalogoDoBalcao {
           unitCode: units.code,
           decimals: units.decimals,
           salePrice: products.salePrice,
+          maxDiscountPercent: products.maxDiscountPercent,
+          maxDiscountAmount: products.maxDiscountAmount,
         })
         .from(products)
         .innerJoin(units, eq(units.id, products.unitId))
@@ -82,6 +85,12 @@ export class CatalogoDoRegistryParaBalcao implements CatalogoDoBalcao {
         unitCode: l.unitCode,
         casasDaUnidade: l.decimals,
         salePrice: l.salePrice,
+        teto:
+          l.maxDiscountPercent !== null
+            ? { tipo: "percent" as const, valor: l.maxDiscountPercent }
+            : l.maxDiscountAmount !== null
+              ? { tipo: "amount" as const, valor: l.maxDiscountAmount }
+              : null,
       };
     });
   }
@@ -141,26 +150,14 @@ export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
 
   async venderNoBalcao(
     ator: { companyId: string; userId: string },
-    venda: {
-      branchId: string;
-      customerId: string;
-      warehouseId: string;
-      discount?: string | null;
-      items: readonly ItemDoCupom[];
-    },
+    venda: PedidoDoBalcao,
+    pagamento?: PagamentoComDesconto,
   ): Promise<VendaDoBalcao> {
-    const detalhe = await this.vendas.venderNoBalcao(ator, {
-      branchId: venda.branchId,
-      customerId: venda.customerId,
-      warehouseId: venda.warehouseId,
-      discount: venda.discount ?? "0",
-      items: venda.items.map((i) => ({
-        productId: i.productId,
-        quantity: i.quantity,
-        unitPrice: i.unitPrice ?? null,
-        discount: i.discount ?? null,
-      })),
-    });
+    const detalhe = await this.vendas.venderNoBalcao(
+      ator,
+      paraVendas(venda),
+      pagamento ? { pagamento } : {},
+    );
 
     return {
       id: detalhe.id,
@@ -168,7 +165,16 @@ export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
       // usa para identificar o documento, e e ele que sai impresso no cupom.
       numero: detalhe.orderNumber ?? detalhe.quoteNumber ?? detalhe.id,
       total: detalhe.total,
+      descontoDePagamento: detalhe.paymentDiscount,
     };
+  }
+
+  simularBalcao(
+    ator: { companyId: string; userId: string },
+    venda: PedidoDoBalcao,
+    pagamento?: PagamentoComDesconto,
+  ) {
+    return this.vendas.simularBalcao(ator, paraVendas(venda), pagamento ? { pagamento } : {});
   }
 
   async detalhe(ator: { companyId: string; userId: string }, saleId: string) {
@@ -208,3 +214,18 @@ export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
   exports: [CATALOGO_DO_BALCAO, ESTOQUE_DO_BALCAO, VENDAS_DO_BALCAO],
 })
 export class PontesDoBalcaoModule {}
+
+function paraVendas(venda: PedidoDoBalcao) {
+  return {
+    branchId: venda.branchId,
+    customerId: venda.customerId,
+    warehouseId: venda.warehouseId,
+    discount: venda.discount ?? "0",
+    items: venda.items.map((i) => ({
+      productId: i.productId,
+      quantity: i.quantity,
+      unitPrice: i.unitPrice ?? null,
+      discount: i.discount ?? null,
+    })),
+  };
+}

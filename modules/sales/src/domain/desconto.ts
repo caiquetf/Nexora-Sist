@@ -135,3 +135,63 @@ export function conferirDescontos(c: Conferencia): Resultado {
 
   return { ok: true, descontoTotal: paraTexto(total), sugerido: paraTexto(sugeridoTotal) };
 }
+
+/** Um centavo na escala do banco: o desconto de pagamento nao fraciona centavo. */
+const CENTAVO = UM / 100n;
+
+/**
+ * O desconto de pagamento de cada linha ("no Pix ou no dinheiro, 10%").
+ *
+ * POR LINHA, e nao no total, por causa do teto do produto: rateado no total,
+ * uma vela com teto de 0% tiraria o desconto do cupom inteiro. Por linha, a
+ * vela fica sem e o resto do cupom tem os 10%. E o fisco tambem quer o
+ * desconto rateado por item na nota.
+ *
+ * Arredondado para BAIXO, no centavo: o cliente paga no Pix o valor que a
+ * tela mostra, e meio centavo a mais de desconto viraria um total que nenhuma
+ * forma de pagamento consegue pagar exato.
+ *
+ * Calculado sobre o que sobra depois do desconto negociado (da linha e a parte
+ * do documento), e limitado ao que o teto ainda deixa.
+ */
+export function descontoDePagamentoPorLinha(
+  linhas: readonly LinhaParaConferir[],
+  descontoDoDocumento: string,
+  percentualDaLoja: string,
+): string[] {
+  const taxa = paraInteiro(percentualDaLoja);
+  const doc = paraInteiro(descontoDoDocumento);
+  const base = linhas.map((l) => {
+    const qtd = paraInteiro(l.quantity);
+    const preco = paraInteiro(l.unitPrice);
+    const sugerido = l.sugerido === null ? preco : paraInteiro(l.sugerido);
+    const abaixo = sugerido > preco ? vezes(sugerido - preco, qtd) : 0n;
+    return {
+      l,
+      qtd,
+      brutoSugerido: vezes(sugerido, qtd),
+      desconto: abaixo + paraInteiro(l.discount),
+      liquido: vezes(preco, qtd) - paraInteiro(l.discount),
+    };
+  });
+  const soma = base.reduce((s, x) => s + x.liquido, 0n);
+
+  return base.map((x) => {
+    // A parte do desconto do documento que cabe a esta linha, para CIMA: o
+    // erro de arredondamento fica contra o desconto de pagamento, nunca contra
+    // o teto.
+    const parte = soma > 0n ? (doc * x.liquido + soma - 1n) / soma : 0n;
+    const sobra = x.liquido - parte;
+    if (sobra <= 0n) return paraTexto(0n);
+    let valor = (sobra * taxa) / CEM;
+    if (x.l.teto) {
+      const teto =
+        x.l.teto.tipo === "amount"
+          ? vezes(paraInteiro(x.l.teto.valor), x.qtd)
+          : (x.brutoSugerido * paraInteiro(x.l.teto.valor)) / CEM;
+      const cabe = teto - x.desconto - parte;
+      if (valor > cabe) valor = cabe > 0n ? cabe : 0n;
+    }
+    return paraTexto((valor / CENTAVO) * CENTAVO);
+  });
+}

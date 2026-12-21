@@ -4,10 +4,12 @@ import { useRef, useState, useTransition } from "react";
 import { Aviso, Button, Field } from "../../../ui";
 import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
 import {
+  descontoDaLinhaEmCentavos,
   dinheiro,
   quantidadeLegivel,
   FORMAS_EM_ESPECIE,
   ROTULO_DA_FORMA,
+  type DescontoDePagamento,
   type ProdutoNoBalcao,
 } from "./tipos";
 import type { CupomRegistrado } from "./acoes";
@@ -21,6 +23,7 @@ type Fechar = (
   cupom: {
     readonly items: readonly { codigo: string; quantity: string; discount?: string }[];
     readonly payments: readonly { method: string; amount: string; authorization?: string }[];
+    readonly paymentDiscount?: boolean;
   },
 ) => Promise<{ ok: true; cupom: CupomRegistrado } | EstadoDeFormulario>;
 
@@ -76,12 +79,16 @@ export function Balcao({
   moeda,
   consultarProduto,
   fecharCupom,
+  descontoDePagamento = null,
 }: {
   readonly sessionId: string;
   readonly moeda: string;
   readonly consultarProduto: Consulta;
   readonly fecharCupom: Fechar;
+  /** A regra da loja ("no Pix ou no dinheiro, 10%"); null, o caixa nao oferece. */
+  readonly descontoDePagamento?: DescontoDePagamento | null;
 }) {
+  const [comDesconto, setComDesconto] = useState(false);
   const [linhas, setLinhas] = useState<readonly LinhaDoCupom[]>([]);
   const [pagamentos, setPagamentos] = useState<readonly LinhaDePagamento[]>([]);
   const [estado, setEstado] = useState<EstadoDeFormulario>({ ok: false });
@@ -92,11 +99,30 @@ export function Balcao({
   // `|| 0` na quantidade, como na linha: "1,5" digitado com vírgula vira `NaN`,
   // e `NaN` contamina o total, a falta e o troco de uma vez — a tela mostraria
   // "NaN" nos três e preencheria a primeira forma de pagamento com ele.
-  const total = linhas.reduce(
+  const bruto = linhas.reduce(
     (soma, l) =>
       soma + Math.round(centavos(l.produto.salePrice ?? "0") * (Number(l.quantity) || 0)),
     0,
   );
+  const percentual = descontoDePagamento ? Number(descontoDePagamento.percentual) : 0;
+  const desconto =
+    comDesconto && descontoDePagamento
+      ? linhas.reduce((soma, l) => {
+          const quantidade = Number(l.quantity) || 0;
+          const linha = Math.round(centavos(l.produto.salePrice ?? "0") * quantidade);
+          return soma + descontoDaLinhaEmCentavos(linha, quantidade, percentual, l.produto.teto);
+        }, 0)
+      : 0;
+  const total = bruto - desconto;
+  // Forma fora da regra com o desconto ligado: a API recusaria. Avisar aqui,
+  // antes do clique, poupa o cliente de esperar uma recusa.
+  const formaFora =
+    comDesconto && descontoDePagamento
+      ? pagamentos.find((p) => !descontoDePagamento.formas.includes(p.method))
+      : undefined;
+  const formasDaRegra = descontoDePagamento
+    ? descontoDePagamento.formas.map((f) => ROTULO_DA_FORMA[f] ?? f).join(" ou ")
+    : "";
   const pago = pagamentos.reduce((soma, p) => soma + centavos(p.amount), 0);
   const emDinheiro = pagamentos
     .filter((p) => FORMAS_EM_ESPECIE.includes(p.method))
@@ -157,6 +183,7 @@ export function Balcao({
       const resposta = await fecharCupom(sessionId, {
         items: linhas.map((l) => ({ codigo: l.codigo, quantity: l.quantity })),
         payments: pagamentos.map((p) => ({ method: p.method, amount: p.amount })),
+        ...(comDesconto ? { paymentDiscount: true } : {}),
       });
       if (!("cupom" in resposta)) {
         setEstado(resposta);
@@ -165,6 +192,7 @@ export function Balcao({
       setCupom(resposta.cupom);
       setLinhas([]);
       setPagamentos([]);
+      setComDesconto(false);
       setEstado({ ok: true, mensagem: `Venda ${resposta.cupom.numero} registrada.` });
     });
   }
@@ -287,6 +315,34 @@ export function Balcao({
           </Button>
         </div>
 
+        {descontoDePagamento ? (
+          <div className="flex flex-col gap-1 border-b border-border p-3">
+            <label className="flex min-h-11 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={comDesconto}
+                onChange={(e) => {
+                  const ligado = e.target.checked;
+                  setComDesconto(ligado);
+                  // A forma ja preenchida com o total antigo e corrigida: o
+                  // caso comum e uma forma so, e deixar o valor velho faria o
+                  // Pix ser pago a mais (e recusado: Pix nao tem troco).
+                  setPagamentos((atual) => (atual.length === 1 ? [] : atual));
+                }}
+              />
+              <span>
+                Desconto para {formasDaRegra} ({percentual.toLocaleString("pt-BR")}%)
+              </span>
+            </label>
+            {formaFora ? (
+              <p className="text-sm text-danger" role="alert">
+                Com o desconto, o cliente paga só em {formasDaRegra}. Troque{" "}
+                {ROTULO_DA_FORMA[formaFora.method] ?? formaFora.method} ou tire o desconto.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         {pagamentos.length === 0 ? (
           <p className="p-4 text-sm text-text-muted">Informe como o cliente pagou.</p>
         ) : (
@@ -346,6 +402,14 @@ export function Balcao({
 
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface p-4">
         <dl className="flex flex-wrap gap-6">
+          {desconto > 0 ? (
+            <div>
+              <dt className="text-sm text-text-muted">Desconto de pagamento</dt>
+              <dd className="text-2xl" aria-label="Desconto de pagamento">
+                − {dinheiro(deCentavos(desconto), moeda)}
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt className="text-sm text-text-muted">Total</dt>
             <dd className="text-2xl">{dinheiro(deCentavos(total), moeda)}</dd>
@@ -426,6 +490,12 @@ function Cupom({
         ))}
       </ul>
       <dl className="mt-3 flex flex-wrap gap-6">
+        {cupom.descontoDePagamento && Number(cupom.descontoDePagamento) > 0 ? (
+          <div>
+            <dt className="text-sm text-text-muted">Desconto de pagamento</dt>
+            <dd className="text-xl">− {dinheiro(cupom.descontoDePagamento, moeda)}</dd>
+          </div>
+        ) : null}
         <div>
           <dt className="text-sm text-text-muted">Total</dt>
           <dd className="text-xl">{dinheiro(cupom.total, moeda)}</dd>

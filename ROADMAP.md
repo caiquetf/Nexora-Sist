@@ -498,7 +498,7 @@ apareceu como está de verdade:
 | ------------------ | ----------- | ---- | ---------------------------------------------------------- |
 | `module-inventory` | 5,9%        | 60%  | não                                                        |
 | `module-finance`   | 7,1%        | 60%  | não                                                        |
-| `module-sales`     | 23,3%       | 60%  | em parte: limites de desconto                              |
+| `module-sales`     | 25,5%       | 60%  | em parte: limites e desconto de pagamento                  |
 | `module-registry`  | 52,5%       | 60%  | em parte: produto, característica, pacote, tabela de preço |
 | `api-kit`          | 50%         | 80%  | exercitado pelos testes da API                             |
 | `web`              | 62,3%       | 70%  | páginas de servidor ficam com o navegador                  |

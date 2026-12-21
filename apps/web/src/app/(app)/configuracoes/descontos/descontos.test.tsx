@@ -19,7 +19,7 @@ vi.mock("../../../../lib/acoes", async (original) => ({
 vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePath(...a) }));
 
 const { PainelDeDescontos } = await import("./painel");
-const { definirDaPessoa } = await import("./acoes");
+const { definirDaPessoa, definirPagamento } = await import("./acoes");
 import { tetoDoFormulario } from "../../produtos/teto";
 import type { PoliticaDeDesconto } from "./tipos";
 
@@ -27,6 +27,8 @@ const nada = vi.fn(async () => ({ ok: true }) as const);
 
 const POLITICA: PoliticaDeDesconto = {
   defaultLimitPercent: "5.0000",
+  paymentDiscountPercent: "10.0000",
+  paymentDiscountMethods: ["cash", "pix"],
   pessoas: [
     { userId: "u1", name: "Ana", email: "a@x", role: "owner", limitPercent: null, proprio: false },
     {
@@ -63,19 +65,83 @@ afterEach(() => {
 
 describe("a tela de descontos", () => {
   it("o dono aparece sem limite e sem formulario", () => {
-    render(<PainelDeDescontos politica={POLITICA} definirPadrao={nada} definirDaPessoa={nada} />);
+    render(
+      <PainelDeDescontos
+        politica={POLITICA}
+        definirPadrao={nada}
+        definirDaPessoa={nada}
+        definirPagamento={nada}
+      />,
+    );
     expect(screen.queryByLabelText("Limite de Ana")).toBeNull();
     expect(screen.getByLabelText("Limite de Bia")).toBeTruthy();
   });
 
   it("cada select abre no estado que a pessoa tem", () => {
-    render(<PainelDeDescontos politica={POLITICA} definirPadrao={nada} definirDaPessoa={nada} />);
+    render(
+      <PainelDeDescontos
+        politica={POLITICA}
+        definirPadrao={nada}
+        definirDaPessoa={nada}
+        definirPagamento={nada}
+      />,
+    );
     const valor = (nome: string) =>
       (screen.getByLabelText(`Limite de ${nome}`) as HTMLSelectElement).value;
     expect(valor("Bia")).toBe("padrao");
     expect(valor("Caio")).toBe("proprio");
     expect(valor("Duda")).toBe("livre");
     expect((screen.getByLabelText(/Desconto máximo/) as HTMLInputElement).value).toBe("5");
+  });
+});
+
+describe("o desconto de pagamento", () => {
+  it("abre com o percentual e as formas que a loja tem", () => {
+    render(
+      <PainelDeDescontos
+        politica={POLITICA}
+        definirPadrao={nada}
+        definirDaPessoa={nada}
+        definirPagamento={nada}
+      />,
+    );
+    expect((screen.getByLabelText(/^Desconto \(%\)/) as HTMLInputElement).value).toBe("10");
+    const marcada = (nome: string) => (screen.getByLabelText(nome) as HTMLInputElement).checked;
+    expect(marcada("Dinheiro")).toBe(true);
+    expect(marcada("Pix")).toBe(true);
+    expect(marcada("Crédito")).toBe(false);
+  });
+
+  it("manda todas as formas marcadas", async () => {
+    chamarApi.mockResolvedValueOnce({ ok: true, data: {} });
+    const f = new FormData();
+    f.set("paymentDiscountPercent", "10");
+    f.append("paymentDiscountMethods", "cash");
+    f.append("paymentDiscountMethods", "pix");
+    const r = await definirPagamento({ ok: true }, f);
+    expect(r.ok).toBe(true);
+    expect(chamarApi).toHaveBeenCalledWith(
+      "/sales/discount-policy/payment",
+      expect.objectContaining({
+        method: "PUT",
+        body: { paymentDiscountPercent: "10", paymentDiscountMethods: ["cash", "pix"] },
+      }),
+    );
+  });
+
+  it("a recusa da API volta para a tela", async () => {
+    chamarApi.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "VALIDATION_FAILED",
+        message: "escolha ao menos uma forma",
+        details: [],
+        traceId: "t",
+      },
+    });
+    const f = new FormData();
+    f.set("paymentDiscountPercent", "10");
+    expect((await definirPagamento({ ok: true }, f)).ok).toBe(false);
   });
 });
 

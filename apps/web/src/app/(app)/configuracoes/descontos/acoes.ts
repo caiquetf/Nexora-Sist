@@ -27,6 +27,24 @@ export async function definirPadrao(
   return { ok: true, mensagem: "Limite padrão gravado. Vale para quem não tem limite próprio." };
 }
 
+/** O desconto de pagamento da loja: percentual e as formas marcadas. */
+export async function definirPagamento(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const formas = dados.getAll("paymentDiscountMethods").filter((v) => typeof v === "string");
+  const resultado = await chamarApi("/sales/discount-policy/payment", {
+    method: "PUT",
+    body: {
+      paymentDiscountPercent: texto(dados, "paymentDiscountPercent"),
+      paymentDiscountMethods: formas,
+    },
+  });
+  if (!resultado.ok) return falha(resultado.error);
+  revalidatePath("/configuracoes/descontos");
+  return { ok: true, mensagem: "Desconto de pagamento gravado. O caixa já oferece." };
+}
+
 /**
  * O limite de uma pessoa. `modo`: "padrao" volta ao da loja, "livre" e sem
  * limite, "proprio" grava o percentual digitado.

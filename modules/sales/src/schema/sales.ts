@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   date,
   index,
@@ -68,6 +69,8 @@ export const orders = pgTable(
     expectedDate: date("expected_date"),
     /** Soma dos sinais menos as devolucoes. So o GATILHO escreve (migration 0005). */
     depositTotal: money("deposit_total").notNull().default("0"),
+    /** Quanto do desconto dos itens veio da regra de pagamento (Pix/dinheiro). */
+    paymentDiscount: money("payment_discount").notNull().default("0"),
     ...auditColumns,
   },
   (t) => [
@@ -166,6 +169,14 @@ export const discountPolicy = pgTable("sales_discount_policy", {
   defaultLimitPercent: numeric("default_limit_percent", { precision: 9, scale: 4 })
     .notNull()
     .default("0"),
+  /** "No dinheiro ou no Pix, 10%": regra da loja, oferecida no balcao. */
+  paymentDiscountPercent: numeric("payment_discount_percent", { precision: 9, scale: 4 })
+    .notNull()
+    .default("0"),
+  paymentDiscountMethods: text("payment_discount_methods")
+    .array()
+    .notNull()
+    .default(sql`ARRAY['cash', 'pix']::text[]`),
   ...auditColumns,
 });
 

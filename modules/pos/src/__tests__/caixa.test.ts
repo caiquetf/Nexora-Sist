@@ -71,13 +71,7 @@ describe("o turno de caixa", () => {
       venda: { readonly discount?: string | null; readonly items: readonly ItemDoCupom[] },
     ): Promise<VendaDoBalcao> {
       if (this.recusar) throw new Error("estoque insuficiente");
-      // O total sai dos precos do CATALOGO, como no modulo de Vendas: um total
-      // que viesse do cupom faria o teste concordar com o proprio erro.
-      const bruto = venda.items.reduce((soma, item) => {
-        const preco = Number(item.unitPrice ?? "0");
-        return soma + preco * Number(item.quantity) - Number(item.discount ?? "0");
-      }, 0);
-      const total = (bruto - Number(venda.discount ?? "0")).toFixed(2);
+      const total = this.totalDe(venda);
       const registro = {
         id: uuidv7(),
         numero: `PED-${this.vendidas.length + 1}`,
@@ -100,7 +94,34 @@ describe("o turno de caixa", () => {
       `);
 
       this.vendidas.push(registro);
-      return { id: registro.id, numero: registro.numero, total: registro.total };
+      return {
+        id: registro.id,
+        numero: registro.numero,
+        total: registro.total,
+        descontoDePagamento: "0",
+      };
+    }
+
+    async simularBalcao(
+      _ator: { companyId: string; userId: string },
+      venda: { readonly discount?: string | null; readonly items: readonly ItemDoCupom[] },
+    ) {
+      return { total: this.totalDe(venda), descontoDePagamento: "0" };
+    }
+
+    /**
+     * O total sai dos precos do CATALOGO, como no modulo de Vendas: um total
+     * que viesse do cupom faria o teste concordar com o proprio erro.
+     */
+    private totalDe(venda: {
+      readonly discount?: string | null;
+      readonly items: readonly ItemDoCupom[];
+    }): string {
+      const bruto = venda.items.reduce((soma, item) => {
+        const preco = Number(item.unitPrice ?? "0");
+        return soma + preco * Number(item.quantity) - Number(item.discount ?? "0");
+      }, 0);
+      return (bruto - Number(venda.discount ?? "0")).toFixed(2);
     }
 
     async detalhe(_ator: { companyId: string; userId: string }, saleId: string) {
@@ -365,7 +386,7 @@ describe("o turno de caixa", () => {
     expect(comTroco[0]!.changeAmount).toBe("2.000000");
   });
 
-  it("recusa o cupom que o pagamento não cobre, e diz que a venda ficou sem pagamento", async () => {
+  it("recusa o cupom que o pagamento não cobre ANTES de a venda existir", async () => {
     const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50.00" });
 
     await expect(
@@ -373,12 +394,13 @@ describe("o turno de caixa", () => {
         items: [{ codigo: "7891000100103", quantity: "2" }],
         payments: [{ method: "cash", amount: "5.00" }],
       }),
-    ).rejects.toThrow(/faltam 2\.000000/);
+    ).rejects.toThrow(/faltam 2\.000000\. Nada foi registrado/);
 
-    // A venda EXISTE - e a mensagem diz isso. Dinheiro na gaveta sem venda
-    // seria a sobra que ninguem explica; venda sem pagamento e uma pendencia
-    // visivel, que a conferencia do turno aponta.
-    expect(vendas.vendidas).toHaveLength(1);
+    // Antes, a venda nascia e ficava sem pagamento - uma pendencia visivel, mas
+    // uma pendencia. Com o desconto de pagamento o total do balcao passou a
+    // depender do teto de cada produto, e a conferencia foi para ANTES: o
+    // total vem da simulacao em Vendas, e nada e gravado se nao fecha.
+    expect(vendas.vendidas).toHaveLength(0);
     const linhas = await admin.select().from(payments).where(eq(payments.sessionId, sessao.id));
     expect(linhas).toHaveLength(0);
   });
@@ -396,13 +418,14 @@ describe("o turno de caixa", () => {
     ).rejects.toThrow(/não devolvem troco/);
 
     // 400 com a frase, e nao 500: o `RangeError` do dominio nao chega cru a
-    // borda HTTP. E a mensagem diz que a venda existe, porque ela existe.
+    // borda HTTP. E nada foi gravado: a conferencia vem antes da venda.
     await expect(
       servico.vender(ator, sessao.id, {
         items: [{ codigo: "7891000100103", quantity: "1" }],
         payments: [{ method: "credit", amount: "50.00" }],
       }),
     ).rejects.toMatchObject({ status: 400 });
+    expect(vendas.vendidas).toHaveLength(0);
 
     const linhas = await admin.select().from(payments).where(eq(payments.sessionId, sessao.id));
     expect(linhas).toHaveLength(0);

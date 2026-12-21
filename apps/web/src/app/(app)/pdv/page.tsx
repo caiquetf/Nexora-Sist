@@ -31,11 +31,20 @@ export default async function PdvPage({
   const params = await searchParams;
   const escolhido = primeiro(params.terminal) ?? "";
 
-  const [sessao, terminais, empresa] = await Promise.all([
+  const [sessao, terminais, empresa, regra] = await Promise.all([
     exigirSessao(),
     chamarApi<readonly TerminalResumo[]>("/pos/terminals"),
     chamarApi<CompanySummary>("/companies/current"),
+    chamarApi<{ paymentDiscountPercent: string; paymentDiscountMethods: string[] }>(
+      "/sales/discount-policy/me",
+    ),
   ]);
+  // Sem a regra (ou sem acesso a ela), o caixa nao oferece o desconto: e o
+  // lado seguro, e a API decide de qualquer forma.
+  const descontoDePagamento =
+    regra.ok && Number(regra.data.paymentDiscountPercent) > 0
+      ? { percentual: regra.data.paymentDiscountPercent, formas: regra.data.paymentDiscountMethods }
+      : null;
 
   if (!terminais.ok) {
     return (
@@ -140,6 +149,7 @@ export default async function PdvPage({
               moeda={moeda}
               consultarProduto={consultarProduto}
               fecharCupom={fecharCupom}
+              descontoDePagamento={descontoDePagamento}
             />
           ) : (
             <p className="rounded-lg border border-border bg-surface p-4">

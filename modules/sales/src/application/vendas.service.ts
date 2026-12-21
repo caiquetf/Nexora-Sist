@@ -42,7 +42,7 @@ import {
   orderItems,
   orders,
 } from "../schema/sales.js";
-import { conferirDescontos } from "../domain/desconto.js";
+import { conferirDescontos, descontoDePagamentoPorLinha } from "../domain/desconto.js";
 import { saldoAPagar, sinaisPorDia, type FormaDoSinal } from "../domain/sinal.js";
 import {
   CATALOGO_PARA_VENDA,
@@ -84,6 +84,26 @@ export interface EntradaDeVenda {
   readonly items: readonly ItemDaVenda[];
 }
 
+export interface OpcoesDoBalcao {
+  /** Preco e desconto ja pagos pelo cliente fora daqui (pedido da loja virtual). */
+  readonly descontoJaCombinado?: boolean;
+  /** O cliente quis o desconto de pagamento, e paga nestas formas. */
+  readonly pagamento?: { readonly comDesconto: boolean; readonly formas: readonly string[] };
+}
+
+const NOMES_DAS_FORMAS: Readonly<Record<string, string>> = {
+  cash: "dinheiro",
+  pix: "Pix",
+  debit: "débito",
+  credit: "crédito",
+  voucher: "vale",
+  other: "outra forma",
+};
+
+function nomeDaForma(forma: string): string {
+  return NOMES_DAS_FORMAS[forma] ?? forma;
+}
+
 export interface SinalDaVenda {
   readonly id: string;
   readonly kind: "deposit" | "refund";
@@ -116,6 +136,8 @@ export interface VendaResumo {
   readonly expectedDate: string | null;
   /** Sinal recebido, liquido das devolucoes. */
   readonly depositTotal: string;
+  /** Parte do desconto dos itens que veio da regra de pagamento (Pix/dinheiro). */
+  readonly paymentDiscount: string;
 }
 
 export interface VendaDetalhe extends VendaResumo {
@@ -287,7 +309,106 @@ export class VendasService {
    * criasse venda concluida sem passar pelo caixa seria um caminho de baixar
    * estoque sem conferencia nenhuma.
    */
-  async venderNoBalcao(ator: Ator, entrada: EntradaDeVenda): Promise<VendaDetalhe> {
+  /**
+   * Os itens, o desconto de pagamento e os totais do balcao, SEM gravar nada.
+   *
+   * O caixa pergunta isto antes de vender, para conferir o pagamento contra o
+   * total real: conferido so depois, um Pix que nao cobre deixaria a venda
+   * registrada e sem pagamento, com o cliente na frente.
+   */
+  async simularBalcao(
+    ator: Ator,
+    entrada: EntradaDeVenda,
+    opcoes: OpcoesDoBalcao = {},
+  ): Promise<{ readonly total: string; readonly descontoDePagamento: string }> {
+    const cliente = await this.catalogo.cliente(ator.companyId, entrada.customerId);
+    if (!cliente) throw new NotFoundException("Cliente não encontrado nesta empresa.");
+    const { totais, descontoDePagamento } = await this.prepararBalcao(ator, entrada, opcoes);
+    return { total: totais.total, descontoDePagamento };
+  }
+
+  private async prepararBalcao(ator: Ator, entrada: EntradaDeVenda, opcoes: OpcoesDoBalcao) {
+    const montadas = await this.montarItens(ator, entrada.customerId, entrada.items);
+    const descontoDoDocumento = entrada.discount ?? "0";
+
+    let porLinha: readonly string[] = montadas.map(() => "0");
+    if (opcoes.pagamento?.comDesconto) {
+      const regra = await this.regraDePagamento(ator);
+      if (paraInteiro(regra.percentual) === 0n) {
+        throw new BadRequestException("A loja não tem desconto de pagamento configurado.");
+      }
+      const fora = opcoes.pagamento.formas.filter((f) => !regra.formas.includes(f));
+      if (opcoes.pagamento.formas.length === 0 || fora.length > 0) {
+        throw new BadRequestException(
+          `O desconto de pagamento vale só para ${regra.formas.map(nomeDaForma).join(" ou ")}: ` +
+            "tire o desconto ou receba tudo numa dessas formas.",
+        );
+      }
+      porLinha = descontoDePagamentoPorLinha(
+        montadas.map((l) => ({
+          descricao: l.description,
+          sugerido: l.sugerido,
+          unitPrice: l.unitPrice,
+          quantity: l.quantity,
+          discount: l.discount,
+          teto: l.teto,
+        })),
+        descontoDoDocumento,
+        regra.percentual,
+      );
+    }
+    const descontoDePagamento = somarDecimais(porLinha);
+
+    // O pedido da loja virtual chega com preco e desconto ja pagos pelo
+    // cliente no canal: quem aceita o pedido nao esta concedendo desconto, e o
+    // limite DELE nao se aplica.
+    if (!opcoes.descontoJaCombinado) {
+      await this.conferirDesconto(ator, montadas, descontoDoDocumento, descontoDePagamento);
+    }
+
+    // O desconto de pagamento entra no desconto de cada item DEPOIS da
+    // conferencia: a conferencia o recebe a parte, para conta-lo uma vez so.
+    const linhas = montadas.map((l, i) => {
+      const extra = porLinha[i]!;
+      if (paraInteiro(extra) === 0n) return l;
+      const discount = somarDecimais([l.discount, extra]);
+      return { ...l, discount, total: totalDoItem({ ...l, discount }) };
+    });
+    const totais = totaisDoDocumento(linhas, {
+      discount: descontoDoDocumento,
+      addition: entrada.addition ?? "0",
+      freight: entrada.freight ?? "0",
+    });
+    return { linhas, totais, descontoDePagamento };
+  }
+
+  /** O desconto de pagamento da loja. Sem politica gravada, nao ha. */
+  async regraDePagamento(
+    ator: Ator,
+  ): Promise<{ readonly percentual: string; readonly formas: readonly string[] }> {
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const [politica] = await tx
+          .select({
+            percentual: discountPolicy.paymentDiscountPercent,
+            formas: discountPolicy.paymentDiscountMethods,
+          })
+          .from(discountPolicy)
+          .where(eq(discountPolicy.companyId, ator.companyId))
+          .limit(1);
+        return politica ?? { percentual: "0", formas: ["cash", "pix"] };
+      },
+      ator.userId,
+    );
+  }
+
+  async venderNoBalcao(
+    ator: Ator,
+    entrada: EntradaDeVenda,
+    opcoes: OpcoesDoBalcao = {},
+  ): Promise<VendaDetalhe> {
     const cliente = await this.catalogo.cliente(ator.companyId, entrada.customerId);
     if (!cliente) throw new NotFoundException("Cliente não encontrado nesta empresa.");
     if (entrada.items.length === 0) {
@@ -297,13 +418,11 @@ export class VendasService {
       throw new BadRequestException("O balcão precisa saber de qual depósito a mercadoria sai.");
     }
 
-    const linhas = await this.montarItens(ator, entrada.customerId, entrada.items);
-    await this.conferirDesconto(ator, linhas, entrada.discount ?? "0");
-    const totais = totaisDoDocumento(linhas, {
-      discount: entrada.discount ?? "0",
-      addition: entrada.addition ?? "0",
-      freight: entrada.freight ?? "0",
-    });
+    const { linhas, totais, descontoDePagamento } = await this.prepararBalcao(
+      ator,
+      entrada,
+      opcoes,
+    );
     // Porta ANTES da transacao, sempre (CLAUDE.md, defeito 2).
     await this.exigirDeposito(ator, entrada.warehouseId);
 
@@ -347,6 +466,7 @@ export class VendasService {
           addition: totais.addition,
           freight: totais.freight,
           total: totais.total,
+          paymentDiscount: descontoDePagamento,
           commissionRate: entrada.commissionRate ?? null,
           // Congelada aqui, como em `mudarEstado`: mudar a regra de comissao
           // amanha nao reescreve o que ja foi pago.
@@ -711,6 +831,7 @@ export class VendasService {
           issuedAt: venda.issuedAt,
           expectedDate: venda.expectedDate,
           depositTotal: venda.depositTotal,
+          paymentDiscount: venda.paymentDiscount,
           saldoAPagar: saldoAPagar(venda.total, venda.depositTotal),
           sinais: sinais.map((d) => ({
             id: d.id,
@@ -937,6 +1058,7 @@ export class VendasService {
             issuedAt: l.issuedAt,
             expectedDate: l.expectedDate,
             depositTotal: l.depositTotal,
+            paymentDiscount: l.paymentDiscount,
           })),
         };
       },

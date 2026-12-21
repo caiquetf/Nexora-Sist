@@ -70,6 +70,38 @@ export interface ProdutoNoBalcao {
   readonly unitCode: string;
   readonly casasDaUnidade: number;
   readonly salePrice: string | null;
+  readonly teto?: { readonly tipo: "percent" | "amount"; readonly valor: string } | null;
+}
+
+/** O desconto de pagamento da loja, como o caixa o oferece. */
+export interface DescontoDePagamento {
+  readonly percentual: string;
+  readonly formas: readonly string[];
+}
+
+/**
+ * A PREVIA do desconto de pagamento de uma linha, em centavos.
+ *
+ * Mesma regra de Vendas: percentual da linha, para baixo no centavo, e nunca
+ * acima do teto do produto. E so previa - o total que vale vem da API, que
+ * confere o pagamento ANTES de gravar e diz o total certo se este divergir.
+ */
+export function descontoDaLinhaEmCentavos(
+  linhaEmCentavos: number,
+  quantidade: number,
+  percentual: number,
+  teto: ProdutoNoBalcao["teto"],
+): number {
+  if (!(linhaEmCentavos > 0) || !(percentual > 0)) return 0;
+  let valor = Math.floor((linhaEmCentavos * percentual) / 100 + 1e-9);
+  if (teto) {
+    const limite =
+      teto.tipo === "amount"
+        ? Math.round(Number(teto.valor) * 100 * quantidade)
+        : Math.floor((linhaEmCentavos * Number(teto.valor)) / 100 + 1e-9);
+    if (Number.isFinite(limite)) valor = Math.min(valor, Math.max(0, limite));
+  }
+  return valor;
 }
 
 export interface PreferenciasDoBalcao {

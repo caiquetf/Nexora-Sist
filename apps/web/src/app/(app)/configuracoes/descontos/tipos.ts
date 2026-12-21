@@ -11,6 +11,9 @@ export interface LimiteDaPessoa {
 
 export interface PoliticaDeDesconto {
   readonly defaultLimitPercent: string;
+  /** "No Pix ou no dinheiro, 10%": 0 e sem desconto de pagamento. */
+  readonly paymentDiscountPercent: string;
+  readonly paymentDiscountMethods: readonly string[];
   readonly pessoas: readonly LimiteDaPessoa[];
 }
 
@@ -22,3 +25,13 @@ export function rotuloDoLimite(limite: string | null): string {
     ? `${n.toLocaleString("pt-BR", { maximumFractionDigits: 4 })}%`
     : limite;
 }
+
+/** As formas em que o desconto de pagamento pode valer, na ordem da tela. */
+export const FORMAS_DO_DESCONTO = [
+  { valor: "cash", rotulo: "Dinheiro" },
+  { valor: "pix", rotulo: "Pix" },
+  { valor: "debit", rotulo: "Débito" },
+  { valor: "credit", rotulo: "Crédito" },
+  { valor: "voucher", rotulo: "Vale" },
+  { valor: "other", rotulo: "Outra" },
+] as const;

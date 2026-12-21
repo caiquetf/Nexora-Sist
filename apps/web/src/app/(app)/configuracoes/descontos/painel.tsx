@@ -4,7 +4,12 @@ import { useActionState } from "react";
 import { Aviso, Badge, Button, Field, useUltimaResposta } from "../../../../ui";
 import { ESTADO_INICIAL, type EstadoDeFormulario } from "../../../../lib/formulario";
 import { rotuloDePapel } from "../../../../lib/rotulos";
-import { rotuloDoLimite, type LimiteDaPessoa, type PoliticaDeDesconto } from "./tipos";
+import {
+  FORMAS_DO_DESCONTO,
+  rotuloDoLimite,
+  type LimiteDaPessoa,
+  type PoliticaDeDesconto,
+} from "./tipos";
 
 type Acao = (anterior: EstadoDeFormulario, dados: FormData) => Promise<EstadoDeFormulario>;
 
@@ -12,17 +17,23 @@ export function PainelDeDescontos({
   politica,
   definirPadrao,
   definirDaPessoa,
+  definirPagamento,
 }: {
   readonly politica: PoliticaDeDesconto;
   readonly definirPadrao: Acao;
   readonly definirDaPessoa: Acao;
+  readonly definirPagamento: Acao;
 }) {
+  const [estadoPagamento, acaoPagamento, gravandoPagamento] = useActionState(
+    definirPagamento,
+    ESTADO_INICIAL,
+  );
   const [estadoPadrao, acaoPadrao, gravandoPadrao] = useActionState(definirPadrao, ESTADO_INICIAL);
   const [estadoPessoa, acaoPessoa, gravandoPessoa] = useActionState(
     definirDaPessoa,
     ESTADO_INICIAL,
   );
-  const ultimo = useUltimaResposta(estadoPadrao, estadoPessoa);
+  const ultimo = useUltimaResposta(estadoPadrao, estadoPessoa, estadoPagamento);
 
   return (
     <div className="flex flex-col gap-6">
@@ -46,6 +57,48 @@ export function PainelDeDescontos({
           <Button type="submit" busy={gravandoPadrao}>
             Salvar
           </Button>
+        </form>
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
+        <h2 className="text-lg">Desconto de pagamento</h2>
+        <p className="text-sm text-text-muted">
+          A regra da loja para quem paga numa destas formas, por exemplo 10% no dinheiro ou no Pix.
+          O caixa oferece, e o cliente escolhe. Ele conta no limite de quem vende, mas passa inteiro
+          mesmo para quem tem limite menor. O teto de cada produto continua valendo. Zero desliga.
+        </p>
+        <form action={acaoPagamento} className="flex flex-col gap-3">
+          <Field
+            label="Desconto (%)"
+            name="paymentDiscountPercent"
+            inputMode="decimal"
+            required
+            defaultValue={String(Number(politica.paymentDiscountPercent))}
+            hint="Use ponto: 7.5"
+            error={estadoPagamento.campos?.paymentDiscountPercent}
+          />
+          <fieldset className="flex flex-wrap gap-4">
+            <legend className="mb-1 text-sm">Vale para</legend>
+            {FORMAS_DO_DESCONTO.map((f) => (
+              <label key={f.valor} className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="paymentDiscountMethods"
+                  value={f.valor}
+                  defaultChecked={politica.paymentDiscountMethods.includes(f.valor)}
+                />
+                {f.rotulo}
+              </label>
+            ))}
+          </fieldset>
+          {estadoPagamento.campos?.paymentDiscountMethods ? (
+            <p className="text-sm text-danger">{estadoPagamento.campos.paymentDiscountMethods}</p>
+          ) : null}
+          <div>
+            <Button type="submit" busy={gravandoPagamento}>
+              Salvar
+            </Button>
+          </div>
         </form>
       </section>
 

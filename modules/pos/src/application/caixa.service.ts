@@ -70,6 +70,8 @@ export interface PagamentoDaVenda {
 export interface EntradaDeVendaRapida {
   readonly customerId?: string | null;
   readonly discount?: string | null;
+  /** O cliente quis o desconto de pagamento da loja. */
+  readonly paymentDiscount?: boolean;
   readonly items: readonly ItemDaVendaRapida[];
   readonly payments: readonly PagamentoDaVenda[];
 }
@@ -120,6 +122,8 @@ export interface CupomDaVenda {
   readonly numero: string;
   readonly total: string;
   readonly troco: string;
+  /** Quanto do desconto veio da regra "no Pix ou no dinheiro". */
+  readonly descontoDePagamento: string;
   readonly items: readonly {
     readonly description: string;
     readonly unitCode: string;
@@ -348,8 +352,7 @@ export class CaixaService {
 
     const cliente = entrada.customerId ?? (await this.consumidor(ator));
 
-    // A venda PRIMEIRO. Se ela falhar, nada foi para a gaveta.
-    const venda = await this.vendas.venderNoBalcao(ator, {
+    const pedido = {
       branchId: sessao.branchId,
       customerId: cliente,
       warehouseId: terminal.warehouseId,
@@ -360,7 +363,36 @@ export class CaixaService {
         unitPrice: i.unitPrice,
         discount: i.discount,
       })),
-    });
+    };
+    const formas = entrada.payments.map((p) => ({ forma: p.method, valor: p.amount }));
+    const comDesconto = entrada.paymentDiscount
+      ? { comDesconto: true, formas: entrada.payments.map((p) => p.method) }
+      : undefined;
+
+    // O pagamento conferido contra o total REAL antes de a venda existir. O
+    // desconto de pagamento e o teto de cada produto sao calculados em Vendas,
+    // e a tela so mostra uma previa: um Pix pago pela previa, conferido so
+    // depois, deixaria a venda registrada e sem pagamento.
+    const previa = await this.vendas.simularBalcao(ator, pedido, comDesconto);
+    const faltaNaPrevia = faltaPagar(formas, previa.total);
+    if (paraInteiro(faltaNaPrevia) > 0n) {
+      throw new BadRequestException(
+        `O pagamento não cobre a venda: o total é ${previa.total} e faltam ${faltaNaPrevia}. Nada foi registrado.`,
+      );
+    }
+    try {
+      trocoDe(formas, previa.total);
+    } catch (erro) {
+      if (erro instanceof RangeError) {
+        throw new BadRequestException(
+          `${erro.message} O total é ${previa.total}. Nada foi registrado.`,
+        );
+      }
+      throw erro;
+    }
+
+    // A venda PRIMEIRO. Se ela falhar, nada foi para a gaveta.
+    const venda = await this.vendas.venderNoBalcao(ator, pedido, comDesconto);
 
     // O troco e o pagamento sao conferidos contra o total REAL da venda, e nao
     // contra o que a tela calculou: os precos vem do catalogo no servidor, e um
@@ -465,6 +497,7 @@ export class CaixaService {
       numero: venda.numero,
       total: venda.total,
       troco,
+      descontoDePagamento: venda.descontoDePagamento,
       items: detalhe?.items ?? [],
       pagamentos: entrada.payments.map((p) => ({ method: p.method, amount: p.amount })),
     };

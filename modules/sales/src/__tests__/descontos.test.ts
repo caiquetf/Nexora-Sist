@@ -153,4 +153,39 @@ describe("limites de desconto no banco", () => {
       false,
     );
   });
+  it("o desconto de pagamento: servico grava e le, e o banco recusa forma e percentual invalidos", async () => {
+    const servico = new DescontosService(db);
+    const ator = { companyId: acme, userId: daAcme };
+    expect((await servico.politica(ator)).paymentDiscountPercent).toBe("0");
+
+    const gravada = await servico.definirPagamento(ator, "10", ["cash", "pix"]);
+    expect(Number(gravada.paymentDiscountPercent)).toBe(10);
+    expect(gravada.paymentDiscountMethods).toEqual(["cash", "pix"]);
+    await servico.definirPagamento(ator, "5", ["pix"]);
+    expect((await servico.politica(ator)).paymentDiscountMethods).toEqual(["pix"]);
+
+    // Pelo dono das tabelas, por fora da aplicacao.
+    await recusa(
+      () =>
+        admin.execute(
+          sql`UPDATE sales_discount_policy SET payment_discount_methods = ARRAY['boleto'] WHERE company_id = ${acme}`,
+        ),
+      /pagamento_check/,
+    );
+    await recusa(
+      () =>
+        admin.execute(
+          sql`UPDATE sales_discount_policy SET payment_discount_percent = 100.01 WHERE company_id = ${acme}`,
+        ),
+      /pagamento_check/,
+    );
+    await recusa(
+      () =>
+        admin.execute(sql`
+          INSERT INTO sales_orders (id, company_id, branch_id, customer_id, salesperson_id, status,
+            payment_discount)
+          VALUES (${uuidv7()}, ${acme}, ${uuidv7()}, ${uuidv7()}, ${daAcme}, 'quote', -1)`),
+      /desconto_de_pagamento_check/,
+    );
+  });
 });

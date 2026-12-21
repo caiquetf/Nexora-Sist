@@ -1,6 +1,8 @@
 import { branches, companies, companyModules } from "@nexora/core";
+import { VendasService } from "@nexora/module-sales";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { VendasDoModuloSalesParaLoja } from "../loja/pontes.adapter";
 import { createHarness, seedUser, type Harness } from "./app.harness";
 
 const api = "/api/v1";
@@ -266,6 +268,43 @@ describe("limites de desconto", () => {
           });
       await editar().expect(403);
       await editar("15").expect(403);
+    });
+  });
+  describe("pedido da loja virtual", () => {
+    it("o desconto ja pago no canal nao esbarra no limite de quem aceita o pedido", async () => {
+      const deposito = await http()
+        .post(`${api}/inventory/warehouses`)
+        .set("Authorization", dono)
+        .send({ branchId, code: "LOJA", name: "Loja", isDefault: true })
+        .expect(201);
+      await http()
+        .post(`${api}/inventory/moves`)
+        .set("Authorization", dono)
+        .send({
+          warehouseId: deposito.body.id,
+          productId: terco,
+          kind: "in",
+          quantity: "10",
+          unitCost: "5",
+        })
+        .expect(201);
+
+      // O operador tem limite ZERO; o pedido veio da internet com 20% de
+      // desconto, ja pago. Aceitar nao e conceder.
+      const loja = new VendasDoModuloSalesParaLoja(h.app.get(VendasService));
+      const venda = await loja.venderDaLoja(
+        { companyId, userId: operador.userId },
+        {
+          branchId,
+          customerId: cliente,
+          warehouseId: deposito.body.id,
+          freight: "0",
+          discount: "2",
+          notes: null,
+          items: [{ productId: terco, quantity: "1", unitPrice: "8", discount: "0" }],
+        },
+      );
+      expect(venda.total).toBe("6.000000");
     });
   });
 });

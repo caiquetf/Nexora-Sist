@@ -10,8 +10,10 @@ import { DescontosService } from "../application/descontos.service.js";
 import { VendasService, type Ator } from "../application/vendas.service.js";
 import {
   defaultLimitSchema,
+  paymentDiscountSchema,
   userLimitSchema,
   type DefaultLimitInput,
+  type PaymentDiscountInput,
   type UserLimitInput,
 } from "./vendas.dto.js";
 
@@ -33,7 +35,17 @@ export class DescontosController {
   @Get("me")
   @RequiresPermission("sales.order.view")
   async meu(@Ctx() ctx: RequestContext) {
-    return { limitPercent: await this.vendas.limiteDe(ator(ctx)) };
+    // O desconto de pagamento vai junto: o balcao precisa dele para oferecer
+    // "no Pix ou no dinheiro, 10%", e ele vale para quem vende, seja quem for.
+    const [limite, pagamento] = await Promise.all([
+      this.vendas.limiteDe(ator(ctx)),
+      this.vendas.regraDePagamento(ator(ctx)),
+    ]);
+    return {
+      limitPercent: limite,
+      paymentDiscountPercent: pagamento.percentual,
+      paymentDiscountMethods: pagamento.formas,
+    };
   }
 
   @Get()
@@ -49,6 +61,19 @@ export class DescontosController {
     @Body(new ZodValidationPipe(defaultLimitSchema)) corpo: DefaultLimitInput,
   ) {
     return this.descontos.definirPadrao(ator(ctx), corpo.defaultLimitPercent);
+  }
+
+  @Put("payment")
+  @RequiresPermission("sales.discount.manage")
+  definirPagamento(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(paymentDiscountSchema)) corpo: PaymentDiscountInput,
+  ) {
+    return this.descontos.definirPagamento(
+      ator(ctx),
+      corpo.paymentDiscountPercent,
+      corpo.paymentDiscountMethods,
+    );
   }
 
   @Put("users/:userId")

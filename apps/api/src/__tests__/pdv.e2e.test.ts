@@ -271,7 +271,7 @@ describe("pdv, de ponta a ponta", () => {
     expect((await saldo()).quantity).toBe("100.000000");
   });
 
-  it("o pagamento que não cobre a venda é recusado, e a recusa diz o que ficou pendente", async () => {
+  it("o pagamento que não cobre a venda é recusado ANTES de a venda existir", async () => {
     const sessao = await abrir();
     const recusa = await request(h.app.getHttpServer())
       .post(`${api}/pos/sessions/${sessao.id}/sales`)
@@ -282,10 +282,10 @@ describe("pdv, de ponta a ponta", () => {
       })
       .expect(400);
     expect(recusa.body.message).toMatch(/faltam 2\.000000/);
-    // A venda EXISTE - e a mensagem diz isso. Dinheiro na gaveta sem venda
-    // seria a sobra que ninguem explica; venda sem pagamento e uma pendencia
-    // visivel, que a conferencia do turno aponta.
-    expect(recusa.body.message).toMatch(/foi registrada e está sem pagamento/);
+    // Antes a venda nascia e ficava sem pagamento. Agora o total vem de uma
+    // simulacao em Vendas, conferida antes: nada gravado, estoque intacto.
+    expect(recusa.body.message).toMatch(/Nada foi registrado/);
+    expect((await saldo()).quantity).toBe("100.000000");
   });
 
   it("recebimento de estoque insuficiente derruba a venda ANTES de a gaveta receber", async () => {
@@ -332,10 +332,10 @@ describe("pdv, de ponta a ponta", () => {
   });
 
   it("o balcão NÃO é a porta dos fundos do desconto", async () => {
-    // `sales.discount.grant` tem piso em GERENCIA, e quem opera o caixa tem
-    // `pos.sale.register` por padrao. Sem a conferencia na rota do PDV, o
-    // operador concederia pelo balcao o desconto que a rota de Vendas recusa -
-    // uma permissao com piso, contornada por outro modulo.
+    // Quem opera o caixa tem `pos.sale.register` por padrao, e limite de
+    // desconto zero enquanto o administrador nao der outro. Sem a conferencia
+    // na venda de balcao, o operador concederia pelo caixa o desconto que a
+    // rota de Vendas recusa - um limite contornado por outro modulo.
     const operador = await seedUser(h.db, { role: "operator", companyId });
     const entrada = await request(h.app.getHttpServer())
       .post(`${api}/auth/login`)
@@ -377,6 +377,133 @@ describe("pdv, de ponta a ponta", () => {
         payments: [{ method: "cash", amount: "2.50" }],
       })
       .expect(201);
+  });
+
+  describe("o desconto de pagamento (no Pix ou no dinheiro)", () => {
+    async function comoOperador(): Promise<string> {
+      const operador = await seedUser(h.db, { role: "operator", companyId });
+      const entrada = await request(h.app.getHttpServer())
+        .post(`${api}/auth/login`)
+        .send({ email: operador.email, password: operador.password })
+        .expect(200);
+      return `Bearer ${entrada.body.accessToken}`;
+    }
+
+    const regra = (percentual: string, formas: string[]) =>
+      request(h.app.getHttpServer())
+        .put(`${api}/sales/discount-policy/payment`)
+        .set("Authorization", auth)
+        .send({ paymentDiscountPercent: percentual, paymentDiscountMethods: formas });
+
+    const vender = (quem: string, sessao: string, corpo: Record<string, unknown>) =>
+      request(h.app.getHttpServer())
+        .post(`${api}/pos/sessions/${sessao}/sales`)
+        .set("Authorization", quem)
+        .send({ items: [{ codigo: "AGUA-500", quantity: "2" }], ...corpo });
+
+    async function vendasFeitas(): Promise<number> {
+      const { body } = await request(h.app.getHttpServer())
+        .get(`${api}/sales/orders`)
+        .set("Authorization", auth)
+        .expect(200);
+      return body.total;
+    }
+
+    it("vale para quem tem limite zero, e fica gravado separado no pedido", async () => {
+      await regra("10", ["cash", "pix"]).expect(200);
+      const operador = await comoOperador();
+      const sessao = await abrir();
+
+      // O operador ve a regra, para a tela oferecer.
+      const meu = await request(h.app.getHttpServer())
+        .get(`${api}/sales/discount-policy/me`)
+        .set("Authorization", operador)
+        .expect(200);
+      expect(Number(meu.body.paymentDiscountPercent)).toBe(10);
+      expect(meu.body.paymentDiscountMethods).toEqual(["cash", "pix"]);
+
+      // 2 x 3,50 = 7,00; no Pix, 6,30 exatos.
+      const cupom = await vender(operador, sessao.id, {
+        paymentDiscount: true,
+        payments: [{ method: "pix", amount: "6.30" }],
+      }).expect(201);
+      expect(cupom.body.total).toBe("6.300000");
+      expect(cupom.body.descontoDePagamento).toBe("0.700000");
+
+      const venda = await request(h.app.getHttpServer())
+        .get(`${api}/sales/orders/${cupom.body.saleId}`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(venda.body.paymentDiscount).toBe("0.700000");
+      expect(venda.body.items[0].discount).toBe("0.700000");
+
+      // Mas nada por cima: o limite dele e zero.
+      await vender(operador, sessao.id, {
+        paymentDiscount: true,
+        discount: "0.10",
+        payments: [{ method: "pix", amount: "6.20" }],
+      }).expect(403);
+    });
+
+    it("no cartao, misturado com cartao, ou sem a regra configurada, e recusado sem gravar", async () => {
+      const sessao = await abrir();
+      const semRegra = await vender(auth, sessao.id, {
+        paymentDiscount: true,
+        payments: [{ method: "cash", amount: "6.30" }],
+      }).expect(400);
+      expect(semRegra.body.message).toMatch(/não tem desconto de pagamento/);
+
+      await regra("10", ["cash", "pix"]).expect(200);
+      const cartao = await vender(auth, sessao.id, {
+        paymentDiscount: true,
+        payments: [{ method: "credit", amount: "6.30" }],
+      }).expect(400);
+      expect(cartao.body.message).toMatch(/dinheiro ou Pix/);
+      await vender(auth, sessao.id, {
+        paymentDiscount: true,
+        payments: [
+          { method: "pix", amount: "3.00" },
+          { method: "debit", amount: "3.30" },
+        ],
+      }).expect(400);
+      expect(await vendasFeitas()).toBe(0);
+    });
+
+    it("o teto do produto limita o desconto, e o Pix pago pela previa errada nao grava nada", async () => {
+      await regra("10", ["pix"]).expect(200);
+      await request(h.app.getHttpServer())
+        .patch(`${api}/registry/products/${produto}`)
+        .set("Authorization", auth)
+        .send({ maxDiscountPercent: "5" })
+        .expect(200);
+      const sessao = await abrir();
+
+      // A tela, sem saber do teto, mostraria 6,30. O total real e 6,65.
+      const errado = await vender(auth, sessao.id, {
+        paymentDiscount: true,
+        payments: [{ method: "pix", amount: "6.30" }],
+      }).expect(400);
+      expect(errado.body.message).toMatch(/total é 6\.650000.*Nada foi registrado/);
+      expect(await vendasFeitas()).toBe(0);
+
+      const certo = await vender(auth, sessao.id, {
+        paymentDiscount: true,
+        payments: [{ method: "pix", amount: "6.65" }],
+      }).expect(201);
+      expect(certo.body.descontoDePagamento).toBe("0.350000");
+    });
+
+    it("so quem configura descontos muda a regra, e percentual sem forma e recusado", async () => {
+      const operador = await comoOperador();
+      await request(h.app.getHttpServer())
+        .put(`${api}/sales/discount-policy/payment`)
+        .set("Authorization", operador)
+        .send({ paymentDiscountPercent: "50", paymentDiscountMethods: ["cash"] })
+        .expect(403);
+      await regra("10", []).expect(400);
+      await regra("0", []).expect(200);
+      await regra("10", ["boleto"]).expect(400);
+    });
   });
 
   it("sem o módulo ativo, o PDV responde 403 - e o menu não o oferece", async () => {

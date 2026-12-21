@@ -33,6 +33,9 @@ export interface LimiteDaPessoa {
 
 export interface PoliticaDeDesconto {
   readonly defaultLimitPercent: string;
+  /** "No dinheiro ou no Pix, 10%": 0 e sem desconto de pagamento. */
+  readonly paymentDiscountPercent: string;
+  readonly paymentDiscountMethods: readonly string[];
   readonly pessoas: readonly LimiteDaPessoa[];
 }
 
@@ -46,7 +49,11 @@ export class DescontosService {
       ator.companyId,
       async (tx) => {
         const [politica] = await tx
-          .select({ limite: discountPolicy.defaultLimitPercent })
+          .select({
+            limite: discountPolicy.defaultLimitPercent,
+            pagamento: discountPolicy.paymentDiscountPercent,
+            formas: discountPolicy.paymentDiscountMethods,
+          })
           .from(discountPolicy)
           .where(eq(discountPolicy.companyId, ator.companyId))
           .limit(1);
@@ -80,6 +87,8 @@ export class DescontosService {
 
         return {
           defaultLimitPercent: padrao,
+          paymentDiscountPercent: politica?.pagamento ?? "0",
+          paymentDiscountMethods: politica?.formas ?? ["cash", "pix"],
           pessoas: membros.map((m) => {
             const proprio = porPessoa.has(m.userId);
             return {
@@ -123,6 +132,56 @@ export class DescontosService {
           entityId: ator.companyId,
           before: { defaultLimitPercent: antes?.limite ?? "0" },
           after: { defaultLimitPercent: limite },
+        });
+      },
+      ator.userId,
+    );
+    return this.politica(ator);
+  }
+
+  /**
+   * O desconto de pagamento da loja: percentual e as formas em que vale.
+   *
+   * Regra da LOJA, e por isso configurada aqui, e nao no limite de cada um. Ela
+   * entra no limite de quem vende (o que sobra do limite e o que a pessoa ainda
+   * pode negociar), mas passa inteira mesmo para quem tem limite menor.
+   */
+  async definirPagamento(
+    ator: Ator,
+    percentual: string,
+    formas: readonly string[],
+  ): Promise<PoliticaDeDesconto> {
+    await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const [antes] = await tx
+          .select({
+            percentual: discountPolicy.paymentDiscountPercent,
+            formas: discountPolicy.paymentDiscountMethods,
+          })
+          .from(discountPolicy)
+          .where(eq(discountPolicy.companyId, ator.companyId))
+          .limit(1);
+        const valores = {
+          paymentDiscountPercent: percentual,
+          paymentDiscountMethods: [...formas],
+        };
+        await tx
+          .insert(discountPolicy)
+          .values({ companyId: ator.companyId, ...valores, createdBy: ator.userId })
+          .onConflictDoUpdate({
+            target: discountPolicy.companyId,
+            set: { ...valores, updatedBy: ator.userId },
+          });
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: "sales.discount_policy.payment",
+          entityType: "sales_discount_policy",
+          entityId: ator.companyId,
+          before: antes ?? { percentual: "0", formas: ["cash", "pix"] },
+          after: { percentual, formas },
         });
       },
       ator.userId,

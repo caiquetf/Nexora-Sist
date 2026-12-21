@@ -160,3 +160,69 @@ test("o código que não existe não vira linha no cupom", async ({ page }) => {
   await expect(page.locator('p[role="alert"]')).toContainText(/Nenhum produto com o código/);
   await expect(page.getByText("Bipe o primeiro produto")).toBeVisible();
 });
+
+test("o desconto de Pix configurado na tela chega ao caixa e ao cupom", async ({ page }) => {
+  const marca = Date.now().toString().slice(-6);
+  const sku = `PIX${marca}`;
+  const consumidor = `Consumidor Pix ${marca}`;
+
+  await entrar(page);
+  await garantirUnidade(page);
+  await garantirDeposito(page);
+  await criarConsumidor(page, consumidor);
+  await criarProdutoComSaldo(page, sku, `Vela votiva ${marca}`);
+
+  // A REGRA da loja, em Administracao > Descontos.
+  await page.goto("/configuracoes/descontos");
+  const regra = page.locator("form").filter({ hasText: "Vale para" });
+  await regra.getByLabel(/^Desconto \(%\)/).fill("10");
+  await regra.getByLabel("Dinheiro").check();
+  await regra.getByLabel("Pix").check();
+  await regra.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByRole("status")).toContainText("Desconto de pagamento gravado");
+
+  await page.goto("/pdv/terminais");
+  const terminal = page.locator("form").filter({ hasText: "Cadastrar terminal" });
+  await terminal.getByLabel(/^Código/).fill(`PX${marca}`);
+  await terminal.getByLabel(/^Nome/).fill(`Caixa Pix ${marca}`);
+  await terminal.getByLabel(/^Depósito/).selectOption({ index: 1 });
+  await terminal.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(terminal.getByRole("status")).toContainText("Terminal cadastrado");
+  const preferencia = page.locator("form").filter({ hasText: "Consumidor padrão" });
+  await preferencia.getByLabel(/^Cliente/).selectOption({ label: consumidor });
+  await preferencia.getByRole("button", { name: "Salvar" }).click();
+  await expect(preferencia.getByRole("status")).toContainText("Consumidor padrão definido");
+
+  // Com mais de um terminal na empresa, o caixa e escolhido pela URL.
+  await page.goto("/pdv");
+  await page.getByRole("link", { name: new RegExp(`Caixa Pix ${marca}`) }).click();
+  await page.getByLabel(/Fundo de troco/).fill("0");
+  await page.getByRole("button", { name: "Abrir caixa" }).click();
+  await expect(page.getByRole("heading", { name: new RegExp(`Caixa Pix ${marca}`) })).toBeVisible();
+
+  await page.getByLabel(/Código de barras/).fill(sku);
+  await page.getByLabel(/Código de barras/).press("Enter");
+  await expect(page.getByText(`Vela votiva ${marca}`)).toBeVisible();
+  await page.getByLabel(`Quantidade de Vela votiva ${marca}`).fill("2");
+
+  // 2 x 3,50 = 7,00; no Pix, 6,30.
+  await page.getByLabel(/Desconto para Dinheiro ou Pix \(10%\)/).check();
+  await expect(page.getByLabel("Desconto de pagamento")).toContainText("0,70");
+  await page.getByRole("button", { name: "Adicionar forma" }).click();
+  await page.getByLabel("Forma de pagamento").selectOption("pix");
+  await expect(page.getByLabel("Valor pago")).toHaveValue("6.30");
+  await page.getByRole("button", { name: "Finalizar venda" }).click();
+
+  const cupom = page.getByRole("region", { name: /^Venda PED/ });
+  await expect(cupom).toBeVisible();
+  // O total do cupom vem da API: se a previa da tela divergisse, a venda seria
+  // recusada antes de gravar, e o cupom nao apareceria.
+  await expect(cupom).toContainText("R$ 6,30");
+  await expect(cupom).toContainText("R$ 0,70");
+
+  // A regra volta a zero: as outras suites deste banco nao a esperam.
+  await page.goto("/configuracoes/descontos");
+  await regra.getByLabel(/^Desconto \(%\)/).fill("0");
+  await regra.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByRole("status")).toContainText("Desconto de pagamento gravado");
+});
