@@ -23,6 +23,17 @@ export function Navegacao({ itens }: { readonly itens: readonly ItemDeMenu[] }) 
 
   const grupos = agrupar(itens);
 
+  // So o item MAIS especifico fica marcado. Com prefixo simples, em
+  // /estoque/quebras o "Saldo" (/estoque) acendia junto com "Quebras", e a
+  // pessoa nao sabia em qual tela estava.
+  const marcado = grupos
+    .flatMap(([, doGrupo]) => doGrupo.map((i) => i.href))
+    .filter((href) => caminho === href || caminho.startsWith(`${href}/`))
+    .reduce<string | null>(
+      (melhor, href) => (!melhor || href.length > melhor.length ? href : melhor),
+      null,
+    );
+
   return (
     <>
       {/* Barra so de celular: o botao que abre a gaveta. */}
@@ -85,7 +96,7 @@ export function Navegacao({ itens }: { readonly itens: readonly ItemDeMenu[] }) 
               {grupo}
             </h2>
             {doGrupo.map((item) => {
-              const atual = caminho === item.href || caminho.startsWith(`${item.href}/`);
+              const atual = item.href === marcado;
               return (
                 <Link
                   key={item.key}

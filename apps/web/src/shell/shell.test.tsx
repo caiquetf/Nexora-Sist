@@ -50,6 +50,27 @@ describe("Navegação", () => {
     expect(screen.getByRole("link", { name: "Produtos" })).toHaveAttribute("aria-current", "page");
   });
 
+  it("marca so o item mais especifico, e nao o pai junto", () => {
+    // Em /estoque/quebras, "Saldo" (/estoque) acendia junto com "Quebras".
+    caminhoAtual.mockReturnValue("/estoque/quebras");
+    render(
+      <Navegacao
+        itens={[
+          { group: "Estoque", key: "saldo", href: "/estoque", label: "Saldo", order: 1 },
+          {
+            group: "Estoque",
+            key: "quebras",
+            href: "/estoque/quebras",
+            label: "Quebras",
+            order: 2,
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Quebras" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Saldo" })).not.toHaveAttribute("aria-current");
+  });
+
   it("a gaveta abre, anuncia o estado e fecha ao navegar", async () => {
     // Em 360px o menu nao pode dividir espaco com o conteudo. E fechar ao
     // navegar evita a gaveta cobrindo a pagina que a pessoa acabou de abrir.
