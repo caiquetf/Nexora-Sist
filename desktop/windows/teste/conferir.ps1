@@ -101,9 +101,14 @@ Write-Host "ok: arquivos herdam o acesso da pasta (administrador, servicos)"
 # texto vira 'false' e nao 'f' (diferente da saida do psql), dai o case.
 $env:PGPASSWORD = ((Get-Content C:\ProgramData\Nexora\config\nexora.env) | Where-Object { $_ -like "POSTGRES_SUPERUSER_PASSWORD=*" }).Split("=", 2)[1]
 $papeis = & "C:\Program Files\Nexora\pgsql\bin\psql.exe" -h 127.0.0.1 -p 43102 -U postgres -d nexora -At -c "select rolname||':'||case when rolsuper then 's' else 'n' end||':'||case when rolbypassrls then 's' else 'n' end from pg_roles where rolname like 'nexora%' order by 1"
+# O papel de backup e o UNICO com BYPASSRLS (o pg_dump erra sob RLS), e por
+# isso tem de ser so leitura: escrever em qualquer tabela seria contornar o
+# isolamento com o poder de alterar.
+$escreve = & "C:\Program Files\Nexora\pgsql\bin\psql.exe" -h 127.0.0.1 -p 43102 -U postgres -d nexora -At -c "select pg_has_role('nexora_backup','pg_read_all_data','member')::text || ':' || exists(select 1 from pg_tables t where t.schemaname='public' and has_table_privilege('nexora_backup', format('%I.%I', t.schemaname, t.tablename), 'INSERT,UPDATE,DELETE,TRUNCATE'))::text || ':' || pg_has_role('nexora_backup','pg_write_all_data','member')::text"
 Remove-Item Env:\PGPASSWORD
-if (($papeis -join ",") -ne "nexora_app:n:n,nexora_owner:n:n") { Falhar "papeis do banco: $papeis" }
-Write-Host "ok: nenhum papel da aplicacao contorna Row Level Security"
+if (($papeis -join ",") -ne "nexora_app:n:n,nexora_backup:n:s,nexora_owner:n:n") { Falhar "papeis do banco: $papeis" }
+if ($escreve -ne "true:false:false") { Falhar "o papel de backup nao e so leitura: $escreve" }
+Write-Host "ok: so o papel de backup contorna Row Level Security, e ele so le"
 
 # 7. O icone existe.
 if (-not (Test-Path "C:\Users\Public\Desktop\NEXORA.lnk")) { Falhar "atalho na area de trabalho" }
