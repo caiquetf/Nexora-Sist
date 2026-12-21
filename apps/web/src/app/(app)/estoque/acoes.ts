@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import {
   createMoveSchema,
   createWarehouseSchema,
+  lossSchema,
   openCountSchema,
   setLimitsSchema,
   transferSchema,
@@ -140,6 +141,38 @@ export async function transferir(
 
   revalidatePath("/estoque");
   return { ok: true, mensagem: "Transferência lançada nos dois depósitos." };
+}
+
+/**
+ * Quebra ou avaria: a peca saiu do estoque sem ser vendida.
+ *
+ * O custo NAO vai no corpo: e o banco que o fixa pelo custo medio do momento.
+ * Se a tela mandasse, quem lanca a quebra escolheria quanto ela custou.
+ */
+export async function registrarQuebra(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const produto = await produtoDoFormulario(dados);
+  if (!("id" in produto)) return produto;
+
+  const entrada = lossSchema.safeParse({
+    warehouseId: texto(dados, "warehouseId"),
+    productId: produto.id,
+    quantity: texto(dados, "quantity"),
+    reason: texto(dados, "reason"),
+  });
+  if (!entrada.success) return doZod(entrada.error);
+
+  const resultado = await chamarApi<{ saldoDepois: string }>("/inventory/losses", {
+    method: "POST",
+    body: entrada.data,
+  });
+  if (!resultado.ok) return falha(resultado.error);
+
+  revalidatePath("/estoque/quebras");
+  revalidatePath("/estoque");
+  return { ok: true, mensagem: `Quebra registrada. Saldo agora: ${resultado.data.saldoDepois}.` };
 }
 
 export async function criarDeposito(

@@ -10,6 +10,48 @@ export interface ProdutoResumo {
   readonly unitCode: string;
   readonly salePrice: string | null;
   readonly isActive: boolean;
+  /** O produto principal, quando este e uma variacao dele. */
+  readonly variantOf: string | null;
+}
+
+export interface ValorDeAtributo {
+  readonly id: string;
+  readonly value: string;
+  readonly isActive: boolean;
+  readonly productCount: number;
+}
+
+/** "Santo / devocao", "Material", "Tamanho" - com os valores dentro. */
+export interface Atributo {
+  readonly id: string;
+  readonly name: string;
+  readonly position: number;
+  readonly isActive: boolean;
+  readonly values: readonly ValorDeAtributo[];
+}
+
+export interface AtributoDoProduto {
+  readonly attributeId: string;
+  readonly attributeName: string;
+  readonly valueId: string;
+  readonly value: string;
+}
+
+export interface Variacao {
+  readonly id: string;
+  readonly sku: string;
+  readonly name: string;
+  readonly salePrice: string | null;
+  readonly isActive: boolean;
+  readonly isMain: boolean;
+}
+
+export interface PacoteDeSegmento {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly categories: number;
+  readonly attributes: readonly string[];
 }
 
 export interface UnidadeDoProduto {
@@ -31,6 +73,9 @@ export interface ProdutoDetalhe extends ProdutoResumo {
   readonly cest: string | null;
   readonly taxOrigin: string | null;
   readonly units: readonly UnidadeDoProduto[];
+  readonly attributes: readonly AtributoDoProduto[];
+  /** A familia inteira, principal incluido; vazia sem variacao. */
+  readonly variants: readonly Variacao[];
 }
 
 export interface PaginaDeProdutos {

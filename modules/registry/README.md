@@ -44,6 +44,35 @@ obstáculo comercial da venda. Idempotente pelo código do produto — rodar o m
 arquivo de novo atualiza, não duplica —, parcial com relatório linha a linha, e
 com **ensaio** que percorre o arquivo inteiro sem gravar nada.
 
+**Características (`registry_attributes`, `registry_attribute_values`).** Santo,
+material, tamanho, acabamento: o que distingue uma peça de outra numa loja de
+artigos religiosos, e que categoria sozinha não diz — a mesma imagem de São
+Bento é "Imagens" e também é "resina, 30 cm". O valor é uma **lista fechada por
+atributo**, e não texto livre no produto: "Resina", "resina" e "Resina " seriam
+três materiais no filtro. O formulário sugere os valores existentes e cria o que
+faltar; a unicidade é por `lower(valor)` no banco, e a criação concorrente usa
+`ON CONFLICT DO NOTHING` — ler-e-depois-gravar deixaria dois cliques criarem o
+mesmo valor duas vezes.
+
+O vínculo produto → valor carrega o **atributo na chave**
+(`(company_id, attribute_id, value_id)`): sem ele, um produto podia ter "Tamanho
+= Resina", com as duas linhas no escopo certo e a RLS aprovando as duas — a
+variante do defeito 1 do `CLAUDE.md`. Desativar um valor só o tira das
+sugestões; quem já o tem continua com ele.
+
+**Variações (`registry_products.variant_of`).** A mesma imagem em 20, 30 e 40
+cm são produtos **diferentes** — código, código de barras, preço e saldo
+próprios, porque é assim que se vende e se conta —, ligados a um principal. Um
+nível só: o gatilho `variant_check` recusa variação de variação e principal que
+vire variação, com `FOR UPDATE` no principal para que duas gravações simultâneas
+não montem a cadeia que cada uma sozinha recusaria.
+
+**Pacote do segmento (`src/domain/pacotes.ts`).** Categorias e características
+de partida para artigos religiosos, aplicadas por um botão em Características.
+Idempotente: aplicar de novo só acrescenta o que falta, e nunca renomeia nem
+apaga o que a loja já mudou. É dado de partida, e não regra: depois de aplicado,
+é cadastro da loja como qualquer outro.
+
 ## A busca de produto, e o que ela ensinou sobre RLS
 
 O catálogo tem uma coluna `search_text` — nome, código e código de barras

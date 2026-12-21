@@ -29,6 +29,7 @@ const TOM_DO_MOVIMENTO: Readonly<Record<string, BadgeTone>> = Object.freeze({
   out: "warning",
   transfer_out: "info",
   adjust_out: "warning",
+  loss: "danger",
 });
 
 export function Historico({

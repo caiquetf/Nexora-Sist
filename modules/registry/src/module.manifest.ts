@@ -94,6 +94,14 @@ export default defineModule({
         order: 30,
         permission: "registry.product.view",
       },
+      {
+        group: "Cadastros",
+        key: "registry.attributes",
+        href: "/atributos",
+        label: "Características",
+        order: 35,
+        permission: "registry.product.view",
+      },
     ],
   },
 

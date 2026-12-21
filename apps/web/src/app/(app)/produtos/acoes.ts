@@ -3,9 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
+  createAttributeSchema,
+  createAttributeValueSchema,
   createCategorySchema,
   createProductSchema,
   createUnitSchema,
+  updateAttributeValueSchema,
   updateCategorySchema,
   updateProductSchema,
 } from "@nexora/module-registry/contracts";
@@ -52,6 +55,18 @@ function unidadesAlternativas(dados: FormData) {
     .filter((u) => u.unitId.length > 0 && u.factor.length > 0);
 }
 
+/**
+ * Os atributos vem como listas paralelas, um par por atributo da ficha.
+ *
+ * O vazio VAI junto: e o que tira a caracteristica do produto, porque na
+ * edicao a lista substitui a anterior inteira.
+ */
+function atributosDoProduto(dados: FormData) {
+  const ids = dados.getAll("attributes.attributeId").map(String);
+  const valores = dados.getAll("attributes.value").map(String);
+  return ids.map((attributeId, i) => ({ attributeId, value: (valores[i] ?? "").trim() }));
+}
+
 function corpoDoProduto(dados: FormData) {
   return {
     sku: texto(dados, "sku"),
@@ -72,6 +87,8 @@ function corpoDoProduto(dados: FormData) {
     cest: texto(dados, "cest"),
     taxOrigin: texto(dados, "taxOrigin"),
     units: unidadesAlternativas(dados),
+    attributes: atributosDoProduto(dados),
+    variantOf: texto(dados, "variantOf"),
   };
 }
 
@@ -213,6 +230,106 @@ export async function criarUnidade(
   revalidatePath("/categorias");
   revalidatePath("/produtos");
   return { ok: true, mensagem: "Unidade criada." };
+}
+
+// --- Atributos ---------------------------------------------------------------
+
+/**
+ * Cria o atributo com os valores, um por linha. Vazio e repetido sao
+ * descartados no servidor, sem distinguir caixa.
+ */
+export async function criarAtributo(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const entrada = createAttributeSchema.safeParse({
+    name: texto(dados, "name"),
+    values: texto(dados, "values")
+      .split(/\r?\n/)
+      .map((v) => v.trim())
+      .filter((v) => v.length > 0),
+  });
+  if (!entrada.success) return doZod(entrada.error);
+
+  const resultado = await chamarApi("/registry/attributes", { method: "POST", body: entrada.data });
+  if (!resultado.ok) return falha(resultado.error);
+
+  revalidatePath("/atributos");
+  return { ok: true, mensagem: "Característica criada." };
+}
+
+export async function acrescentarValor(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const id = texto(dados, "attributeId");
+  if (!id) return falha(erroLocal("Atributo não informado."));
+  const entrada = createAttributeValueSchema.safeParse({ value: texto(dados, "value") });
+  if (!entrada.success) return doZod(entrada.error);
+
+  const resultado = await chamarApi(`/registry/attributes/${id}/values`, {
+    method: "POST",
+    body: entrada.data,
+  });
+  if (!resultado.ok) return falha(resultado.error);
+
+  revalidatePath("/atributos");
+  return { ok: true, mensagem: "Valor acrescentado." };
+}
+
+/**
+ * Renomeia ou liga/desliga um valor. Renomear corrige todos os produtos que o
+ * usam; desativar so tira o valor das sugestoes - quem ja o tem, continua.
+ */
+export async function alterarValor(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const atributo = texto(dados, "attributeId");
+  const valor = texto(dados, "valueId");
+  if (!atributo || !valor) return falha(erroLocal("Valor não informado."));
+  const ligar = texto(dados, "isActive");
+  const entrada = updateAttributeValueSchema.safeParse({
+    ...(texto(dados, "value") ? { value: texto(dados, "value") } : {}),
+    ...(ligar ? { isActive: ligar === "true" } : {}),
+  });
+  if (!entrada.success) return doZod(entrada.error);
+
+  const resultado = await chamarApi(`/registry/attributes/${atributo}/values/${valor}`, {
+    method: "PATCH",
+    body: entrada.data,
+  });
+  if (!resultado.ok) return falha(resultado.error);
+
+  revalidatePath("/atributos");
+  revalidatePath("/produtos");
+  return { ok: true, mensagem: "Valor atualizado." };
+}
+
+export async function aplicarPacote(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const id = texto(dados, "packId");
+  if (!/^[a-z0-9-]+$/.test(id)) return falha(erroLocal("Pacote não informado."));
+
+  const resultado = await chamarApi<{
+    categoriesCreated: number;
+    attributesCreated: number;
+    valuesCreated: number;
+  }>(`/registry/segment-packs/${id}/apply`, { method: "POST" });
+  if (!resultado.ok) return falha(resultado.error);
+
+  revalidatePath("/atributos");
+  revalidatePath("/categorias");
+  const r = resultado.data;
+  const nada = r.categoriesCreated + r.attributesCreated + r.valuesCreated === 0;
+  return {
+    ok: true,
+    mensagem: nada
+      ? "O pacote já estava aplicado: nada novo a acrescentar."
+      : `Pacote aplicado: ${r.categoriesCreated} categoria(s), ${r.attributesCreated} atributo(s) e ${r.valuesCreated} valor(es) novos.`,
+  };
 }
 
 function erroLocal(mensagem: string) {

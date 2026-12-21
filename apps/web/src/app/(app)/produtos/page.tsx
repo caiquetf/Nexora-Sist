@@ -6,7 +6,7 @@ import { exigirSessao, pode } from "../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../shell/sem-acesso";
 import { ListaDeProdutos } from "./lista";
 import { mensagemDeRecusa } from "./recusa";
-import type { CategoriaNaArvore, PaginaDeProdutos } from "./tipos";
+import type { Atributo, CategoriaNaArvore, PaginaDeProdutos } from "./tipos";
 
 export const metadata: Metadata = { title: "Produtos · NEXORA" };
 
@@ -19,20 +19,25 @@ export default async function ProdutosPage({
   const busca = primeiro(params.search) ?? "";
   const categoria = primeiro(params.categoryId) ?? "";
   const incluirInativos = primeiro(params.includeInactive) === "1";
+  // So um uuid vai para a API: e texto que veio da barra de endereco.
+  const valorBruto = primeiro(params.attributeValueId) ?? "";
+  const valorDeAtributo = /^[0-9a-f-]{36}$/i.test(valorBruto) ? valorBruto : "";
   const page = Math.max(1, Number.parseInt(primeiro(params.page) ?? "1", 10) || 1);
 
   const consulta = new URLSearchParams({ page: String(page) });
   if (busca) consulta.set("q", busca);
   if (categoria) consulta.set("categoryId", categoria);
   if (incluirInativos) consulta.set("includeInactive", "true");
+  if (valorDeAtributo) consulta.set("attributeValueId", valorDeAtributo);
 
   // Em paralelo: as tres leituras sao independentes, e serializa-las dobraria a
   // espera a toa.
-  const [sessao, lista, categorias, empresa] = await Promise.all([
+  const [sessao, lista, categorias, empresa, atributos] = await Promise.all([
     exigirSessao(),
     chamarApi<PaginaDeProdutos>(`/registry/products?${consulta.toString()}`),
     chamarApi<CategoriaNaArvore[]>("/registry/categories"),
     chamarApi<CompanySummary>("/companies/current"),
+    chamarApi<Atributo[]>("/registry/attributes"),
   ]);
 
   if (!lista.ok) {
@@ -86,6 +91,8 @@ export default async function ProdutosPage({
         // desenhado para atender mais de um cliente, e o mesmo codigo pode
         // rodar numa empresa que fatura noutra moeda.
         moeda={empresa.ok ? empresa.data.baseCurrency : "BRL"}
+        atributos={atributos.ok ? atributos.data : []}
+        valorDeAtributo={valorDeAtributo}
       />
     </div>
   );

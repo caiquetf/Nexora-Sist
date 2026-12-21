@@ -82,7 +82,32 @@ export const ROTULO_DE_MOVIMENTO: Readonly<Record<string, string>> = Object.free
   adjust_out: "Ajuste (−)",
   transfer_in: "Transferência (entrada)",
   transfer_out: "Transferência (saída)",
+  loss: "Quebra/avaria",
 });
+
+/** Uma linha do relatorio de quebras, como a API devolve. */
+export interface LinhaDeQuebra {
+  readonly id: string;
+  readonly occurredAt: string;
+  readonly productId: string;
+  readonly sku: string;
+  readonly productName: string;
+  readonly warehouseName: string;
+  readonly quantity: string;
+  readonly unitCost: string;
+  readonly total: string;
+  readonly reason: string;
+  readonly createdBy: string | null;
+  readonly reversed: boolean;
+}
+
+export interface RelatorioDeQuebras {
+  readonly from: string;
+  readonly to: string;
+  readonly items: readonly LinhaDeQuebra[];
+  readonly totalQuantity: string;
+  readonly totalCost: string;
+}
 
 export const ROTULO_DE_ORIGEM: Readonly<Record<string, string>> = Object.freeze({
   manual: "Manual",

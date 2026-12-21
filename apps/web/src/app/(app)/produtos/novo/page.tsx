@@ -5,17 +5,28 @@ import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
 import { Aviso } from "../../../../ui";
 import { criarProduto } from "../acoes";
 import { FormularioDeProduto } from "../formulario";
-import type { CategoriaNaArvore, UnidadeResumo } from "../tipos";
+import type { Atributo, CategoriaNaArvore, ProdutoDetalhe, UnidadeResumo } from "../tipos";
 
 export const metadata: Metadata = { title: "Novo produto · NEXORA" };
 
-export default async function NovoProdutoPage() {
+export default async function NovoProdutoPage({
+  searchParams,
+}: {
+  readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const sessao = await exigirSessao();
   if (!pode(sessao, "registry.product.manage")) notFound();
 
-  const [categorias, unidades] = await Promise.all([
+  // `?de=<id>`: nova variacao, com a ficha copiada daquele produto. Validado
+  // como uuid antes de ir para a URL da API - e texto que veio do navegador.
+  const de = (await searchParams).de;
+  const modeloId = typeof de === "string" && /^[0-9a-f-]{36}$/i.test(de) ? de : null;
+
+  const [categorias, unidades, atributos, modelo] = await Promise.all([
     chamarApi<CategoriaNaArvore[]>("/registry/categories"),
     chamarApi<UnidadeResumo[]>("/registry/units"),
+    chamarApi<Atributo[]>("/registry/attributes"),
+    modeloId ? chamarApi<ProdutoDetalhe>(`/registry/products/${modeloId}`) : null,
   ]);
 
   // Sem unidade nao ha produto: a unidade e obrigatoria, e um `<select>` vazio
@@ -40,8 +51,10 @@ export default async function NovoProdutoPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl">Novo produto</h1>
+      <h1 className="text-2xl">{modelo?.ok ? "Nova variação" : "Novo produto"}</h1>
       <FormularioDeProduto
+        {...(modelo?.ok ? { modelo: modelo.data } : {})}
+        atributos={atributos.ok ? atributos.data : []}
         categorias={categorias.ok ? categorias.data : []}
         unidades={unidades.ok ? unidades.data : []}
         acao={criarProduto}

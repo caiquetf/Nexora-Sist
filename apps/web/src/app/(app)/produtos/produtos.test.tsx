@@ -31,7 +31,15 @@ vi.mock("next/navigation", () => ({
 const { ListaDeProdutos } = await import("./lista");
 const { FormularioDeProduto } = await import("./formulario");
 const { ArvoreDeCategorias } = await import("../categorias/arvore");
-const { criarProduto, atualizarProduto, criarCategoria, moverCategoria } = await import("./acoes");
+const {
+  criarProduto,
+  atualizarProduto,
+  criarCategoria,
+  moverCategoria,
+  criarAtributo,
+  alterarValor,
+  aplicarPacote,
+} = await import("./acoes");
 import { caminhoDaCategoria } from "./tipos";
 import type { CategoriaNaArvore, ProdutoResumo, UnidadeResumo } from "./tipos";
 
@@ -70,6 +78,7 @@ const PRODUTO: ProdutoResumo = {
   unitCode: "UN",
   salePrice: "9.900000",
   isActive: true,
+  variantOf: null,
 };
 
 const nada = vi.fn(async () => ({ ok: true as const, mensagem: "" }));
@@ -375,5 +384,143 @@ function comUnidades(
     cest: null,
     taxOrigin: null,
     units: unidades,
+    attributes: [],
+    variants: [],
   };
 }
+
+describe("caracteristicas e variacoes", () => {
+  const SANTO = {
+    id: "a-santo",
+    name: "Santo / devoção",
+    position: 0,
+    isActive: true,
+    values: [
+      { id: "v-bento", value: "São Bento", isActive: true, productCount: 3 },
+      { id: "v-antigo", value: "Santo antigo", isActive: false, productCount: 1 },
+    ],
+  };
+
+  it("o filtro mantem o valor escolhido, mesmo desativado", () => {
+    // Sem a opcao, o seletor mostraria "Todas" com a lista filtrada - e a
+    // pessoa concluiria que o catalogo encolheu.
+    render(
+      <ListaDeProdutos
+        produtos={[PRODUTO]}
+        categorias={[BEBIDAS, REFRI]}
+        total={1}
+        page={1}
+        pageSize={25}
+        busca=""
+        categoria=""
+        incluirInativos={false}
+        podeGerenciar
+        moeda="BRL"
+        atributos={[SANTO]}
+        valorDeAtributo="v-antigo"
+      />,
+    );
+    const seletor = screen.getByLabelText("Característica") as HTMLSelectElement;
+    expect(seletor.value).toBe("v-antigo");
+  });
+
+  it("valor desativado nao e sugerido no filtro sem estar escolhido", () => {
+    render(
+      <ListaDeProdutos
+        produtos={[PRODUTO]}
+        categorias={[BEBIDAS, REFRI]}
+        total={1}
+        page={1}
+        pageSize={25}
+        busca=""
+        categoria=""
+        incluirInativos={false}
+        podeGerenciar
+        moeda="BRL"
+        atributos={[SANTO]}
+      />,
+    );
+    expect(screen.queryByRole("option", { name: "Santo antigo" })).toBeNull();
+    expect(screen.getByRole("option", { name: "São Bento" })).toBeTruthy();
+  });
+
+  it("o produto leva as caracteristicas e a variacao, e o vazio vai junto", async () => {
+    // O vazio e o que tira a caracteristica na edicao: omiti-lo deixaria o
+    // valor antigo gravado.
+    chamarApi.mockResolvedValueOnce({ ok: true, data: { id: "p-2" } });
+    const dados = new FormData();
+    dados.set("sku", "IMG-030");
+    dados.set("name", "Nossa Senhora Aparecida 30 cm");
+    dados.set("unitId", "01a01111-1111-7111-8111-111111111111");
+    dados.set("salePrice", "89.90");
+    dados.set("variantOf", "01a02222-2222-7222-8222-222222222222");
+    dados.append("attributes.attributeId", "01a03333-3333-7333-8333-333333333333");
+    dados.append("attributes.value", " Resina ");
+    dados.append("attributes.attributeId", "01a04444-4444-7444-8444-444444444444");
+    dados.append("attributes.value", "");
+
+    await criarProduto({ ok: true }, dados);
+
+    const corpo = (chamarApi.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    expect(corpo.variantOf).toBe("01a02222-2222-7222-8222-222222222222");
+    expect(corpo.attributes).toEqual([
+      { attributeId: "01a03333-3333-7333-8333-333333333333", value: "Resina" },
+      { attributeId: "01a04444-4444-7444-8444-444444444444", value: "" },
+    ]);
+  });
+
+  it("a caracteristica nova leva um valor por linha, sem linha vazia", async () => {
+    chamarApi.mockResolvedValueOnce({ ok: true, data: {} });
+    const dados = new FormData();
+    dados.set("name", "Tradição");
+    dados.set("values", "Católica\r\n\n  Ortodoxa  \n");
+
+    const estado = await criarAtributo({ ok: true }, dados);
+
+    expect(estado.ok).toBe(true);
+    expect(chamarApi).toHaveBeenCalledWith(
+      "/registry/attributes",
+      expect.objectContaining({
+        body: expect.objectContaining({ name: "Tradição", values: ["Católica", "Ortodoxa"] }),
+      }),
+    );
+  });
+
+  it("desativar valor manda isActive false, e nao o texto", async () => {
+    chamarApi.mockResolvedValueOnce({ ok: true, data: {} });
+    const dados = new FormData();
+    dados.set("attributeId", "a-santo");
+    dados.set("valueId", "v-bento");
+    dados.set("isActive", "false");
+
+    await alterarValor({ ok: true }, dados);
+
+    expect(chamarApi).toHaveBeenCalledWith("/registry/attributes/a-santo/values/v-bento", {
+      method: "PATCH",
+      body: { isActive: false },
+    });
+  });
+
+  it("pacote ja aplicado diz que nada mudou, em vez de comemorar", async () => {
+    chamarApi.mockResolvedValueOnce({
+      ok: true,
+      data: { categoriesCreated: 0, attributesCreated: 0, valuesCreated: 0 },
+    });
+    const dados = new FormData();
+    dados.set("packId", "artigos-religiosos");
+
+    const estado = await aplicarPacote({ ok: true }, dados);
+
+    expect(estado.mensagem).toContain("já estava aplicado");
+  });
+
+  it("pacote com id estranho nao vai a rede: vira caminho da URL", async () => {
+    const dados = new FormData();
+    dados.set("packId", "../companies");
+
+    const estado = await aplicarPacote({ ok: true }, dados);
+
+    expect(estado.ok).toBe(false);
+    expect(chamarApi).not.toHaveBeenCalled();
+  });
+});

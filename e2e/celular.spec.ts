@@ -37,6 +37,10 @@ const TELAS = [
   { nome: "estoque", caminho: "/estoque", precisaDeSessao: true },
   { nome: "depositos", caminho: "/estoque/depositos", precisaDeSessao: true },
   { nome: "inventario", caminho: "/estoque/contagem", precisaDeSessao: true },
+  // Artigos religiosos: a quebra e registrada na hora, com a peca lascada na
+  // mao e o telefone na outra; a caracteristica e consultada no balcao.
+  { nome: "quebras", caminho: "/estoque/quebras", precisaDeSessao: true },
+  { nome: "caracteristicas", caminho: "/atributos", precisaDeSessao: true },
   // Fase 7. Vender e o que mais acontece longe de uma mesa: o orcamento sai no
   // balcao, com o cliente esperando de pe do outro lado.
   { nome: "vendas", caminho: "/vendas", precisaDeSessao: true },

@@ -97,6 +97,26 @@ Fechar gera **um movimento de ajuste por divergência**, com a contagem como
 documento de origem. O critério de saída da fase não abre exceção para o
 inventário.
 
+## Quebra e avaria: saída com motivo e custo que ninguém escolhe
+
+Imagem que caiu, terço que arrebentou, peça que chegou lascada. É uma saída sem
+venda, e o tipo próprio (`loss`) existe para que o relatório de perda do mês
+seja uma consulta, e não uma garimpagem nas observações dos ajustes.
+
+- **O motivo é obrigatório no banco** (`CHECK`, três caracteres no mínimo):
+  quebra sem explicação é perda sem dono.
+- **O custo é fixado pelo gatilho** `custo_da_quebra`, pelo custo médio do saldo
+  no momento — e o que a chamada mandar é ignorado. Se quem lança escolhesse o
+  custo, o relatório de perda diria o que ele quisesse. É fato daquele dia: o
+  custo médio de amanhã não reescreve a quebra de hoje.
+- **Permissão de ajuste** (`inventory.move.adjust`, piso gerência): é um
+  movimento que tira mercadoria sem documento por trás.
+- `POST /inventory/moves` aceita só `in` e `out`. Antes aceitava qualquer tipo,
+  e um operador sem permissão de ajuste lançava `adjust_out` por ali.
+- O estorno de uma quebra é `adjust_in`. O relatório (`GET /inventory/losses`)
+  mostra a estornada marcada, sem somá-la, e volta a somar se o estorno for
+  estornado. As datas do período são de Brasília, e não do servidor.
+
 ## Critério de saída da fase
 
 > O saldo materializado é sempre igual à soma dos movimentos — provado por teste

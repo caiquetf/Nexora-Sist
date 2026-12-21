@@ -28,7 +28,7 @@ vi.mock("next/link", () => ({
 
 const { ListaDeSaldos } = await import("./lista");
 const { Lancamento } = await import("./lancamento");
-const { lancarMovimento, transferir, definirLimites } = await import("./acoes");
+const { lancarMovimento, transferir, definirLimites, registrarQuebra } = await import("./acoes");
 import type { DepositoResumo, LinhaDeSaldo } from "./tipos";
 
 const CD: DepositoResumo = {
@@ -307,5 +307,44 @@ describe("as acoes", () => {
     expect(estado.ok).toBe(true);
     expect(estado.mensagem).toContain("42.000000");
     expect(revalidatePath).toHaveBeenCalledWith("/estoque");
+  });
+});
+
+describe("a quebra", () => {
+  function quebra(): FormData {
+    const dados = new FormData();
+    dados.set("warehouseId", "01a01111-1111-7111-8111-111111111111");
+    dados.set("productId", "01a03333-3333-7333-8333-333333333333");
+    dados.set("quantity", "1");
+    dados.set("reason", "caiu da prateleira");
+    return dados;
+  }
+
+  it("sem motivo nao vai a rede: quebra sem explicacao e perda sem dono", async () => {
+    const dados = quebra();
+    dados.set("reason", "");
+
+    const estado = await registrarQuebra({ ok: true }, dados);
+
+    expect(estado.ok).toBe(false);
+    expect(estado.campos?.reason).toBeTruthy();
+    expect(chamarApi).not.toHaveBeenCalled();
+  });
+
+  it("nao manda custo: quem fixa e o banco, pelo custo medio", async () => {
+    // Se a tela mandasse o custo, quem lanca a quebra escolheria quanto ela
+    // valeu - e o relatorio de perda passaria a dizer o que ele quisesse.
+    chamarApi.mockResolvedValueOnce({ ok: true, data: { saldoDepois: "4.000000" } });
+    const dados = quebra();
+    dados.set("unitCost", "0.01");
+
+    const estado = await registrarQuebra({ ok: true }, dados);
+
+    expect(estado.ok).toBe(true);
+    expect(estado.mensagem).toContain("4.000000");
+    const corpo = (chamarApi.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    expect(chamarApi.mock.calls[0]?.[0]).toBe("/inventory/losses");
+    expect(corpo).not.toHaveProperty("unitCost");
+    expect(revalidatePath).toHaveBeenCalledWith("/estoque/quebras");
   });
 });

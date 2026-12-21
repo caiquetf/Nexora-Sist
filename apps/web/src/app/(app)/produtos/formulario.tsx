@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { Aviso, Button, Field } from "../../../ui";
+import { Aviso, Badge, Button, Field } from "../../../ui";
 import { ESTADO_INICIAL, comChave, type EstadoDeFormulario } from "../../../lib/formulario";
 import {
   ORIGENS,
   caminhoDaCategoria,
+  type Atributo,
   type CategoriaNaArvore,
   type ProdutoDetalhe,
   type UnidadeDoProduto,
@@ -22,29 +23,57 @@ import {
  */
 export function FormularioDeProduto({
   produto,
+  modelo,
   categorias,
   unidades,
+  atributos = [],
   acao,
 }: {
   readonly produto?: ProdutoDetalhe;
+  /**
+   * Nova variacao: a ficha nasce copiada deste produto, menos codigo e codigo
+   * de barras, e ligada ao principal da familia dele.
+   */
+  readonly modelo?: ProdutoDetalhe;
   readonly categorias: readonly CategoriaNaArvore[];
   readonly unidades: readonly UnidadeResumo[];
+  readonly atributos?: readonly Atributo[];
   readonly acao: (anterior: EstadoDeFormulario, dados: FormData) => Promise<EstadoDeFormulario>;
 }) {
   const [estado, enviar, enviando] = useActionState(acao, ESTADO_INICIAL);
   const edicao = produto !== undefined;
+  // O que preenche os campos: o proprio produto na edicao, o modelo na nova
+  // variacao. Codigo e codigo de barras nunca vem do modelo - sao o que
+  // distingue uma variacao da outra, e copia-los so geraria a recusa por
+  // codigo repetido no fim do formulario.
+  const base = produto ?? modelo;
+  const principal = produto ? produto.variantOf : modelo ? (modelo.variantOf ?? modelo.id) : null;
+  const valorAtual = (attributeId: string) =>
+    base?.attributes.find((a) => a.attributeId === attributeId)?.value ?? "";
+  // Atributo desativado so aparece se o produto ja tem valor nele: sumir com
+  // ele da ficha apagaria o valor na proxima gravacao, sem ninguem pedir.
+  const atributosNaFicha = atributos.filter((a) => a.isActive || valorAtual(a.id) !== "");
   // `comChave` e nao o indice: a linha e campo NAO controlado, e com
   // `key={indice}` remover a do meio deixa na tela o que a pessoa digitou na
   // linha seguinte - e o servico substitui a lista inteira, entao a unidade
   // apagada nao e a que ela removeu. Ver lib/formulario.ts.
   const [alternativas, definirAlternativas] = useState<
     readonly (UnidadeDoProduto & { readonly chave: string })[]
-  >(() => (produto?.units ?? []).map((u) => comChave(u)));
+  >(() => (base?.units ?? []).map((u) => comChave(u)));
 
   return (
     <form action={enviar} className="flex flex-col gap-6">
       <Aviso estado={estado} />
       {edicao ? <input type="hidden" name="productId" value={produto.id} /> : null}
+      {/* Enviado sempre, inclusive vazio na edicao: o vazio diz "nao e
+          variacao", e omitir o campo deixaria o vinculo como estava. */}
+      <input type="hidden" name="variantOf" value={principal ?? ""} />
+      {modelo ? (
+        <p className="rounded-md border border-border bg-background p-3 text-sm">
+          Nova variação de <strong>{modelo.name}</strong>. Mude o código, o que distingue esta
+          variação (o tamanho, por exemplo) e o preço.
+        </p>
+      ) : null}
 
       <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
         <h2 className="text-lg">Identificação</h2>
@@ -71,7 +100,7 @@ export function FormularioDeProduto({
           label="Nome"
           name="name"
           required
-          defaultValue={produto?.name ?? ""}
+          defaultValue={base?.name ?? ""}
           error={estado.campos?.name}
         />
         <div className="grid gap-4 sm:grid-cols-3">
@@ -80,7 +109,7 @@ export function FormularioDeProduto({
               <select
                 {...controle}
                 name="kind"
-                defaultValue={produto?.kind ?? "product"}
+                defaultValue={base?.kind ?? "product"}
                 className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
               >
                 <option value="product">Produto</option>
@@ -93,7 +122,7 @@ export function FormularioDeProduto({
               <select
                 {...controle}
                 name="categoryId"
-                defaultValue={produto?.categoryId ?? ""}
+                defaultValue={base?.categoryId ?? ""}
                 className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
               >
                 <option value="">Sem categoria</option>
@@ -110,7 +139,7 @@ export function FormularioDeProduto({
               <select
                 {...controle}
                 name="unitId"
-                defaultValue={produto?.unitId ?? unidades[0]?.id ?? ""}
+                defaultValue={base?.unitId ?? unidades[0]?.id ?? ""}
                 className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
               >
                 {unidades.map((u) => (
@@ -128,12 +157,46 @@ export function FormularioDeProduto({
               {...controle}
               name="description"
               rows={3}
-              defaultValue={produto?.description ?? ""}
+              defaultValue={base?.description ?? ""}
               className="w-full rounded-md border border-border-control bg-surface p-3"
             />
           )}
         </Field>
       </section>
+
+      {atributosNaFicha.length > 0 ? (
+        <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
+          <h2 className="text-lg">Características</h2>
+          <p className="text-sm text-text-muted">
+            Escolha da lista ou digite um valor novo: ele passa a valer para os outros produtos
+            também. Em branco, o produto fica sem aquela característica.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {atributosNaFicha.map((a, i) => (
+              <div key={a.id}>
+                <input type="hidden" name="attributes.attributeId" value={a.id} />
+                {/* Lista de sugestoes, e nao `<select>`: o santo que ainda nao
+                    esta cadastrado entra aqui mesmo, sem largar a ficha pela
+                    metade para cadastra-lo noutra tela. */}
+                <Field
+                  label={a.name}
+                  name="attributes.value"
+                  list={`atributo-${a.id}`}
+                  defaultValue={valorAtual(a.id)}
+                  error={estado.campos?.[`attributes.${i}.value`]}
+                />
+                <datalist id={`atributo-${a.id}`}>
+                  {a.values
+                    .filter((v) => v.isActive)
+                    .map((v) => (
+                      <option key={v.id} value={v.value} />
+                    ))}
+                </datalist>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
         <h2 className="text-lg">Preços</h2>
@@ -145,7 +208,7 @@ export function FormularioDeProduto({
             label="Preço de custo"
             name="costPrice"
             inputMode="decimal"
-            defaultValue={produto?.costPrice ?? ""}
+            defaultValue={base?.costPrice ?? ""}
             hint="Use ponto: 19.90"
             error={estado.campos?.costPrice}
           />
@@ -153,7 +216,7 @@ export function FormularioDeProduto({
             label="Preço de venda"
             name="salePrice"
             inputMode="decimal"
-            defaultValue={produto?.salePrice ?? ""}
+            defaultValue={base?.salePrice ?? ""}
             hint="Use ponto: 19.90"
             error={estado.campos?.salePrice}
           />
@@ -171,7 +234,7 @@ export function FormularioDeProduto({
             name="ncm"
             mono
             maxLength={10}
-            defaultValue={produto?.ncm ?? ""}
+            defaultValue={base?.ncm ?? ""}
             hint="8 dígitos"
             error={estado.campos?.ncm}
           />
@@ -180,7 +243,7 @@ export function FormularioDeProduto({
             name="cest"
             mono
             maxLength={9}
-            defaultValue={produto?.cest ?? ""}
+            defaultValue={base?.cest ?? ""}
             hint="7 dígitos"
             error={estado.campos?.cest}
           />
@@ -189,7 +252,7 @@ export function FormularioDeProduto({
               <select
                 {...controle}
                 name="taxOrigin"
-                defaultValue={produto?.taxOrigin ?? ""}
+                defaultValue={base?.taxOrigin ?? ""}
                 className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
               >
                 <option value="">Não informada</option>
@@ -214,31 +277,31 @@ export function FormularioDeProduto({
             label="Peso líquido (kg)"
             name="netWeight"
             inputMode="decimal"
-            defaultValue={produto?.netWeight ?? ""}
+            defaultValue={base?.netWeight ?? ""}
           />
           <Field
             label="Peso bruto (kg)"
             name="grossWeight"
             inputMode="decimal"
-            defaultValue={produto?.grossWeight ?? ""}
+            defaultValue={base?.grossWeight ?? ""}
           />
           <Field
             label="Largura (cm)"
             name="width"
             inputMode="decimal"
-            defaultValue={produto?.width ?? ""}
+            defaultValue={base?.width ?? ""}
           />
           <Field
             label="Altura (cm)"
             name="height"
             inputMode="decimal"
-            defaultValue={produto?.height ?? ""}
+            defaultValue={base?.height ?? ""}
           />
           <Field
             label="Profundidade (cm)"
             name="depthCm"
             inputMode="decimal"
-            defaultValue={produto?.depthCm ?? ""}
+            defaultValue={base?.depthCm ?? ""}
           />
         </div>
       </section>
@@ -321,6 +384,8 @@ export function FormularioDeProduto({
         ))}
       </section>
 
+      {edicao ? <FamiliaDeVariacoes produto={produto} /> : null}
+
       {edicao ? (
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -345,5 +410,55 @@ export function FormularioDeProduto({
         </Link>
       </div>
     </form>
+  );
+}
+
+/**
+ * As variacoes da mesma peca: "Imagem Aparecida" em 20, 30 e 40 cm.
+ *
+ * Cada uma e um produto inteiro - codigo, preco e saldo proprios -, e e assim
+ * que Estoque, Vendas e PDV as tratam. Aqui so se mostra que sao a mesma peca
+ * e se oferece o atalho para cadastrar mais uma ja preenchida.
+ */
+function FamiliaDeVariacoes({ produto }: { readonly produto: ProdutoDetalhe }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg">Variações</h2>
+        <Link
+          href={`/produtos/novo?de=${produto.id}`}
+          className="inline-flex min-h-9 items-center rounded-md border border-border-control px-3 text-sm font-semibold hover:bg-background"
+        >
+          Nova variação
+        </Link>
+      </div>
+      {produto.variants.length === 0 ? (
+        <p className="text-sm text-text-muted">
+          Este produto não tem variações. Use &quot;Nova variação&quot; para cadastrar a mesma peça
+          em outro tamanho ou acabamento, com código, preço e estoque próprios.
+        </p>
+      ) : (
+        <ul className="flex flex-col">
+          {produto.variants.map((v) => (
+            <li
+              key={v.id}
+              className="flex flex-wrap items-center gap-2 border-b border-border py-2 last:border-0"
+            >
+              <span className="font-mono text-xs">{v.sku}</span>
+              {v.id === produto.id ? (
+                <span className="font-medium">{v.name}</span>
+              ) : (
+                <Link href={`/produtos/${v.id}`} className="font-medium hover:underline">
+                  {v.name}
+                </Link>
+              )}
+              {v.isMain ? <Badge tone="info">principal</Badge> : null}
+              {v.id === produto.id ? <Badge tone="neutral">esta</Badge> : null}
+              {v.isActive ? null : <Badge tone="warning">inativo</Badge>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

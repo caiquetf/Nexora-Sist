@@ -7,6 +7,7 @@ import { Badge, Tabela, type Coluna } from "../../../ui";
 import {
   ROTULO_DE_TIPO,
   caminhoDaCategoria,
+  type Atributo,
   type CategoriaNaArvore,
   type ProdutoResumo,
 } from "./tipos";
@@ -29,6 +30,8 @@ export function ListaDeProdutos({
   incluirInativos,
   podeGerenciar,
   moeda,
+  atributos = [],
+  valorDeAtributo = "",
 }: {
   readonly produtos: readonly ProdutoResumo[];
   readonly categorias: readonly CategoriaNaArvore[];
@@ -40,6 +43,8 @@ export function ListaDeProdutos({
   readonly incluirInativos: boolean;
   readonly podeGerenciar: boolean;
   readonly moeda: string;
+  readonly atributos?: readonly Atributo[];
+  readonly valorDeAtributo?: string;
 }) {
   const router = useRouter();
   const caminho = usePathname();
@@ -106,7 +111,9 @@ export function ListaDeProdutos({
       linhas={produtos}
       chave={(p) => p.id}
       ocupado={carregando}
-      filtrada={busca.length > 0 || categoria.length > 0 || incluirInativos}
+      filtrada={
+        busca.length > 0 || categoria.length > 0 || incluirInativos || valorDeAtributo.length > 0
+      }
       vazio="Nenhum produto cadastrado ainda."
       vazioFiltrado="Nenhum produto corresponde a este filtro."
       filtros={
@@ -136,6 +143,34 @@ export function ListaDeProdutos({
               ))}
             </select>
           </label>
+          {atributos.length > 0 ? (
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-text-muted">Característica</span>
+              {/* Um campo so, agrupado por atributo: "Santo: Sao Bento" e
+                  "Material: Resina" na mesma lista, sem um filtro por
+                  atributo ocupando a tela do celular. */}
+              <select
+                name="attributeValueId"
+                defaultValue={valorDeAtributo}
+                className="min-h-11 max-w-60 rounded-md border border-border-control bg-surface px-3"
+              >
+                <option value="">Todas</option>
+                {atributos.map((a) => (
+                  <optgroup key={a.id} label={a.name}>
+                    {a.values
+                      // O valor do filtro atual fica, mesmo desativado: sem ele
+                      // o seletor mostraria "Todas" com a lista filtrada.
+                      .filter((v) => v.isActive || v.id === valorDeAtributo)
+                      .map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.value}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input
               type="checkbox"

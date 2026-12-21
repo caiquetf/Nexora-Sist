@@ -77,6 +77,14 @@ export default defineModule({
         order: 51,
         permission: "inventory.warehouse.manage",
       },
+      {
+        group: "Estoque",
+        key: "quebras",
+        href: "/estoque/quebras",
+        label: "Quebras",
+        order: 52,
+        permission: "inventory.balance.view",
+      },
     ],
   },
 
