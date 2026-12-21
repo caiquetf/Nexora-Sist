@@ -237,68 +237,100 @@ export class TitulosService {
     await withTenantTransaction(
       this.db,
       ator.companyId,
-      async (tx) => {
-        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
-        const titulo = await this.exigirTitulo(tx, ator, id, true);
-
-        if (titulo.status === "cancelled") {
-          throw new BadRequestException("Este título foi cancelado: não recebe baixa.");
-        }
-        const emAberto = paraInteiro(titulo.amount) - paraInteiro(titulo.settledAmount);
-        if (paraInteiro(entrada.amount) > emAberto) {
-          throw new BadRequestException(
-            `A baixa passa do título: restam ${paraTexto(emAberto)} em aberto.`,
-          );
-        }
-
-        const contas = await this.contasDaBaixa(tx, ator, titulo.accountId, entrada);
-        const pernas = pernasDaBaixa(titulo.kind as EspecieDoTitulo, contas, {
-          principal: entrada.amount,
-          desconto: entrada.discount,
-          juros: entrada.interest,
-        });
-
-        const entryId = await this.lancamentos.lancarNaTransacao(tx, ator, {
-          branchId: titulo.branchId,
-          entryDate: entrada.settlementDate,
-          memo: `Baixa do título ${titulo.number}`,
-          origin: "settlement",
-          referenceId: titulo.id,
-          lines: pernas.map((p) => ({
-            ...p,
-            partnerId: titulo.partnerId,
-            costCenterId: titulo.costCenterId,
-          })),
-        });
-
-        await escopo.insertInto(settlements, {
-          id: uuidv7(),
-          documentId: titulo.id,
-          kind: "settlement",
-          settlementDate: entrada.settlementDate,
-          amount: entrada.amount,
-          discount: entrada.discount ?? "0",
-          interest: entrada.interest ?? "0",
-          bankAccountId: entrada.bankAccountId ?? null,
-          entryId,
-          notes: entrada.notes ?? null,
-          createdBy: ator.userId,
-        });
-
-        await recordAudit(tx, {
-          companyId: ator.companyId,
-          userId: ator.userId,
-          action: "finance.document.settle",
-          entityType: "finance_document",
-          entityId: titulo.id,
-          after: { valor: entrada.amount, data: entrada.settlementDate },
-          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
-        });
-      },
+      async (tx) => this.baixarNaTransacao(tx, ator, id, entrada),
       ator.userId,
     );
 
     return this.detalhe(ator, id);
+  }
+
+  /**
+   * Emite o titulo e ja baixa parte dele, numa transacao so.
+   *
+   * O caso e o sinal de encomenda: a venda sai com parte paga antes. Emitir e
+   * baixar em transacoes separadas deixaria uma janela em que o titulo existe
+   * cheio - e se a baixa falhasse, a retomada acharia o titulo ja emitido e
+   * nao completaria, cobrando do cliente o que ele ja pagou.
+   */
+  async emitirComBaixas(
+    ator: Ator,
+    entrada: EntradaDeTitulo,
+    baixas: readonly EntradaDeBaixa[],
+  ): Promise<string> {
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const id = await this.emitirNaTransacao(tx, ator, entrada);
+        for (const baixa of baixas) await this.baixarNaTransacao(tx, ator, id, baixa);
+        return id;
+      },
+      ator.userId,
+    );
+  }
+
+  private async baixarNaTransacao(
+    tx: Executor,
+    ator: Ator,
+    id: string,
+    entrada: EntradaDeBaixa,
+  ): Promise<void> {
+    const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+    const titulo = await this.exigirTitulo(tx, ator, id, true);
+
+    if (titulo.status === "cancelled") {
+      throw new BadRequestException("Este título foi cancelado: não recebe baixa.");
+    }
+    const emAberto = paraInteiro(titulo.amount) - paraInteiro(titulo.settledAmount);
+    if (paraInteiro(entrada.amount) > emAberto) {
+      throw new BadRequestException(
+        `A baixa passa do título: restam ${paraTexto(emAberto)} em aberto.`,
+      );
+    }
+
+    const contas = await this.contasDaBaixa(tx, ator, titulo.accountId, entrada);
+    const pernas = pernasDaBaixa(titulo.kind as EspecieDoTitulo, contas, {
+      principal: entrada.amount,
+      desconto: entrada.discount,
+      juros: entrada.interest,
+    });
+
+    const entryId = await this.lancamentos.lancarNaTransacao(tx, ator, {
+      branchId: titulo.branchId,
+      entryDate: entrada.settlementDate,
+      memo: `Baixa do título ${titulo.number}`,
+      origin: "settlement",
+      referenceId: titulo.id,
+      lines: pernas.map((p) => ({
+        ...p,
+        partnerId: titulo.partnerId,
+        costCenterId: titulo.costCenterId,
+      })),
+    });
+
+    await escopo.insertInto(settlements, {
+      id: uuidv7(),
+      documentId: titulo.id,
+      kind: "settlement",
+      settlementDate: entrada.settlementDate,
+      amount: entrada.amount,
+      discount: entrada.discount ?? "0",
+      interest: entrada.interest ?? "0",
+      bankAccountId: entrada.bankAccountId ?? null,
+      entryId,
+      notes: entrada.notes ?? null,
+      createdBy: ator.userId,
+    });
+
+    await recordAudit(tx, {
+      companyId: ator.companyId,
+      userId: ator.userId,
+      action: "finance.document.settle",
+      entityType: "finance_document",
+      entityId: titulo.id,
+      after: { valor: entrada.amount, data: entrada.settlementDate },
+      ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+    });
   }
 
   /**

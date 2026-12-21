@@ -1,4 +1,4 @@
-import { index, pgTable, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { date, index, pgTable, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import {
   auditColumns,
   branches,
@@ -55,6 +55,10 @@ export const orders = pgTable(
     /** Quando a mercadoria de fato saiu. `null` = concluida mas ainda nao baixada. */
     stockAppliedAt: instant("stock_applied_at"),
     closedAt: instant("closed_at"),
+    /** Data prometida ao cliente, na encomenda. Data, e nao instante: nao tem hora. */
+    expectedDate: date("expected_date"),
+    /** Soma dos sinais menos as devolucoes. So o GATILHO escreve (migration 0005). */
+    depositTotal: money("deposit_total").notNull().default("0"),
     ...auditColumns,
   },
   (t) => [
@@ -115,4 +119,29 @@ export const orderEvents = pgTable(
     createdBy: idRef("created_by"),
   },
   (t) => [index("ix_sales_order_events_pedido").on(t.companyId, t.orderId, t.occurredAt)],
+);
+
+/**
+ * O dinheiro que chegou antes da mercadoria: sinal, ou a devolucao dele.
+ *
+ * Append-only no banco. Quando cabe cada um, e o limite do que se devolve,
+ * tambem: ver o gatilho `sinal_conferir` na migration 0005.
+ */
+export const orderDeposits = pgTable(
+  "sales_order_deposits",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    orderId: idRef("order_id").notNull(),
+    kind: varchar("kind", { length: 8 }).notNull(),
+    amount: money("amount").notNull(),
+    method: varchar("method", { length: 12 }).notNull(),
+    receivedAt: instant("received_at").notNull().defaultNow(),
+    notes: text("notes"),
+    createdAt: instant("created_at").notNull().defaultNow(),
+    createdBy: idRef("created_by"),
+  },
+  (t) => [index("ix_sales_order_deposits_pedido").on(t.companyId, t.orderId, t.receivedAt)],
 );

@@ -63,6 +63,40 @@ primeira falha de rede. Do jeito que está, o pior caso é documento concluído 
 movimento, e a reconciliação do Estoque acha. O inverso — estoque baixado e
 documento em aberto — some.
 
+## Encomenda com sinal
+
+A peça que a loja não tem e manda vir — a imagem de 60 cm, o terço com o nome
+gravado — é um **pedido confirmado** com data prometida (`expected_date`) e
+sinal. Não há um quarto tipo de documento: a encomenda é a venda, e o que a
+distingue é ter data e sinal. `GET /sales/orders?encomendas=true` lista os
+confirmados pela data prometida, a mais próxima primeiro.
+
+O sinal é **livro**, e não campo: `sales_order_deposits` é append-only (sinal e
+devolução são linhas, e corrigir é lançar a devolução), e `deposit_total` no
+pedido é mantido pelo gatilho, recalculado do zero a cada linha. A API recusa
+escrevê-lo, e o banco também (`sales:0005`).
+
+As regras moram no gatilho, que trava o pedido com `FOR UPDATE` antes de
+conferir — sem a trava, dois sinais simultâneos leem o mesmo total e passam os
+dois do valor do pedido (o teste com dez sinais concorrentes reprova se a trava
+sair):
+
+- sinal só em pedido **confirmado** — orçamento não é compromisso;
+- o sinal nunca passa do total, e o total nunca desce abaixo do sinal;
+- devolução só em confirmado ou **cancelado**, e nunca maior que o recebido;
+- devolver exige `sales.order.cancel` (piso gerente): é dinheiro saindo do caixa.
+
+**Na entrega**, o título a receber nasce do **total** e já com o sinal baixado
+(`emitirComBaixas`, numa transação só no Financeiro), com uma baixa por dia em
+que o sinal entrou — a data do recebimento é a do dinheiro, e não a da entrega.
+Sem conta de caixa configurada a venda **não** emite título: emitir o total
+cheio cobraria do cliente o que ele já pagou, e "título faltando" o `doctor`
+encontra; "cliente cobrado duas vezes" ninguém encontra até ele reclamar.
+
+Limites conhecidos: o sinal em dinheiro não entra na sessão de caixa do PDV, e o
+sinal retido de pedido cancelado não vira lançamento no Financeiro — a ficha
+avisa, e a decisão (devolver ou reter) é registrada pela loja.
+
 ## Critério de saída da fase
 
 > O fluxo login → cadastrar cliente → cadastrar produto → criar venda → baixar

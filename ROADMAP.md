@@ -498,10 +498,10 @@ apareceu como está de verdade:
 | ------------------ | ----------- | ---- | ----------------------------------------- |
 | `module-inventory` | 5,9%        | 60%  | não                                       |
 | `module-finance`   | 7,1%        | 60%  | não                                       |
-| `module-sales`     | 8,1%        | 60%  | não                                       |
+| `module-sales`     | 9,3%        | 60%  | não                                       |
 | `module-registry`  | 45%         | 60%  | em parte: produto, característica, pacote |
 | `api-kit`          | 50%         | 80%  | exercitado pelos testes da API            |
-| `web`              | 61,6%       | 70%  | páginas de servidor ficam com o navegador |
+| `web`              | 62,1%       | 70%  | páginas de servidor ficam com o navegador |
 | `module-purchases` | 82,3%       | 60%  | **sim**                                   |
 | `module-pos`       | 73,5%       | 60%  | **sim**                                   |
 | `core`             | 94,6%       | 80%  | —                                         |

@@ -55,6 +55,7 @@ export class FinanceiroDoModuloFinance implements FinanceiroDaVenda {
       numero: string;
       total: string;
       emitidaEm: string;
+      sinais: readonly { date: string; amount: string }[];
     },
   ): Promise<string | null> {
     const ativos = await this.modulos.activeFor(ator.companyId);
@@ -73,22 +74,40 @@ export class FinanceiroDoModuloFinance implements FinanceiroDaVenda {
     const jaEmitido = await this.titulos.daOrigem(ator, "sale", venda.orderId);
     if (jaEmitido) return jaEmitido;
 
-    const titulo = await this.titulos.emitir(ator, {
-      branchId: venda.branchId,
-      kind: "receivable",
-      partnerId: venda.customerId,
-      description: `Venda ${venda.numero}`,
-      issueDate: venda.emitidaEm,
-      // Sem prazo cadastrado ainda: vence na emissao. A condicao de pagamento
-      // e da Fase 9, e inventar trinta dias aqui seria pior do que o obvio.
-      dueDate: venda.emitidaEm,
-      amount: venda.total,
-      accountId: contas.clientes,
-      counterAccountId: contas.receitaDeVendas,
-      origin: "sale",
-      referenceId: venda.orderId,
-    });
-    return titulo.id;
+    // O sinal ja entrou no caixa, e a baixa dele precisa de uma conta de onde o
+    // dinheiro veio. Sem ela, NAO emitir: um titulo cheio cobraria do cliente o
+    // que ele ja pagou. Sem titulo, o `doctor` acha a venda - falha visivel.
+    if (venda.sinais.length > 0 && !contas.caixa) {
+      this.log.warn(
+        `Venda ${venda.numero} concluída sem título: ela tem sinal, e a empresa não configurou a conta padrão de caixa para baixá-lo.`,
+      );
+      return null;
+    }
+
+    return this.titulos.emitirComBaixas(
+      ator,
+      {
+        branchId: venda.branchId,
+        kind: "receivable",
+        partnerId: venda.customerId,
+        description: `Venda ${venda.numero}`,
+        issueDate: venda.emitidaEm,
+        // Sem prazo cadastrado ainda: vence na emissao. A condicao de pagamento
+        // e da Fase 9, e inventar trinta dias aqui seria pior do que o obvio.
+        dueDate: venda.emitidaEm,
+        amount: venda.total,
+        accountId: contas.clientes,
+        counterAccountId: contas.receitaDeVendas,
+        origin: "sale",
+        referenceId: venda.orderId,
+      },
+      venda.sinais.map((s) => ({
+        settlementDate: s.date,
+        amount: s.amount,
+        financialAccountId: contas.caixa,
+        notes: "Sinal da encomenda",
+      })),
+    );
   }
 }
 

@@ -91,6 +91,13 @@ export interface FinanceiroDaVenda {
       readonly numero: string;
       readonly total: string;
       readonly emitidaEm: string;
+      /**
+       * O sinal que ja entrou, liquido, um valor por dia (AAAA-MM-DD). O titulo
+       * nasce com essas partes baixadas, na data de cada uma - e na MESMA
+       * transacao da emissao: titulo emitido sem a baixa do sinal cobraria do
+       * cliente o que ele ja pagou, e a retomada nao saberia completar.
+       */
+      readonly sinais: readonly { readonly date: string; readonly amount: string }[];
     },
   ): Promise<string | null>;
 }

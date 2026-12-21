@@ -65,6 +65,14 @@ export default defineModule({
         order: 60,
         permission: "sales.order.view",
       },
+      {
+        group: "Vendas",
+        key: "encomendas",
+        href: "/vendas/encomendas",
+        label: "Encomendas",
+        order: 61,
+        permission: "sales.order.view",
+      },
     ],
   },
 

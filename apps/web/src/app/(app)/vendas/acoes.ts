@@ -111,6 +111,7 @@ function corpo(dados: FormData, items: unknown[]) {
     addition: texto(dados, "addition"),
     freight: texto(dados, "freight"),
     notes: texto(dados, "notes"),
+    expectedDate: texto(dados, "expectedDate"),
     items,
   };
 }
@@ -184,3 +185,57 @@ const MENSAGEM: Readonly<Record<string, string>> = Object.freeze({
   cancelled: "Documento cancelado.",
   returned: "Devolução registrada. O estoque voltou.",
 });
+
+/**
+ * Sinal da encomenda: receber, ou devolver.
+ *
+ * Quando cabe e quanto se pode devolver e o BANCO que decide; a tela so manda
+ * e mostra a frase que volta. Conferir aqui seria uma segunda regra para
+ * divergir da primeira.
+ */
+export async function lancarSinal(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const id = texto(dados, "orderId");
+  const devolucao = texto(dados, "kind") === "refund";
+  const resultado = await chamarApi(
+    `/sales/orders/${id}/${devolucao ? "deposit-refunds" : "deposits"}`,
+    {
+      method: "POST",
+      body: {
+        amount: texto(dados, "amount"),
+        method: texto(dados, "method"),
+        notes: texto(dados, "notes"),
+      },
+    },
+  );
+  if (!resultado.ok) return falha(resultado.error);
+
+  revalidatePath(`/vendas/${id}`);
+  revalidatePath("/vendas");
+  revalidatePath("/vendas/encomendas");
+  return {
+    ok: true,
+    mensagem: devolucao
+      ? "Devolução do sinal registrada."
+      : "Sinal recebido. O que falta pagar está na ficha.",
+  };
+}
+
+export async function definirPrevisao(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const id = texto(dados, "orderId");
+  const resultado = await chamarApi(`/sales/orders/${id}/expected-date`, {
+    method: "PUT",
+    body: { expectedDate: texto(dados, "expectedDate") },
+  });
+  if (!resultado.ok) return falha(resultado.error);
+
+  revalidatePath(`/vendas/${id}`);
+  revalidatePath("/vendas");
+  revalidatePath("/vendas/encomendas");
+  return { ok: true, mensagem: "Data prometida atualizada." };
+}

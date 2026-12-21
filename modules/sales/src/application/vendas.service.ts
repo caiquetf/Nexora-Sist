@@ -11,12 +11,13 @@ import {
   ScopedDb,
   allocateNumber,
   branches,
+  motivoDoBanco,
   recordAudit,
   withTenantTransaction,
   type Database,
   type Executor,
 } from "@nexora/core";
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import {
   ESTADOS_QUE_RESERVAM,
@@ -31,7 +32,8 @@ import {
   totaisDoDocumento,
   totalDoItem,
 } from "../domain/totais.js";
-import { orderEvents, orderItems, orders } from "../schema/sales.js";
+import { orderDeposits, orderEvents, orderItems, orders } from "../schema/sales.js";
+import { saldoAPagar, sinaisPorDia, type FormaDoSinal } from "../domain/sinal.js";
 import {
   CATALOGO_PARA_VENDA,
   ESTOQUE_PARA_VENDA,
@@ -66,7 +68,18 @@ export interface EntradaDeVenda {
   readonly addition?: string | null;
   readonly freight?: string | null;
   readonly notes?: string | null;
+  /** Data prometida ao cliente (AAAA-MM-DD), na encomenda. */
+  readonly expectedDate?: string | null;
   readonly items: readonly ItemDaVenda[];
+}
+
+export interface SinalDaVenda {
+  readonly id: string;
+  readonly kind: "deposit" | "refund";
+  readonly amount: string;
+  readonly method: string;
+  readonly receivedAt: Date;
+  readonly notes: string | null;
 }
 
 export interface LinhaDaVenda {
@@ -89,6 +102,9 @@ export interface VendaResumo {
   readonly status: EstadoDaVenda;
   readonly total: string;
   readonly issuedAt: Date;
+  readonly expectedDate: string | null;
+  /** Sinal recebido, liquido das devolucoes. */
+  readonly depositTotal: string;
 }
 
 export interface VendaDetalhe extends VendaResumo {
@@ -113,6 +129,9 @@ export interface VendaDetalhe extends VendaResumo {
   readonly proximos: readonly EstadoDaVenda[];
   /** Concluida, mas a mercadoria ainda nao saiu: a baixa foi recusada e cabe retomar. */
   readonly baixaPendente: boolean;
+  readonly sinais: readonly SinalDaVenda[];
+  /** O que falta pagar: total menos o sinal. */
+  readonly saldoAPagar: string;
 }
 
 export interface PaginaDeVendas {
@@ -198,6 +217,7 @@ export class VendasService {
           total: totais.total,
           commissionRate: entrada.commissionRate ?? null,
           notes: entrada.notes ?? null,
+          expectedDate: entrada.expectedDate ?? null,
           issuedAt: new Date(),
           createdBy: ator.userId,
         });
@@ -547,6 +567,96 @@ export class VendasService {
     return this.detalhe(ator, id);
   }
 
+  /**
+   * Recebe um sinal, ou devolve parte dele.
+   *
+   * Quando cabe cada um, o teto do que se devolve e o total do sinal sao do
+   * BANCO (migration 0005): o gatilho trava a venda e confere, e so ele
+   * escreve `deposit_total`. Conferir aqui, antes, seria uma leitura seguida
+   * de uma escrita - e dois cliques simultaneos atravessam o intervalo entre
+   * as duas (CLAUDE.md, defeito 5). Este metodo so traduz a recusa.
+   */
+  async lancarSinal(
+    ator: Ator,
+    id: string,
+    especie: "deposit" | "refund",
+    entrada: { amount: string; method: FormaDoSinal; notes?: string | null },
+  ): Promise<VendaDetalhe> {
+    await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        // So para o 404 ser legivel: a trava e a conferencia estao no gatilho.
+        await this.exigirVenda(tx, ator, id, false);
+        try {
+          await escopo.insertInto(orderDeposits, {
+            id: uuidv7(),
+            orderId: id,
+            kind: especie,
+            amount: entrada.amount,
+            method: entrada.method,
+            notes: entrada.notes ?? null,
+            createdBy: ator.userId,
+          });
+        } catch (erro) {
+          traduzirRecusaDoSinal(erro);
+        }
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: especie === "deposit" ? "sales.order.deposit" : "sales.order.deposit_refund",
+          entityType: "sales_order",
+          entityId: id,
+          after: { valor: entrada.amount, forma: entrada.method },
+          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+        });
+      },
+      ator.userId,
+    );
+    return this.detalhe(ator, id);
+  }
+
+  /**
+   * A data prometida ao cliente.
+   *
+   * Vale tambem no pedido CONFIRMADO, ao contrario do resto do documento: a
+   * oficina atrasou, o cliente pediu para antecipar - a data muda sem que o
+   * combinado (itens e preco) mude. Depois de entregue ou encerrado, nao.
+   */
+  async definirPrevisao(ator: Ator, id: string, data: string | null): Promise<VendaDetalhe> {
+    await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+        const venda = await this.exigirVenda(tx, ator, id, true);
+        if (venda.status !== "quote" && venda.status !== "confirmed") {
+          throw new BadRequestException(
+            "A data prometida só muda enquanto o pedido não foi entregue nem encerrado.",
+          );
+        }
+        await escopo.update(
+          orders,
+          { expectedDate: data, updatedBy: ator.userId },
+          eq(orders.id, id),
+        );
+        await recordAudit(tx, {
+          companyId: ator.companyId,
+          userId: ator.userId,
+          action: "sales.order.expected_date",
+          entityType: "sales_order",
+          entityId: id,
+          before: { data: venda.expectedDate },
+          after: { data },
+          ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
+        });
+      },
+      ator.userId,
+    );
+    return this.detalhe(ator, id);
+  }
+
   async detalhe(ator: Ator, id: string): Promise<VendaDetalhe> {
     const documento = await withTenantTransaction(
       this.db,
@@ -562,6 +672,11 @@ export class VendasService {
           .from(orderEvents)
           .where(and(eq(orderEvents.companyId, ator.companyId), eq(orderEvents.orderId, id)))
           .orderBy(orderEvents.occurredAt);
+        const sinais = await tx
+          .select()
+          .from(orderDeposits)
+          .where(and(eq(orderDeposits.companyId, ator.companyId), eq(orderDeposits.orderId, id)))
+          .orderBy(asc(orderDeposits.receivedAt), asc(orderDeposits.id));
 
         return {
           id: venda.id,
@@ -581,6 +696,17 @@ export class VendasService {
           commissionValue: venda.commissionValue,
           notes: venda.notes,
           issuedAt: venda.issuedAt,
+          expectedDate: venda.expectedDate,
+          depositTotal: venda.depositTotal,
+          saldoAPagar: saldoAPagar(venda.total, venda.depositTotal),
+          sinais: sinais.map((d) => ({
+            id: d.id,
+            kind: d.kind as "deposit" | "refund",
+            amount: d.amount,
+            method: d.method,
+            receivedAt: d.receivedAt,
+            notes: d.notes,
+          })),
           items: linhas.map((l) => ({
             id: l.id,
             productId: l.productId,
@@ -697,6 +823,7 @@ export class VendasService {
             salespersonId: entrada.salespersonId ?? venda.salespersonId,
             commissionRate: entrada.commissionRate ?? null,
             notes: entrada.notes ?? null,
+            expectedDate: entrada.expectedDate ?? null,
             itemsTotal: totais.itemsTotal,
             discount: totais.discount,
             addition: totais.addition,
@@ -749,7 +876,13 @@ export class VendasService {
 
   async listar(
     ator: Ator,
-    filtro: { status?: EstadoDaVenda; customerId?: string; page?: number; pageSize?: number } = {},
+    filtro: {
+      status?: EstadoDaVenda;
+      customerId?: string;
+      encomendas?: boolean;
+      page?: number;
+      pageSize?: number;
+    } = {},
   ): Promise<PaginaDeVendas> {
     const page = Math.max(1, filtro.page ?? 1);
     const pageSize = Math.min(200, Math.max(1, filtro.pageSize ?? 25));
@@ -761,13 +894,21 @@ export class VendasService {
         const condicoes = [eq(orders.companyId, ator.companyId)];
         if (filtro.status) condicoes.push(eq(orders.status, filtro.status));
         if (filtro.customerId) condicoes.push(eq(orders.customerId, filtro.customerId));
+        // Encomenda em aberto = pedido confirmado que ainda nao saiu. Pela data
+        // prometida, a mais proxima primeiro; sem data, no fim - e a pergunta do
+        // balcao e "o que vence esta semana".
+        if (filtro.encomendas) condicoes.push(eq(orders.status, "confirmed"));
         const onde = and(...condicoes)!;
 
         const linhas = await tx
           .select()
           .from(orders)
           .where(onde)
-          .orderBy(desc(orders.issuedAt))
+          .orderBy(
+            ...(filtro.encomendas
+              ? [sql`${orders.expectedDate} ASC NULLS LAST`, asc(orders.issuedAt)]
+              : [desc(orders.issuedAt)]),
+          )
           .limit(pageSize)
           .offset((page - 1) * pageSize);
 
@@ -788,6 +929,8 @@ export class VendasService {
             status: l.status as EstadoDaVenda,
             total: l.total,
             issuedAt: l.issuedAt,
+            expectedDate: l.expectedDate,
+            depositTotal: l.depositTotal,
           })),
         };
       },
@@ -966,7 +1109,17 @@ export class VendasService {
       customerId: venda.customerId,
       numero: venda.orderNumber ?? venda.quoteNumber ?? venda.id,
       total: venda.total,
-      emitidaEm: new Date().toISOString().slice(0, 10),
+      emitidaEm: dataNaLoja(new Date()),
+      // O sinal ja entrou no caixa: o titulo nasce com ele baixado, cada parte
+      // na data em que o dinheiro chegou. Sem isso o cliente apareceria devendo
+      // o que ja pagou.
+      sinais: sinaisPorDia(
+        venda.sinais.map((d) => ({
+          kind: d.kind,
+          amount: d.amount,
+          date: dataNaLoja(d.receivedAt),
+        })),
+      ),
     });
   }
 
@@ -1050,6 +1203,38 @@ export class VendasService {
       createdBy: ator.userId,
     });
   }
+}
+
+/**
+ * A data do calendario da LOJA, e nao do UTC.
+ *
+ * `toISOString()` devolve a data em UTC: um sinal recebido as 22h em Brasilia
+ * cairia no dia seguinte, e o fechamento do caixa daquele dia nao o acharia.
+ */
+function dataNaLoja(instante: Date): string {
+  return instante.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+}
+
+/** A recusa do gatilho do sinal (migration 0005), dita para quem esta no balcao. */
+function traduzirRecusaDoSinal(erro: unknown): never {
+  const motivo = motivoDoBanco(erro);
+  if (motivo.includes("sinal so em pedido confirmado")) {
+    throw new BadRequestException(
+      "Sinal só em pedido confirmado. Confirme o orçamento antes de receber o sinal.",
+    );
+  }
+  if (motivo.includes("devolucao de sinal so em")) {
+    throw new BadRequestException(
+      "Este pedido já foi entregue ou devolvido: o sinal entrou no título a receber.",
+    );
+  }
+  if (motivo.includes("devolucao maior que o sinal")) {
+    throw new BadRequestException("A devolução passa do sinal recebido.");
+  }
+  if (motivo.includes("sales_orders_sinal_check")) {
+    throw new BadRequestException("O sinal passa do total do pedido.");
+  }
+  throw erro;
 }
 
 function destinosPermitidos(estado: EstadoDaVenda): readonly EstadoDaVenda[] {

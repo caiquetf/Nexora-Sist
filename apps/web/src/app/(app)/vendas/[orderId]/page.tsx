@@ -4,10 +4,11 @@ import type { CompanySummary } from "@nexora/contracts";
 import { chamarApi } from "../../../../lib/acoes";
 import { exigirSessao, pode } from "../../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../../shell/sem-acesso";
-import { atualizarVenda, moverVenda } from "../acoes";
+import { atualizarVenda, definirPrevisao, lancarSinal, moverVenda } from "../acoes";
 import { FormularioDeVenda } from "../formulario";
 import { mensagemDeRecusa } from "../recusa";
 import type { VendaDetalhe } from "../tipos";
+import { PainelDaEncomenda } from "./encomenda";
 import { FichaDaVenda } from "./ficha";
 
 export const metadata: Metadata = { title: "Venda · NEXORA" };
@@ -78,6 +79,16 @@ export default async function VendaPage({
         podeMover={pode(sessao, "sales.order.fulfill")}
         podeCancelar={pode(sessao, "sales.order.cancel")}
         mover={moverVenda}
+      />
+
+      <PainelDaEncomenda
+        venda={venda.data}
+        moeda={empresa.ok ? empresa.data.baseCurrency : "BRL"}
+        podeReceber={pode(sessao, "sales.order.fulfill")}
+        podeDevolver={pode(sessao, "sales.order.cancel")}
+        podeMudarData={pode(sessao, "sales.order.create")}
+        lancar={lancarSinal}
+        definirData={definirPrevisao}
       />
 
       {editavel && clientes && depositos && filiais ? (

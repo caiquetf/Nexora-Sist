@@ -31,7 +31,9 @@ vi.mock("next/link", () => ({
 const { ListaDeVendas } = await import("./lista");
 const { FichaDaVenda } = await import("./[orderId]/ficha");
 const { FormularioDeVenda } = await import("./formulario");
-const { criarVenda, moverVenda } = await import("./acoes");
+const { criarVenda, moverVenda, lancarSinal, definirPrevisao } = await import("./acoes");
+const { PainelDaEncomenda } = await import("./[orderId]/encomenda");
+const { ListaDeEncomendas } = await import("./encomendas/lista");
 import type { VendaDetalhe, VendaResumo } from "./tipos";
 
 const RESUMO: VendaResumo = {
@@ -43,6 +45,8 @@ const RESUMO: VendaResumo = {
   status: "quote",
   total: "83.700000",
   issuedAt: "2026-08-20T12:00:00.000Z",
+  expectedDate: null,
+  depositTotal: "0.000000",
 };
 
 function detalhe(parcial: Partial<VendaDetalhe> = {}): VendaDetalhe {
@@ -59,6 +63,8 @@ function detalhe(parcial: Partial<VendaDetalhe> = {}): VendaDetalhe {
     commissionValue: null,
     baixaPendente: false,
     notes: null,
+    sinais: [],
+    saldoAPagar: "83.700000",
     items: [
       {
         id: "01a0-item",
@@ -333,5 +339,182 @@ describe("as ações", () => {
 
     expect(estado.mensagem).toMatch(/estoque foi baixado/i);
     expect(revalidatePath).toHaveBeenCalledWith("/estoque");
+  });
+});
+
+describe("a encomenda", () => {
+  const nada = vi.fn(async () => ({ ok: true }) as const);
+  const confirmada = (parcial: Partial<VendaDetalhe> = {}) =>
+    detalhe({ status: "confirmed", orderNumber: "PED-000001", ...parcial });
+
+  function painel(venda: VendaDetalhe, permissoes: Partial<Record<"r" | "d" | "m", boolean>> = {}) {
+    return render(
+      <PainelDaEncomenda
+        venda={venda}
+        moeda="BRL"
+        podeReceber={permissoes.r ?? true}
+        podeDevolver={permissoes.d ?? true}
+        podeMudarData={permissoes.m ?? true}
+        lancar={nada}
+        definirData={nada}
+      />,
+    );
+  }
+
+  it("orçamento não recebe sinal, e a tela diz por quê", () => {
+    painel(detalhe());
+    expect(screen.queryByRole("button", { name: /Receber sinal/ })).toBeNull();
+    expect(screen.getByText(/confirme o pedido/)).toBeTruthy();
+  });
+
+  it("pedido confirmado sem sinal só oferece receber", () => {
+    painel(confirmada());
+    expect(screen.getByRole("button", { name: "Receber sinal" })).toBeTruthy();
+    expect(screen.queryByLabelText("Operação")).toBeNull();
+  });
+
+  it("com sinal, quem pode devolver escolhe a operação; quem não pode, não vê", () => {
+    const comSinal = confirmada({ depositTotal: "50.000000", saldoAPagar: "33.700000" });
+    painel(comSinal);
+    expect(screen.getByLabelText("Operação")).toBeTruthy();
+    cleanup();
+
+    painel(comSinal, { d: false });
+    expect(screen.queryByLabelText("Operação")).toBeNull();
+    expect(screen.getByRole("button", { name: "Receber sinal" })).toBeTruthy();
+  });
+
+  it("cancelado com sinal avisa que o sinal ficou retido e só oferece devolver", () => {
+    painel(detalhe({ status: "cancelled", depositTotal: "50.000000" }));
+    expect(screen.getByText(/sinal retido/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Devolver sinal" })).toBeTruthy();
+  });
+
+  it("mostra a devolução como valor negativo, e o que falta pagar", () => {
+    painel(
+      confirmada({
+        depositTotal: "30.000000",
+        saldoAPagar: "53.700000",
+        sinais: [
+          {
+            id: "s1",
+            kind: "deposit",
+            amount: "50.000000",
+            method: "pix",
+            receivedAt: "2026-08-20T12:00:00.000Z",
+            notes: null,
+          },
+          {
+            id: "s2",
+            kind: "refund",
+            amount: "20.000000",
+            method: "cash",
+            receivedAt: "2026-08-21T12:00:00.000Z",
+            notes: null,
+          },
+        ],
+      }),
+    );
+    expect(screen.getByText(/-\s?R\$\s?20,00|R\$\s?-20,00/)).toBeTruthy();
+    expect(screen.getByText(/53,70/)).toBeTruthy();
+  });
+
+  it("venda concluída sem sinal nem data não mostra o painel", () => {
+    const { container } = painel(detalhe({ status: "fulfilled" }));
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("a devolução vai para a rota de devolução, que exige gerente", async () => {
+    chamarApi.mockResolvedValueOnce({ ok: true, data: {} });
+    const dados = new FormData();
+    dados.set("orderId", "01a0-venda");
+    dados.set("kind", "refund");
+    dados.set("amount", "20.00");
+    dados.set("method", "cash");
+
+    const estado = await lancarSinal({ ok: true }, dados);
+
+    expect(estado.ok).toBe(true);
+    expect(chamarApi).toHaveBeenLastCalledWith(
+      "/sales/orders/01a0-venda/deposit-refunds",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/vendas/encomendas");
+  });
+
+  it("a recusa do banco volta como erro na tela, e não como sucesso", async () => {
+    chamarApi.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "VALIDATION",
+        message: "O sinal passa do total do pedido.",
+        details: [],
+        traceId: "t",
+      },
+    });
+    const dados = new FormData();
+    dados.set("orderId", "01a0-venda");
+    dados.set("kind", "deposit");
+    dados.set("amount", "999");
+    dados.set("method", "pix");
+
+    const estado = await lancarSinal({ ok: true }, dados);
+    expect(estado.ok).toBe(false);
+    expect(chamarApi).toHaveBeenLastCalledWith(
+      "/sales/orders/01a0-venda/deposits",
+      expect.anything(),
+    );
+  });
+
+  it("a data prometida vai como texto AAAA-MM-DD, sem fuso", async () => {
+    chamarApi.mockResolvedValueOnce({ ok: true, data: {} });
+    const dados = new FormData();
+    dados.set("orderId", "01a0-venda");
+    dados.set("expectedDate", "2026-12-24");
+    await definirPrevisao({ ok: true }, dados);
+    expect(chamarApi).toHaveBeenLastCalledWith(
+      "/sales/orders/01a0-venda/expected-date",
+      expect.objectContaining({ method: "PUT", body: { expectedDate: "2026-12-24" } }),
+    );
+  });
+
+  it("a lista marca a atrasada e a de hoje pelo calendário da loja", () => {
+    render(
+      <ListaDeEncomendas
+        vendas={[
+          {
+            ...RESUMO,
+            id: "a",
+            customerName: "Ana",
+            status: "confirmed",
+            expectedDate: "2026-12-20",
+          },
+          {
+            ...RESUMO,
+            id: "b",
+            customerName: "Bia",
+            status: "confirmed",
+            expectedDate: "2026-12-21",
+          },
+          {
+            ...RESUMO,
+            id: "c",
+            customerName: "Caio",
+            status: "confirmed",
+            expectedDate: "2026-12-22",
+          },
+          { ...RESUMO, id: "d", customerName: "Duda", status: "confirmed", expectedDate: null },
+        ]}
+        total={4}
+        page={1}
+        pageSize={20}
+        hoje="2026-12-21"
+        moeda="BRL"
+      />,
+    );
+    expect(screen.getAllByText("atrasada")).toHaveLength(1);
+    expect(screen.getAllByText("hoje")).toHaveLength(1);
+    expect(screen.getByText("sem data")).toBeTruthy();
+    expect(screen.getByText("20/12/2026")).toBeTruthy();
   });
 });

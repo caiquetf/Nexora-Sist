@@ -33,7 +33,7 @@ export default defineConfig({
       // NAO foi baixar o limiar: foi escrever `loja/paginas.test.tsx`, que
       // exercita as paginas de servidor com a API dublada, e este arquivo virou
       // o modelo para as que ainda faltam. 58 -> 60.
-      thresholds: { lines: 60, functions: 80, branches: 75, statements: 60 },
+      thresholds: { lines: 62, functions: 82, branches: 75, statements: 62 },
     },
   },
 });

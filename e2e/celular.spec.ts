@@ -45,6 +45,9 @@ const TELAS = [
   // balcao, com o cliente esperando de pe do outro lado.
   { nome: "vendas", caminho: "/vendas", precisaDeSessao: true },
   { nome: "novo orcamento", caminho: "/vendas/nova", precisaDeSessao: true },
+  // Encomenda: o cliente liga perguntando se a imagem chegou, e a resposta sai
+  // do telefone no balcao.
+  { nome: "encomendas", caminho: "/vendas/encomendas", precisaDeSessao: true },
   // Fase 8. Conferir o que vence hoje e uma tarefa de comeco de expediente, e
   // ela acontece no telefone tanto quanto na mesa.
   { nome: "titulos", caminho: "/financeiro/titulos", precisaDeSessao: true },

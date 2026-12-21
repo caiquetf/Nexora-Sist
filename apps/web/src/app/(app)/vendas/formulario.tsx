@@ -261,6 +261,14 @@ export function FormularioDeVenda({
             error={estado.campos?.freight}
           />
         </div>
+        <Field
+          label="Prometido para"
+          name="expectedDate"
+          type="date"
+          defaultValue={venda?.expectedDate ?? ""}
+          hint="Na encomenda: o dia em que a peça fica pronta para o cliente."
+          error={estado.campos?.expectedDate}
+        />
         <Field label="Observações" error={estado.campos?.notes}>
           {(controle) => (
             <textarea

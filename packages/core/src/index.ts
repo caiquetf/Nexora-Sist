@@ -15,6 +15,7 @@ export * from "./persistence/db.js";
 export * from "./persistence/scope.js";
 export * from "./persistence/migrate.js";
 export * from "./persistence/rls-guard.js";
+export * from "./persistence/erros.js";
 export * from "./tenancy/schema.js";
 export * from "./identity/schema.js";
 export * from "./identity/password.js";

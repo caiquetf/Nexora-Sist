@@ -1,6 +1,7 @@
-import { parcialParaPatch } from "@nexora/contracts";
+import { booleanoDeQuery, parcialParaPatch } from "@nexora/contracts";
 import { z } from "zod";
 import { ESTADOS_DA_VENDA } from "../domain/estado.js";
+import { FORMAS_DO_SINAL } from "../domain/sinal.js";
 
 /**
  * O que entra pela borda HTTP em Vendas.
@@ -39,6 +40,47 @@ const quantidade = z
 
 export const ESTADO_DA_VENDA = z.enum(ESTADOS_DA_VENDA);
 
+/**
+ * Uma data AAAA-MM-DD que EXISTE.
+ *
+ * O formato sozinho aceita "2026-02-30", e o banco recusaria com erro de
+ * conversao - um 500 para o que e um erro de digitacao. So a ida e volta pelo
+ * calendario prova a data (`new Date` rolaria o dia excedente calado).
+ */
+const dataQueExiste = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "data: use AAAA-MM-DD")
+  .refine((v) => {
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+  }, "essa data não existe");
+
+/** Data prometida: vazio apaga. */
+const previsao = z
+  .union([z.literal(""), dataQueExiste])
+  .transform((v) => (v === "" ? null : v))
+  .nullable()
+  .optional();
+
+const valorPositivo = z
+  .string()
+  .trim()
+  .regex(/^\d+(\.\d{1,6})?$/, "valor: use ponto e no máximo 6 casas")
+  .refine((v) => /[1-9]/.test(v), "o valor precisa ser maior que zero");
+
+/** Sinal recebido, ou devolvido. */
+export const depositSchema = z.object({
+  amount: valorPositivo,
+  method: z.enum(FORMAS_DO_SINAL),
+  notes: opcional(500),
+});
+export type DepositInput = z.infer<typeof depositSchema>;
+
+/** Muda so a data prometida - vale tambem no pedido ja confirmado. */
+export const expectedDateSchema = z.object({ expectedDate: previsao });
+export type ExpectedDateInput = z.infer<typeof expectedDateSchema>;
+
 export const itemSchema = z.object({
   productId: z.uuid(),
   quantity: quantidade,
@@ -58,6 +100,7 @@ const baseVenda = z.object({
   addition: decimal("acréscimo"),
   freight: decimal("frete"),
   notes: opcional(2000),
+  expectedDate: previsao,
   // Um orcamento sem itens nao e uma proposta.
   items: z.array(itemSchema).min(1, "inclua ao menos um item").max(500),
 });
@@ -78,6 +121,8 @@ export type TransitionInput = z.infer<typeof transitionSchema>;
 export const listOrdersSchema = z.object({
   status: ESTADO_DA_VENDA.optional(),
   customerId: z.uuid().optional(),
+  /** So as encomendas em aberto (pedido confirmado), pela data prometida. */
+  encomendas: booleanoDeQuery.optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(25),
 });

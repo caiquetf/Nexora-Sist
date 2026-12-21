@@ -1,26 +1,8 @@
 import { ConflictException } from "@nestjs/common";
+// No kernel desde que Vendas precisou da terceira copia.
+import { motivoDoBanco, violouUnicidade } from "@nexora/core";
 
-/**
- * O erro que o PostgreSQL de fato mandou.
- *
- * O Drizzle embrulha a falha numa mensagem sobre a CONSULTA - "Failed query:
- * insert into ..." - e guarda o erro do driver em `cause`. Quem olhasse so a
- * mensagem de cima nunca veria o motivo, e a recusa do gatilho chegaria ao
- * operador como erro interno: um 500 no lugar de "saldo insuficiente".
- */
-export function motivoDoBanco(erro: unknown): string {
-  const partes: string[] = [];
-  let atual: unknown = erro;
-  while (atual instanceof Error) {
-    partes.push(atual.message);
-    atual = atual.cause;
-  }
-  return partes.join(" | ");
-}
-
-export function violouUnicidade(erro: unknown): boolean {
-  return /duplicate key|unique constraint/i.test(motivoDoBanco(erro));
-}
+export { motivoDoBanco, violouUnicidade };
 
 /**
  * A recusa do gatilho de saldo, traduzida.

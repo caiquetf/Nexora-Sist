@@ -21,10 +21,14 @@ import type { Request } from "express";
 import { VendasService, type Ator } from "../application/vendas.service.js";
 import {
   createOrderSchema,
+  depositSchema,
+  expectedDateSchema,
   listOrdersSchema,
   transitionSchema,
   updateOrderSchema,
   type CreateOrderInput,
+  type DepositInput,
+  type ExpectedDateInput,
   type ListOrdersQuery,
   type TransitionInput,
   type UpdateOrderInput,
@@ -122,6 +126,44 @@ export class VendasController {
       }
     }
     return this.vendas.mudarEstado(this.ator(ctx, req), orderId, corpo.to, corpo.reason);
+  }
+
+  /** Sinal da encomenda. Quem pode concluir a venda pode receber o sinal dela. */
+  @Post("orders/:orderId/deposits")
+  @RequiresPermission("sales.order.fulfill")
+  receberSinal(
+    @Ctx() ctx: RequestContext,
+    @Param("orderId", ParseUUIDPipe) orderId: string,
+    @Body(new ZodValidationPipe(depositSchema)) corpo: DepositInput,
+    @Req() req: Request,
+  ) {
+    return this.vendas.lancarSinal(this.ator(ctx, req), orderId, "deposit", corpo);
+  }
+
+  /**
+   * Devolver o sinal e dinheiro saindo do caixa: a mesma permissao de cancelar,
+   * que tem piso em gerencia. Quem recebe nao e quem decide devolver.
+   */
+  @Post("orders/:orderId/deposit-refunds")
+  @RequiresPermission("sales.order.cancel")
+  devolverSinal(
+    @Ctx() ctx: RequestContext,
+    @Param("orderId", ParseUUIDPipe) orderId: string,
+    @Body(new ZodValidationPipe(depositSchema)) corpo: DepositInput,
+    @Req() req: Request,
+  ) {
+    return this.vendas.lancarSinal(this.ator(ctx, req), orderId, "refund", corpo);
+  }
+
+  @Put("orders/:orderId/expected-date")
+  @RequiresPermission("sales.order.create")
+  definirPrevisao(
+    @Ctx() ctx: RequestContext,
+    @Param("orderId", ParseUUIDPipe) orderId: string,
+    @Body(new ZodValidationPipe(expectedDateSchema)) corpo: ExpectedDateInput,
+    @Req() req: Request,
+  ) {
+    return this.vendas.definirPrevisao(this.ator(ctx, req), orderId, corpo.expectedDate ?? null);
   }
 
   @Get("products/:productId/reserved")

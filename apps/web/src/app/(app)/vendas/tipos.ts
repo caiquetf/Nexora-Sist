@@ -8,6 +8,19 @@ export interface VendaResumo {
   readonly status: string;
   readonly total: string;
   readonly issuedAt: string;
+  /** Data prometida ao cliente (AAAA-MM-DD), na encomenda. */
+  readonly expectedDate: string | null;
+  /** Sinal recebido, liquido das devolucoes. */
+  readonly depositTotal: string;
+}
+
+export interface SinalDaVenda {
+  readonly id: string;
+  readonly kind: "deposit" | "refund";
+  readonly amount: string;
+  readonly method: string;
+  readonly receivedAt: string;
+  readonly notes: string | null;
 }
 
 export interface LinhaDaVenda {
@@ -45,6 +58,30 @@ export interface VendaDetalhe extends VendaResumo {
   readonly eventos: readonly EventoDaVenda[];
   /** Para onde este documento pode ir a partir daqui. Vem do servidor. */
   readonly proximos: readonly string[];
+  readonly sinais: readonly SinalDaVenda[];
+  /** O que falta pagar: total menos o sinal. Calculado no servidor. */
+  readonly saldoAPagar: string;
+}
+
+/** Como o dinheiro do sinal entrou. */
+export const ROTULO_DA_FORMA: Readonly<Record<string, string>> = Object.freeze({
+  cash: "Dinheiro",
+  pix: "Pix",
+  debit: "Cartão de débito",
+  credit: "Cartão de crédito",
+  transfer: "Transferência",
+  other: "Outra",
+});
+
+/**
+ * Data AAAA-MM-DD como a pessoa le, sem passar por fuso.
+ *
+ * `new Date("2027-01-15")` e meia-noite em UTC - que em Brasilia ainda e dia 14.
+ * A data prometida mostraria um dia antes do combinado.
+ */
+export function dataLegivel(valor: string): string {
+  const [ano, mes, dia] = valor.split("-");
+  return `${dia}/${mes}/${ano}`;
 }
 
 export interface PaginaDeVendas {
