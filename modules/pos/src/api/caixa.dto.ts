@@ -106,13 +106,17 @@ export const quickSaleSchema = z.object({
   customerId: z.uuid().optional(),
   discount: decimal("desconto"),
   items: z.array(itemDoCupomSchema).min(1, "o cupom precisa de ao menos um item").max(500),
-  payments: z.array(pagamentoSchema).min(1, "informe como o cliente pagou").max(10),
+  // Pode vir vazio: a compra paga inteira com o premio do cartao fidelidade
+  // nao tem forma de pagamento. Com total acima de zero, o servico recusa.
+  payments: z.array(pagamentoSchema).max(10),
   /**
    * O cliente quis o desconto de pagamento da loja ("no Pix ou no dinheiro").
    * Booleano de JSON, e nao de query string: `z.boolean()` recusa "false" em
    * texto em vez de le-lo como verdadeiro (CLAUDE.md).
    */
   paymentDiscount: z.boolean().optional().default(false),
+  /** Usa o premio do cartao fidelidade do cliente (exige `customerId`). */
+  useLoyaltyReward: z.boolean().optional().default(false),
 });
 export type QuickSaleInput = z.infer<typeof quickSaleSchema>;
 

@@ -121,6 +121,8 @@ export interface CupomRegistrado {
   readonly troco: string;
   /** Quanto do desconto veio da regra "no Pix ou no dinheiro". */
   readonly descontoDePagamento?: string;
+  /** O premio do cartao fidelidade usado nesta venda. */
+  readonly premio?: string;
   readonly items: readonly {
     readonly description: string;
     readonly unitCode: string;
@@ -148,12 +150,16 @@ export async function fecharCupom(
     readonly customerId?: string;
     /** O cliente quis o desconto de pagamento da loja. */
     readonly paymentDiscount?: boolean;
+    /** Usa o premio do cartao fidelidade (com `customerId`). */
+    readonly useLoyaltyReward?: boolean;
   },
 ): Promise<{ ok: true; cupom: CupomRegistrado } | EstadoDeFormulario> {
   if (cupom.items.length === 0) {
     return { ok: false, mensagem: "Um cupom sem itens não é uma venda.", traceId: TRACE_LOCAL };
   }
-  if (cupom.payments.length === 0) {
+  // Sem forma de pagamento so com o premio: e a compra que ele pode cobrir
+  // inteira. Com total acima de zero, a API recusa e diz o total.
+  if (cupom.payments.length === 0 && !cupom.useLoyaltyReward) {
     return { ok: false, mensagem: "Informe como o cliente pagou.", traceId: TRACE_LOCAL };
   }
 
@@ -165,6 +171,7 @@ export async function fecharCupom(
       ...(cupom.discount ? { discount: cupom.discount } : {}),
       ...(cupom.customerId ? { customerId: cupom.customerId } : {}),
       ...(cupom.paymentDiscount ? { paymentDiscount: true } : {}),
+      ...(cupom.useLoyaltyReward ? { useLoyaltyReward: true } : {}),
     },
   });
   if (!resultado.ok) return falha(resultado.error);

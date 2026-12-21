@@ -226,3 +226,89 @@ test("o desconto de Pix configurado na tela chega ao caixa e ao cupom", async ({
   await regra.getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByRole("status")).toContainText("Desconto de pagamento gravado");
 });
+
+test("cartao fidelidade: a compra da selo ao cliente, e o premio sai numa compra so", async ({
+  page,
+}) => {
+  const marca = Date.now().toString().slice(-6);
+  const sku = `FID${marca}`;
+  const fiel = `Cliente Fiel ${marca}`;
+
+  await entrar(page);
+  await garantirUnidade(page);
+  await garantirDeposito(page);
+  await criarConsumidor(page, `Consumidor Fid ${marca}`);
+  await criarConsumidor(page, fiel);
+  await criarProdutoComSaldo(page, sku, `Vela de sete dias ${marca}`);
+
+  // Regra pequena para caber no teste: um selo a cada R$ 50, dois selos valem R$ 5.
+  await page.goto("/vendas/fidelidade");
+  await page.getByLabel("Cartão fidelidade ligado").check();
+  await page.getByLabel("Um selo a cada (R$)").fill("50");
+  await page.getByLabel("Selos para o prêmio").fill("2");
+  await page.getByLabel("Valor do prêmio (R$)").fill("5");
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByRole("status")).toContainText("Regra do cartão gravada");
+
+  await page.goto("/pdv/terminais");
+  const terminal = page.locator("form").filter({ hasText: "Cadastrar terminal" });
+  await terminal.getByLabel(/^Código/).fill(`FD${marca}`);
+  await terminal.getByLabel(/^Nome/).fill(`Caixa Fiel ${marca}`);
+  await terminal.getByLabel(/^Depósito/).selectOption({ index: 1 });
+  await terminal.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(terminal.getByRole("status")).toContainText("Terminal cadastrado");
+  const preferencia = page.locator("form").filter({ hasText: "Consumidor padrão" });
+  await preferencia.getByLabel(/^Cliente/).selectOption({ label: `Consumidor Fid ${marca}` });
+  await preferencia.getByRole("button", { name: "Salvar" }).click();
+  await expect(preferencia.getByRole("status")).toContainText("Consumidor padrão definido");
+
+  await page.goto("/pdv");
+  await page.getByRole("link", { name: new RegExp(`Caixa Fiel ${marca}`) }).click();
+  await page.getByLabel(/Fundo de troco/).fill("0");
+  await page.getByRole("button", { name: "Abrir caixa" }).click();
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`Caixa Fiel ${marca}`) }),
+  ).toBeVisible();
+
+  async function identificar(): Promise<void> {
+    await page.getByLabel("Cliente (cartão fidelidade)").fill(fiel);
+    await page.getByLabel("Cliente (cartão fidelidade)").press("Enter");
+    await page.getByRole("button", { name: fiel }).click();
+  }
+
+  // Primeira compra: 30 x 3,50 = 105,00 -> dois selos (os R$ 5 nao sobram).
+  await identificar();
+  await expect(page.getByLabel("Selos do cartão")).toContainText("0 de 2 selos");
+  await page.getByLabel(/Código de barras/).fill(sku);
+  await page.getByLabel(/Código de barras/).press("Enter");
+  await page.getByLabel(`Quantidade de Vela de sete dias ${marca}`).fill("30");
+  await expect(page.getByText("Esta compra dá 2 selos.")).toBeVisible();
+  await page.getByRole("button", { name: "Adicionar forma" }).click();
+  await page.getByLabel("Forma de pagamento").selectOption("cash");
+  await page.getByRole("button", { name: "Finalizar venda" }).click();
+  await expect(page.getByRole("region", { name: /^Venda PED/ })).toContainText("R$ 105,00");
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // Segunda compra: o cartao cheio; o premio abate R$ 5 de 7,00.
+  await identificar();
+  await expect(page.getByLabel("Selos do cartão")).toContainText("2 de 2 selos");
+  await expect(page.getByText("prêmio disponível")).toBeVisible();
+  await page.getByLabel(/Código de barras/).fill(sku);
+  await page.getByLabel(/Código de barras/).press("Enter");
+  await page.getByLabel(`Quantidade de Vela de sete dias ${marca}`).fill("2");
+  await page.getByLabel(/Usar o prêmio do cartão/).check();
+  await page.getByRole("button", { name: "Adicionar forma" }).click();
+  await page.getByLabel("Forma de pagamento").selectOption("cash");
+  await expect(page.getByLabel("Valor pago")).toHaveValue("2.00");
+  await page.getByRole("button", { name: "Finalizar venda" }).click();
+  await expect(page.getByRole("region", { name: /^Venda PED/ })).toContainText("R$ 2,00");
+
+  // O cartao ficou vazio: o premio nao se usa aos poucos.
+  await page.goto("/vendas/fidelidade");
+  await expect(page.getByText(fiel)).toHaveCount(0);
+
+  // A regra volta a desligada: as outras suites deste banco nao a esperam.
+  await page.getByLabel("Cartão fidelidade ligado").uncheck();
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByRole("status")).toContainText("Regra do cartão gravada");
+});

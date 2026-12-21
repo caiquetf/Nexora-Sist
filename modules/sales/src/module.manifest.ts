@@ -57,6 +57,14 @@ export default defineModule({
       default: ["admin", "owner"],
       floor: "manager",
     },
+    {
+      // Quanto vale o selo e quanto vale o premio e decisao sobre o resultado
+      // da loja, como o limite de desconto.
+      key: "sales.loyalty.manage",
+      label: "Configurar o cartão fidelidade",
+      default: ["admin", "owner"],
+      floor: "manager",
+    },
   ],
 
   slots: {
@@ -75,6 +83,14 @@ export default defineModule({
         href: "/vendas/encomendas",
         label: "Encomendas",
         order: 61,
+        permission: "sales.order.view",
+      },
+      {
+        group: "Vendas",
+        key: "fidelidade",
+        href: "/vendas/fidelidade",
+        label: "Cartão fidelidade",
+        order: 62,
         permission: "sales.order.view",
       },
       {

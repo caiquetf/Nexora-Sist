@@ -155,6 +155,35 @@ O pedido da **loja virtual** não passa pela conferência de limite
 (`descontoJaCombinado`): o preço e o desconto vieram do canal, já pagos, e quem
 aceita o pedido não está concedendo nada.
 
+## Cartão fidelidade
+
+O cartão de papel da loja, dentro do sistema (`sales:0008`): um selo a cada
+R$ 100 **na mesma compra**, e 10 selos valem R$ 150 em produtos. A regra fica
+em Vendas → Cartão fidelidade, e nasce **desligada**.
+
+- **Selo inteiro, por compra**: `floor(total / passo)`. Compra de R$ 150 dá um
+  selo, e os R$ 50 não acumulam para a próxima — é a regra da loja, e é o
+  gatilho quem calcula, e não a aplicação: um lançamento que chegasse com o
+  número de selos já escrito seria só um número para divergir.
+- **Ou desconto de pagamento, ou selo**: compra com `payment_discount > 0` não
+  ganha selo, e o gatilho recusa. O cliente escolhe no balcão.
+- **Prêmio numa compra só**: o resgate tira os 10 selos de uma vez e abate até
+  R$ 150 daquela compra; o que sobrar se perde, como no cartão de papel. Saldo
+  fracionado deixaria o cliente retirar o prêmio em velas, uma por dia.
+- **Selo nasce na venda concluída**, não no pedido: orçamento cancelado não dá
+  selo. A devolução estorna o que a venda deu e devolve o prêmio que ela usou.
+- **O saldo é derivado**: `sales_loyalty_cards.stamps` é recalculado do zero a
+  cada lançamento, e o lançamento é append-only. Ninguém escreve no cartão, nem
+  o dono da tabela fora do gatilho.
+- **A venda fica congelada**: depois que um lançamento aponta para ela, total,
+  cliente, desconto de pagamento e prêmio não mudam — senão o selo diria uma
+  coisa e a venda outra.
+- O lançamento aponta para a venda por `(company_id, order_id, customer_id)`:
+  selo de uma venda não entra no cartão de outro cliente.
+
+O que **não** faz: pedido da loja virtual não ganha selo, e venda sem cliente
+identificado também não — no balcão, quem quer o selo diz o nome.
+
 ## Critério de saída da fase
 
 > O fluxo login → cadastrar cliente → cadastrar produto → criar venda → baixar

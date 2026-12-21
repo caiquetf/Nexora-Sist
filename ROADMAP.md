@@ -494,18 +494,18 @@ Quando o CI passou a rodar em PR de qualquer base (antes só nos que miravam
 `main`, e por isso ele **nunca rodava** nas branches de trabalho), a cobertura
 apareceu como está de verdade:
 
-| Pacote             | Linhas hoje | Meta | Instanciando o serviço nos testes?                         |
-| ------------------ | ----------- | ---- | ---------------------------------------------------------- |
-| `module-inventory` | 5,9%        | 60%  | não                                                        |
-| `module-finance`   | 7,1%        | 60%  | não                                                        |
-| `module-sales`     | 25,5%       | 60%  | em parte: limites e desconto de pagamento                  |
-| `module-registry`  | 52,5%       | 60%  | em parte: produto, característica, pacote, tabela de preço |
-| `api-kit`          | 50%         | 80%  | exercitado pelos testes da API                             |
-| `web`              | 62,3%       | 70%  | páginas de servidor ficam com o navegador                  |
-| `module-purchases` | 82,3%       | 60%  | **sim**                                                    |
-| `module-pos`       | 73,5%       | 60%  | **sim**                                                    |
-| `core`             | 94,6%       | 80%  | —                                                          |
-| `api`              | 90,0%       | 80%  | —                                                          |
+| Pacote             | Linhas hoje | Meta | Instanciando o serviço nos testes?                           |
+| ------------------ | ----------- | ---- | ------------------------------------------------------------ |
+| `module-inventory` | 5,9%        | 60%  | não                                                          |
+| `module-finance`   | 7,1%        | 60%  | não                                                          |
+| `module-sales`     | 34%         | 60%  | em parte: limites, desconto de pagamento e cartão fidelidade |
+| `module-registry`  | 52,5%       | 60%  | em parte: produto, característica, pacote, tabela de preço   |
+| `api-kit`          | 50%         | 80%  | exercitado pelos testes da API                               |
+| `web`              | 62,3%       | 70%  | páginas de servidor ficam com o navegador                    |
+| `module-purchases` | 82,3%       | 60%  | **sim**                                                      |
+| `module-pos`       | 73,5%       | 60%  | **sim**                                                      |
+| `core`             | 94,6%       | 80%  | —                                                            |
+| `api`              | 90,0%       | 80%  | —                                                            |
 
 **A causa é estrutural, e a última coluna a mostra.** Os testes dos quatro
 módulos antigos atacam o banco por SQL direto — RLS, gatilho, chave composta —

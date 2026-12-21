@@ -6,10 +6,16 @@ export * from "./application/ports.js";
 export * from "./api/vendas.dto.js";
 export { SalesModule } from "./sales.module.js";
 export {
+  FidelidadeService,
+  type CartaoDeFidelidade,
+  type ProgramaDeFidelidade,
+} from "./application/fidelidade.service.js";
+export {
   VendasService,
   type Ator,
   type EntradaDeVenda,
   type ItemDaVenda,
+  type OpcoesDoBalcao,
   type LinhaDaVenda,
   type PaginaDeVendas,
   type VendaDetalhe,

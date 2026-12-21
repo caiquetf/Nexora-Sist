@@ -166,3 +166,22 @@ export const paymentDiscountSchema = z
     path: ["paymentDiscountMethods"],
   });
 export type PaymentDiscountInput = z.infer<typeof paymentDiscountSchema>;
+
+/**
+ * A regra do cartao fidelidade. Selos em inteiro: "10 selos" nao tem meio
+ * selo, e `Number.isInteger` (via `.int()`) recusa "10.5" e "dez" sem deixar
+ * `NaN` passar por comparacao nenhuma (CLAUDE.md).
+ */
+export const loyaltyProgramSchema = z.object({
+  isActive: z.boolean(),
+  stepAmount: valorPositivo,
+  stampsForReward: z.number().int().min(1).max(1000),
+  rewardAmount: valorPositivo,
+});
+export type LoyaltyProgramInput = z.infer<typeof loyaltyProgramSchema>;
+
+export const listLoyaltyCardsSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type ListLoyaltyCardsQuery = z.infer<typeof listLoyaltyCardsSchema>;

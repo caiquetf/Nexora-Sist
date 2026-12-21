@@ -10,6 +10,7 @@ import {
   VENDAS_DO_BALCAO,
   type CatalogoDoBalcao,
   type EstoqueDoBalcao,
+  type FidelidadeNoBalcao,
   type PagamentoComDesconto,
   type PedidoDoBalcao,
   type ProdutoNoBalcao,
@@ -152,11 +153,12 @@ export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
     ator: { companyId: string; userId: string },
     venda: PedidoDoBalcao,
     pagamento?: PagamentoComDesconto,
+    fidelidade?: FidelidadeNoBalcao,
   ): Promise<VendaDoBalcao> {
     const detalhe = await this.vendas.venderNoBalcao(
       ator,
       paraVendas(venda),
-      pagamento ? { pagamento } : {},
+      opcoes(pagamento, fidelidade),
     );
 
     return {
@@ -166,6 +168,7 @@ export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
       numero: detalhe.orderNumber ?? detalhe.quoteNumber ?? detalhe.id,
       total: detalhe.total,
       descontoDePagamento: detalhe.paymentDiscount,
+      premio: detalhe.loyaltyDiscount,
     };
   }
 
@@ -173,8 +176,9 @@ export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
     ator: { companyId: string; userId: string },
     venda: PedidoDoBalcao,
     pagamento?: PagamentoComDesconto,
+    fidelidade?: FidelidadeNoBalcao,
   ) {
-    return this.vendas.simularBalcao(ator, paraVendas(venda), pagamento ? { pagamento } : {});
+    return this.vendas.simularBalcao(ator, paraVendas(venda), opcoes(pagamento, fidelidade));
   }
 
   async detalhe(ator: { companyId: string; userId: string }, saleId: string) {
@@ -214,6 +218,13 @@ export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
   exports: [CATALOGO_DO_BALCAO, ESTOQUE_DO_BALCAO, VENDAS_DO_BALCAO],
 })
 export class PontesDoBalcaoModule {}
+
+function opcoes(pagamento?: PagamentoComDesconto, fidelidade?: FidelidadeNoBalcao) {
+  return {
+    ...(pagamento ? { pagamento } : {}),
+    ...(fidelidade ? { fidelidade } : {}),
+  };
+}
 
 function paraVendas(venda: PedidoDoBalcao) {
   return {

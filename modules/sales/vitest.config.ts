@@ -26,7 +26,7 @@ export default defineConfig({
       // Regra: este numero so sobe. Quem escrever o teste que falta sobe o
       // limiar junto, no mesmo commit - senao a folga vira permissao para
       // desfazer o trabalho na semana seguinte. A divida esta no `ROADMAP.md`.
-      thresholds: { lines: 25, functions: 86, branches: 93, statements: 25 },
+      thresholds: { lines: 34, functions: 88, branches: 93, statements: 34 },
     },
     // Os casos de banco compartilham UM banco e limpam as tabelas entre eles.
     // Em paralelo, um arquivo trunca o cenario que o outro acabou de montar - e

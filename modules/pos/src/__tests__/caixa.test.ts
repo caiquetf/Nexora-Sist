@@ -99,6 +99,7 @@ describe("o turno de caixa", () => {
         numero: registro.numero,
         total: registro.total,
         descontoDePagamento: "0",
+        premio: "0",
       };
     }
 
@@ -106,7 +107,7 @@ describe("o turno de caixa", () => {
       _ator: { companyId: string; userId: string },
       venda: { readonly discount?: string | null; readonly items: readonly ItemDoCupom[] },
     ) {
-      return { total: this.totalDe(venda), descontoDePagamento: "0" };
+      return { total: this.totalDe(venda), descontoDePagamento: "0", premio: "0" };
     }
 
     /**

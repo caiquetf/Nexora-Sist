@@ -7,6 +7,7 @@ import { SemAcesso } from "../../../shell/sem-acesso";
 import { Badge } from "../../../ui";
 import { abrirCaixa, consultarProduto, fecharCaixa, fecharCupom, movimentarCaixa } from "./acoes";
 import { Balcao } from "./balcao";
+import { buscarClientes, cartaoDoCliente } from "../vendas/fidelidade/acoes";
 import { FormularioDeAbertura, FormularioDeFechamento, FormularioDeMovimento } from "./gaveta";
 import { mensagemDeRecusa } from "./recusa";
 import { dinheiro, type SessaoDetalhe, type TerminalResumo } from "./tipos";
@@ -150,6 +151,8 @@ export default async function PdvPage({
               consultarProduto={consultarProduto}
               fecharCupom={fecharCupom}
               descontoDePagamento={descontoDePagamento}
+              buscarClientes={buscarClientes}
+              consultarCartao={cartaoDoCliente}
             />
           ) : (
             <p className="rounded-lg border border-border bg-surface p-4">

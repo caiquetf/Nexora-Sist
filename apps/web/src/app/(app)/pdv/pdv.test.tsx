@@ -480,3 +480,135 @@ describe("o desconto de pagamento no caixa", () => {
     expect(chamarApi.mock.calls[1]![1].body).not.toHaveProperty("paymentDiscount");
   });
 });
+
+describe("o cartao fidelidade no caixa", () => {
+  const TERCO: ProdutoNoBalcao = {
+    id: "01a0-terco",
+    sku: "TER-50",
+    name: "Terço",
+    unitCode: "UN",
+    casasDaUnidade: 0,
+    salePrice: "50.00",
+  };
+  const PROGRAMA = {
+    isActive: true,
+    stepAmount: "100.000000",
+    stampsForReward: 10,
+    rewardAmount: "150.000000",
+  };
+  const buscar = vi.fn(async () => ({
+    ok: true as const,
+    clientes: [{ id: "01a0-maria", nome: "Maria", documento: "12345678909" }],
+  }));
+  const cartaoCom = (stamps: number) =>
+    vi.fn(async () => ({
+      ok: true as const,
+      cartao: {
+        customerId: "01a0-maria",
+        stamps,
+        premioDisponivel: stamps >= 10,
+        programa: PROGRAMA,
+      },
+    }));
+
+  async function montar(
+    fechar: ReturnType<typeof vi.fn>,
+    stamps: number,
+    quantidade: string,
+    regraDePagamento: { percentual: string; formas: string[] } | null = null,
+  ) {
+    const usuario = userEvent.setup();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([TERCO])}
+        fecharCupom={fechar}
+        descontoDePagamento={regraDePagamento}
+        buscarClientes={buscar}
+        consultarCartao={cartaoCom(stamps)}
+      />,
+    );
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "TER-50{Enter}");
+    await waitFor(() => expect(screen.getByText("Terço")).toBeInTheDocument());
+    const qtd = screen.getByLabelText("Quantidade de Terço");
+    await usuario.clear(qtd);
+    await usuario.type(qtd, quantidade);
+    await usuario.type(screen.getByLabelText(/Cliente \(cartão fidelidade\)/), "Maria{Enter}");
+    await usuario.click(await screen.findByRole("button", { name: /Maria/ }));
+    await screen.findByLabelText("Selos do cartão");
+    return usuario;
+  }
+
+  it("sem cliente, avisa que a venda nao ganha selo", () => {
+    render(
+      <Balcao
+        sessionId="s"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([TERCO])}
+        fecharCupom={vi.fn()}
+        buscarClientes={buscar}
+        consultarCartao={cartaoCom(0)}
+      />,
+    );
+    expect(screen.getByText(/não ganha selo/)).toBeInTheDocument();
+  });
+
+  it("identificado: mostra os selos e quantos a compra da, sem guardar fracao", async () => {
+    const fechar = vi.fn(async () => ({ ok: false, mensagem: "x" }) as const);
+    const usuario = await montar(fechar, 3, "3");
+    expect(screen.getByLabelText("Selos do cartão")).toHaveTextContent("3 de 10 selos");
+    expect(screen.getByText("Esta compra dá 1 selo.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
+    await usuario.click(screen.getByRole("button", { name: /Finalizar venda/i }));
+    expect(fechar).toHaveBeenCalledWith(
+      "01a0-sessao",
+      expect.objectContaining({ customerId: "01a0-maria" }),
+    );
+  });
+
+  it("com o desconto de pagamento, a tela diz que nao ha selo", async () => {
+    const usuario = await montar(vi.fn(), 3, "4", { percentual: "10", formas: ["pix"] });
+    await usuario.click(screen.getByLabelText(/Desconto para Pix/));
+    expect(screen.getByText(/não ganha selo/)).toBeInTheDocument();
+  });
+
+  it("o premio cobre a compra inteira: total zero, finaliza sem forma de pagamento", async () => {
+    const fechar = vi.fn(async () => ({ ok: false, mensagem: "x" }) as const);
+    const usuario = await montar(fechar, 10, "2");
+    expect(screen.getByText("prêmio disponível")).toBeInTheDocument();
+    await usuario.click(screen.getByLabelText(/Usar o prêmio do cartão/));
+    expect(screen.getByLabelText("Prêmio do cartão")).toHaveTextContent("100,00");
+    await usuario.click(screen.getByRole("button", { name: /Finalizar venda/i }));
+    expect(fechar).toHaveBeenCalledWith(
+      "01a0-sessao",
+      expect.objectContaining({ useLoyaltyReward: true, payments: [] }),
+    );
+  });
+
+  it("premio e Pix juntos: os 10% valem so sobre o que se paga", async () => {
+    const usuario = await montar(vi.fn(), 10, "6", { percentual: "10", formas: ["pix"] });
+    await usuario.click(screen.getByLabelText(/Usar o prêmio do cartão/));
+    await usuario.click(screen.getByLabelText(/Desconto para Pix/));
+    // 300 - 150 de premio = 150; 10% de 150 = 15.
+    expect(screen.getByLabelText("Prêmio do cartão")).toHaveTextContent("150,00");
+    expect(screen.getByLabelText("Desconto de pagamento")).toHaveTextContent("15,00");
+  });
+
+  it("sem selo suficiente, o premio nao e oferecido", async () => {
+    await montar(vi.fn(), 9, "2");
+    expect(screen.queryByLabelText(/Usar o prêmio/)).toBeNull();
+  });
+
+  it("a acao manda o premio, e aceita cupom sem pagamento so com ele", async () => {
+    chamarApi.mockResolvedValue({ ok: true, data: { numero: "PED-1" } });
+    const cupom = { items: [{ codigo: "TER-50", quantity: "1" }], payments: [] };
+    const sem = await fecharCupom("s", cupom);
+    expect(sem).toMatchObject({ ok: false, mensagem: /como o cliente pagou/ });
+    await fecharCupom("s", { ...cupom, customerId: "c", useLoyaltyReward: true });
+    expect(chamarApi.mock.calls[0]![1].body).toMatchObject({
+      useLoyaltyReward: true,
+      customerId: "c",
+    });
+  });
+});

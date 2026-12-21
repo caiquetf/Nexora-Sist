@@ -13,6 +13,7 @@ import {
   branches,
   motivoDoBanco,
   paraInteiro,
+  paraTexto,
   recordAudit,
   userCompanyAccess,
   withTenantTransaction,
@@ -43,6 +44,14 @@ import {
   orders,
 } from "../schema/sales.js";
 import { conferirDescontos, descontoDePagamentoPorLinha } from "../domain/desconto.js";
+import { premioNaCompra } from "../domain/fidelidade.js";
+import {
+  estornarNaTransacao,
+  ganharNaTransacao,
+  programaNaTransacao,
+  resgatarNaTransacao,
+  selosNaTransacao,
+} from "./fidelidade.service.js";
 import { saldoAPagar, sinaisPorDia, type FormaDoSinal } from "../domain/sinal.js";
 import {
   CATALOGO_PARA_VENDA,
@@ -89,6 +98,11 @@ export interface OpcoesDoBalcao {
   readonly descontoJaCombinado?: boolean;
   /** O cliente quis o desconto de pagamento, e paga nestas formas. */
   readonly pagamento?: { readonly comDesconto: boolean; readonly formas: readonly string[] };
+  /**
+   * Cartao fidelidade. `ganhar`: o cliente foi IDENTIFICADO no balcao (o
+   * consumidor padrao nao junta selo). `resgatar`: usa o premio nesta compra.
+   */
+  readonly fidelidade?: { readonly ganhar?: boolean; readonly resgatar?: boolean };
 }
 
 const NOMES_DAS_FORMAS: Readonly<Record<string, string>> = {
@@ -138,6 +152,8 @@ export interface VendaResumo {
   readonly depositTotal: string;
   /** Parte do desconto dos itens que veio da regra de pagamento (Pix/dinheiro). */
   readonly paymentDiscount: string;
+  /** O premio do cartao fidelidade usado nesta venda. */
+  readonly loyaltyDiscount: string;
 }
 
 export interface VendaDetalhe extends VendaResumo {
@@ -320,16 +336,31 @@ export class VendasService {
     ator: Ator,
     entrada: EntradaDeVenda,
     opcoes: OpcoesDoBalcao = {},
-  ): Promise<{ readonly total: string; readonly descontoDePagamento: string }> {
+  ): Promise<{
+    readonly total: string;
+    readonly descontoDePagamento: string;
+    readonly premio: string;
+  }> {
     const cliente = await this.catalogo.cliente(ator.companyId, entrada.customerId);
     if (!cliente) throw new NotFoundException("Cliente não encontrado nesta empresa.");
-    const { totais, descontoDePagamento } = await this.prepararBalcao(ator, entrada, opcoes);
-    return { total: totais.total, descontoDePagamento };
+    const { totais, descontoDePagamento, premio } = await this.prepararBalcao(
+      ator,
+      entrada,
+      opcoes,
+    );
+    return { total: totais.total, descontoDePagamento, premio: premio.valor };
   }
 
   private async prepararBalcao(ator: Ator, entrada: EntradaDeVenda, opcoes: OpcoesDoBalcao) {
     const montadas = await this.montarItens(ator, entrada.customerId, entrada.items);
     const descontoDoDocumento = entrada.discount ?? "0";
+
+    // O premio do cartao, antes do desconto de pagamento: os 10% do Pix valem
+    // sobre o que o cliente PAGA, e nao sobre a parte paga com o premio.
+    const premio = opcoes.fidelidade?.resgatar
+      ? await this.premioDoCartao(ator, entrada.customerId, montadas, descontoDoDocumento)
+      : { valor: "0", selos: 0 };
+    const docComPremio = somarDecimais([descontoDoDocumento, premio.valor]);
 
     let porLinha: readonly string[] = montadas.map(() => "0");
     if (opcoes.pagamento?.comDesconto) {
@@ -353,7 +384,7 @@ export class VendasService {
           discount: l.discount,
           teto: l.teto,
         })),
-        descontoDoDocumento,
+        docComPremio,
         regra.percentual,
       );
     }
@@ -374,12 +405,52 @@ export class VendasService {
       const discount = somarDecimais([l.discount, extra]);
       return { ...l, discount, total: totalDoItem({ ...l, discount }) };
     });
+    // O premio entra no desconto do documento, como a nota quer; a coluna
+    // `loyalty_discount` registra quanto dele foi isso.
     const totais = totaisDoDocumento(linhas, {
-      discount: descontoDoDocumento,
+      discount: docComPremio,
       addition: entrada.addition ?? "0",
       freight: entrada.freight ?? "0",
     });
-    return { linhas, totais, descontoDePagamento };
+    return { linhas, totais, descontoDePagamento, premio };
+  }
+
+  /**
+   * O premio que entra nesta compra, conferido ANTES de a venda existir.
+   *
+   * O banco confere de novo no lancamento, com o cartao travado: dois caixas
+   * usando o mesmo premio ao mesmo tempo, o segundo e recusado la.
+   */
+  private async premioDoCartao(
+    ator: Ator,
+    customerId: string,
+    linhas: readonly LinhaDaVenda[],
+    descontoDoDocumento: string,
+  ): Promise<{ readonly valor: string; readonly selos: number }> {
+    const { programa, selos } = await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => ({
+        programa: await programaNaTransacao(tx, ator.companyId),
+        selos: await selosNaTransacao(tx, ator.companyId, customerId),
+      }),
+      ator.userId,
+    );
+    if (!programa.isActive) {
+      throw new BadRequestException("O cartão fidelidade está desligado nesta loja.");
+    }
+    if (selos < programa.stampsForReward) {
+      throw new BadRequestException(
+        `O cartão deste cliente tem ${selos} selo(s); o prêmio precisa de ${programa.stampsForReward}.`,
+      );
+    }
+    const antes = paraInteiro(somarDecimais(linhas.map((l) => l.total)));
+    const restante = antes - paraInteiro(descontoDoDocumento);
+    const valor = premioNaCompra(programa.rewardAmount, paraTexto(restante > 0n ? restante : 0n));
+    if (paraInteiro(valor) === 0n) {
+      throw new BadRequestException("O prêmio precisa de uma compra com valor para abater.");
+    }
+    return { valor, selos: programa.stampsForReward };
   }
 
   /** O desconto de pagamento da loja. Sem politica gravada, nao ha. */
@@ -418,7 +489,7 @@ export class VendasService {
       throw new BadRequestException("O balcão precisa saber de qual depósito a mercadoria sai.");
     }
 
-    const { linhas, totais, descontoDePagamento } = await this.prepararBalcao(
+    const { linhas, totais, descontoDePagamento, premio } = await this.prepararBalcao(
       ator,
       entrada,
       opcoes,
@@ -467,6 +538,7 @@ export class VendasService {
           freight: totais.freight,
           total: totais.total,
           paymentDiscount: descontoDePagamento,
+          loyaltyDiscount: premio.valor,
           commissionRate: entrada.commissionRate ?? null,
           // Congelada aqui, como em `mudarEstado`: mudar a regra de comissao
           // amanha nao reescreve o que ja foi pago.
@@ -492,6 +564,18 @@ export class VendasService {
             discount: linha.discount,
             total: linha.total,
             createdBy: ator.userId,
+          });
+        }
+
+        // O cartao fidelidade na MESMA transacao da venda: premio usado sem a
+        // venda, ou venda sem o selo dela, seria o cartao de papel mentindo.
+        const venda = { id: novo, customerId: entrada.customerId };
+        if (premio.selos > 0) await resgatarNaTransacao(tx, ator, venda, premio.selos);
+        if (opcoes.fidelidade?.ganhar) {
+          await ganharNaTransacao(tx, ator, {
+            ...venda,
+            total: totais.total,
+            paymentDiscount: descontoDePagamento,
           });
         }
 
@@ -625,6 +709,20 @@ export class VendasService {
         if (destino === "cancelled" || destino === "returned") campos.closedAt = new Date();
 
         await escopo.update(orders, campos, eq(orders.id, id));
+
+        // Selo na conclusao (uma vez: a retomada da baixa nao da selo de novo,
+        // e o banco recusaria o segundo de qualquer forma); estorno na
+        // devolucao. Na mesma transacao do status.
+        const daVenda = { id, customerId: venda.customerId };
+        if (destino === "fulfilled" && !retomada) {
+          await ganharNaTransacao(tx, ator, {
+            ...daVenda,
+            total: venda.total,
+            paymentDiscount: venda.paymentDiscount,
+          });
+        }
+        if (destino === "returned") await estornarNaTransacao(tx, ator, daVenda);
+
         await this.registrarEvento(escopo, id, atual, destino, motivo ?? null, ator);
         await recordAudit(tx, {
           companyId: ator.companyId,
@@ -832,6 +930,7 @@ export class VendasService {
           expectedDate: venda.expectedDate,
           depositTotal: venda.depositTotal,
           paymentDiscount: venda.paymentDiscount,
+          loyaltyDiscount: venda.loyaltyDiscount,
           saldoAPagar: saldoAPagar(venda.total, venda.depositTotal),
           sinais: sinais.map((d) => ({
             id: d.id,
@@ -1059,6 +1158,7 @@ export class VendasService {
             expectedDate: l.expectedDate,
             depositTotal: l.depositTotal,
             paymentDiscount: l.paymentDiscount,
+            loyaltyDiscount: l.loyaltyDiscount,
           })),
         };
       },
@@ -1343,6 +1443,10 @@ export class VendasService {
    */
   private async emitirTitulo(ator: Ator, id: string): Promise<void> {
     const venda = await this.detalhe(ator, id);
+    // Venda paga inteira com o premio do cartao fidelidade: nada a receber, e
+    // um titulo de zero seria lixo no contas a receber (e o Financeiro o
+    // recusa, com razao).
+    if (paraInteiro(venda.total) === 0n) return;
     await this.financeiro.emitirTituloDaVenda(ator, {
       orderId: venda.id,
       branchId: venda.branchId,

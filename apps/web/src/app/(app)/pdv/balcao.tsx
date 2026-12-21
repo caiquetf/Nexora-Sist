@@ -13,6 +13,12 @@ import {
   type ProdutoNoBalcao,
 } from "./tipos";
 import type { CupomRegistrado } from "./acoes";
+import {
+  ClienteDoCupom,
+  type BuscarClientes,
+  type ClienteIdentificado,
+  type ConsultarCartao,
+} from "./cliente";
 
 type Consulta = (
   codigo: string,
@@ -24,6 +30,8 @@ type Fechar = (
     readonly items: readonly { codigo: string; quantity: string; discount?: string }[];
     readonly payments: readonly { method: string; amount: string; authorization?: string }[];
     readonly paymentDiscount?: boolean;
+    readonly customerId?: string;
+    readonly useLoyaltyReward?: boolean;
   },
 ) => Promise<{ ok: true; cupom: CupomRegistrado } | EstadoDeFormulario>;
 
@@ -80,6 +88,8 @@ export function Balcao({
   consultarProduto,
   fecharCupom,
   descontoDePagamento = null,
+  buscarClientes,
+  consultarCartao,
 }: {
   readonly sessionId: string;
   readonly moeda: string;
@@ -87,8 +97,13 @@ export function Balcao({
   readonly fecharCupom: Fechar;
   /** A regra da loja ("no Pix ou no dinheiro, 10%"); null, o caixa nao oferece. */
   readonly descontoDePagamento?: DescontoDePagamento | null;
+  /** Identificar o cliente (cartao fidelidade). Ausentes, o caixa nao oferece. */
+  readonly buscarClientes?: BuscarClientes;
+  readonly consultarCartao?: ConsultarCartao;
 }) {
   const [comDesconto, setComDesconto] = useState(false);
+  const [cliente, setCliente] = useState<ClienteIdentificado | null>(null);
+  const [usarPremio, setUsarPremio] = useState(false);
   const [linhas, setLinhas] = useState<readonly LinhaDoCupom[]>([]);
   const [pagamentos, setPagamentos] = useState<readonly LinhaDePagamento[]>([]);
   const [estado, setEstado] = useState<EstadoDeFormulario>({ ok: false });
@@ -104,16 +119,31 @@ export function Balcao({
       soma + Math.round(centavos(l.produto.salePrice ?? "0") * (Number(l.quantity) || 0)),
     0,
   );
+  const cartao = cliente?.cartao ?? null;
+  // O premio antes do desconto de pagamento, como na API: os 10% valem sobre o
+  // que o cliente PAGA, e nao sobre a parte paga com o premio.
+  const premio =
+    usarPremio && cartao?.premioDisponivel
+      ? Math.min(centavos(cartao.programa.rewardAmount), bruto)
+      : 0;
   const percentual = descontoDePagamento ? Number(descontoDePagamento.percentual) : 0;
   const desconto =
     comDesconto && descontoDePagamento
       ? linhas.reduce((soma, l) => {
           const quantidade = Number(l.quantity) || 0;
           const linha = Math.round(centavos(l.produto.salePrice ?? "0") * quantidade);
-          return soma + descontoDaLinhaEmCentavos(linha, quantidade, percentual, l.produto.teto);
+          // A parte da linha no premio, para CIMA, como na API.
+          const parte = bruto > 0 ? Math.ceil((premio * linha) / bruto) : 0;
+          return (
+            soma + descontoDaLinhaEmCentavos(linha, quantidade, percentual, l.produto.teto, parte)
+          );
         }, 0)
       : 0;
-  const total = bruto - desconto;
+  const total = bruto - premio - desconto;
+  // Os selos que esta compra da: so com cliente, programa ligado e SEM desconto
+  // de pagamento (o cliente escolhe um dos dois).
+  const passo = cartao?.programa.isActive ? centavos(cartao.programa.stepAmount) : 0;
+  const selosDaCompra = !comDesconto && passo > 0 ? Math.floor(total / passo) : 0;
   // Forma fora da regra com o desconto ligado: a API recusaria. Avisar aqui,
   // antes do clique, poupa o cliente de esperar uma recusa.
   const formaFora =
@@ -184,6 +214,8 @@ export function Balcao({
         items: linhas.map((l) => ({ codigo: l.codigo, quantity: l.quantity })),
         payments: pagamentos.map((p) => ({ method: p.method, amount: p.amount })),
         ...(comDesconto ? { paymentDiscount: true } : {}),
+        ...(cliente ? { customerId: cliente.id } : {}),
+        ...(premio > 0 ? { useLoyaltyReward: true } : {}),
       });
       if (!("cupom" in resposta)) {
         setEstado(resposta);
@@ -193,6 +225,8 @@ export function Balcao({
       setLinhas([]);
       setPagamentos([]);
       setComDesconto(false);
+      setCliente(null);
+      setUsarPremio(false);
       setEstado({ ok: true, mensagem: `Venda ${resposta.cupom.numero} registrada.` });
     });
   }
@@ -315,6 +349,49 @@ export function Balcao({
           </Button>
         </div>
 
+        {buscarClientes && consultarCartao ? (
+          <ClienteDoCupom
+            cliente={cliente}
+            aoEscolher={(escolhido) => {
+              setCliente(escolhido);
+              setUsarPremio(false);
+              setPagamentos([]);
+            }}
+            buscarClientes={buscarClientes}
+            consultarCartao={consultarCartao}
+            aoErrar={setEstado}
+          />
+        ) : null}
+
+        {cartao?.premioDisponivel ? (
+          <label className="flex min-h-11 items-center gap-2 border-b border-border p-3">
+            <input
+              type="checkbox"
+              checked={usarPremio}
+              onChange={(e) => {
+                setUsarPremio(e.target.checked);
+                // O valor ja preenchido com o total antigo sai: com o premio,
+                // o total muda, e o Pix pago pelo valor velho seria recusado.
+                setPagamentos((atual) => (atual.length === 1 ? [] : atual));
+              }}
+            />
+            <span>
+              Usar o prêmio do cartão ({dinheiro(cartao.programa.rewardAmount, moeda)}, numa compra
+              só — o que sobrar se perde)
+            </span>
+          </label>
+        ) : null}
+
+        {cliente && cartao?.programa.isActive ? (
+          <p className="border-b border-border p-3 text-sm text-text-muted" role="status">
+            {comDesconto
+              ? "Com o desconto de pagamento, esta compra não ganha selo."
+              : selosDaCompra > 0
+                ? `Esta compra dá ${selosDaCompra} selo${selosDaCompra > 1 ? "s" : ""}.`
+                : `Esta compra ainda não dá selo (um a cada ${dinheiro(cartao.programa.stepAmount, moeda)}).`}
+          </p>
+        ) : null}
+
         {descontoDePagamento ? (
           <div className="flex flex-col gap-1 border-b border-border p-3">
             <label className="flex min-h-11 items-center gap-2">
@@ -402,6 +479,14 @@ export function Balcao({
 
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface p-4">
         <dl className="flex flex-wrap gap-6">
+          {premio > 0 ? (
+            <div>
+              <dt className="text-sm text-text-muted">Prêmio do cartão</dt>
+              <dd className="text-2xl" aria-label="Prêmio do cartão">
+                − {dinheiro(deCentavos(premio), moeda)}
+              </dd>
+            </div>
+          ) : null}
           {desconto > 0 ? (
             <div>
               <dt className="text-sm text-text-muted">Desconto de pagamento</dt>
@@ -434,7 +519,10 @@ export function Balcao({
         <Button
           type="button"
           onClick={finalizar}
-          disabled={ocupado || linhas.length === 0 || pagamentos.length === 0 || falta > 0}
+          // Sem forma de pagamento so quando o premio cobre a compra inteira.
+          disabled={
+            ocupado || linhas.length === 0 || (pagamentos.length === 0 && total > 0) || falta > 0
+          }
         >
           {ocupado ? "Registrando…" : falta > 0 ? "Pagamento incompleto" : "Finalizar venda"}
         </Button>
@@ -490,6 +578,12 @@ function Cupom({
         ))}
       </ul>
       <dl className="mt-3 flex flex-wrap gap-6">
+        {cupom.premio && Number(cupom.premio) > 0 ? (
+          <div>
+            <dt className="text-sm text-text-muted">Prêmio do cartão</dt>
+            <dd className="text-xl">− {dinheiro(cupom.premio, moeda)}</dd>
+          </div>
+        ) : null}
         {cupom.descontoDePagamento && Number(cupom.descontoDePagamento) > 0 ? (
           <div>
             <dt className="text-sm text-text-muted">Desconto de pagamento</dt>

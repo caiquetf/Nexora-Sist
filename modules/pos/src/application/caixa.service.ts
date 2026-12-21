@@ -72,6 +72,8 @@ export interface EntradaDeVendaRapida {
   readonly discount?: string | null;
   /** O cliente quis o desconto de pagamento da loja. */
   readonly paymentDiscount?: boolean;
+  /** Usa o premio do cartao fidelidade (so com cliente identificado). */
+  readonly useLoyaltyReward?: boolean;
   readonly items: readonly ItemDaVendaRapida[];
   readonly payments: readonly PagamentoDaVenda[];
 }
@@ -124,6 +126,8 @@ export interface CupomDaVenda {
   readonly troco: string;
   /** Quanto do desconto veio da regra "no Pix ou no dinheiro". */
   readonly descontoDePagamento: string;
+  /** O premio do cartao fidelidade usado nesta venda. */
+  readonly premio: string;
   readonly items: readonly {
     readonly description: string;
     readonly unitCode: string;
@@ -320,9 +324,6 @@ export class CaixaService {
     if (entrada.items.length === 0) {
       throw new BadRequestException("Um cupom sem itens não é uma venda.");
     }
-    if (entrada.payments.length === 0) {
-      throw new BadRequestException("Informe como o cliente pagou.");
-    }
 
     // A sessao precisa estar aberta ANTES de a venda existir. O banco recusa o
     // pagamento numa sessao fechada, mas ai a venda ja teria acontecido - e a
@@ -350,7 +351,20 @@ export class CaixaService {
     // Cada codigo vira produto por consulta EXATA ao catalogo.
     const itens = await this.resolverItens(ator, entrada.items);
 
+    // O premio e do cartao de UMA pessoa: sem cliente identificado, ele cairia
+    // no consumidor padrao, que e de todo mundo.
+    if (entrada.useLoyaltyReward && !entrada.customerId) {
+      throw new BadRequestException(
+        "Para usar o prêmio do cartão fidelidade, identifique o cliente.",
+      );
+    }
     const cliente = entrada.customerId ?? (await this.consumidor(ator));
+    // Selo so para quem foi identificado: o consumidor padrao juntaria os selos
+    // de todo cliente anonimo num cartao so.
+    const fidelidade = {
+      ganhar: Boolean(entrada.customerId),
+      resgatar: entrada.useLoyaltyReward === true,
+    };
 
     const pedido = {
       branchId: sessao.branchId,
@@ -373,7 +387,12 @@ export class CaixaService {
     // desconto de pagamento e o teto de cada produto sao calculados em Vendas,
     // e a tela so mostra uma previa: um Pix pago pela previa, conferido so
     // depois, deixaria a venda registrada e sem pagamento.
-    const previa = await this.vendas.simularBalcao(ator, pedido, comDesconto);
+    const previa = await this.vendas.simularBalcao(ator, pedido, comDesconto, fidelidade);
+    // Sem forma de pagamento so quando nao ha nada a pagar: a compra coberta
+    // inteira pelo premio do cartao.
+    if (entrada.payments.length === 0 && paraInteiro(previa.total) > 0n) {
+      throw new BadRequestException("Informe como o cliente pagou.");
+    }
     const faltaNaPrevia = faltaPagar(formas, previa.total);
     if (paraInteiro(faltaNaPrevia) > 0n) {
       throw new BadRequestException(
@@ -392,7 +411,7 @@ export class CaixaService {
     }
 
     // A venda PRIMEIRO. Se ela falhar, nada foi para a gaveta.
-    const venda = await this.vendas.venderNoBalcao(ator, pedido, comDesconto);
+    const venda = await this.vendas.venderNoBalcao(ator, pedido, comDesconto, fidelidade);
 
     // O troco e o pagamento sao conferidos contra o total REAL da venda, e nao
     // contra o que a tela calculou: os precos vem do catalogo no servidor, e um
@@ -466,19 +485,22 @@ export class CaixaService {
     // A baixa do titulo, se houver Financeiro. Fora da transacao e sem derrubar
     // a venda: o cliente ja levou a mercadoria e o dinheiro ja esta na gaveta.
     // O `doctor` financeiro acha o titulo em aberto de uma venda paga.
-    await this.financeiro
-      .baixarVendaDoBalcao(ator, {
-        saleId: venda.id,
-        valorPago: venda.total,
-        pagoEm: new Date().toISOString().slice(0, 10),
-      })
-      .catch((erro: unknown) => {
-        this.log.error(
-          `Venda ${venda.numero} paga no balcão, mas o título não foi baixado: ${
-            erro instanceof Error ? erro.message : String(erro)
-          }`,
-        );
-      });
+    // Venda de total zero (premio do cartao) nao tem titulo para baixar.
+    if (paraInteiro(venda.total) > 0n) {
+      await this.financeiro
+        .baixarVendaDoBalcao(ator, {
+          saleId: venda.id,
+          valorPago: venda.total,
+          pagoEm: new Date().toISOString().slice(0, 10),
+        })
+        .catch((erro: unknown) => {
+          this.log.error(
+            `Venda ${venda.numero} paga no balcão, mas o título não foi baixado: ${
+              erro instanceof Error ? erro.message : String(erro)
+            }`,
+          );
+        });
+    }
 
     // O detalhe e so para IMPRIMIR o cupom, e a venda ja aconteceu: o dinheiro
     // esta na gaveta e a mercadoria com o cliente. Deixar a falha subir
@@ -498,6 +520,7 @@ export class CaixaService {
       total: venda.total,
       troco,
       descontoDePagamento: venda.descontoDePagamento,
+      premio: venda.premio,
       items: detalhe?.items ?? [],
       pagamentos: entrada.payments.map((p) => ({ method: p.method, amount: p.amount })),
     };

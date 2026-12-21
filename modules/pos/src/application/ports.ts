@@ -62,6 +62,8 @@ export interface VendaDoBalcao {
   readonly total: string;
   /** Quanto do desconto veio da regra "no Pix ou no dinheiro". */
   readonly descontoDePagamento: string;
+  /** O premio do cartao fidelidade usado nesta venda. */
+  readonly premio: string;
 }
 
 export interface PedidoDoBalcao {
@@ -70,6 +72,15 @@ export interface PedidoDoBalcao {
   readonly warehouseId: string;
   readonly discount?: string | null;
   readonly items: readonly ItemDoCupom[];
+}
+
+/**
+ * Cartao fidelidade no balcao. `ganhar`: o cliente foi identificado (o
+ * consumidor padrao nao junta selo). `resgatar`: usa o premio nesta compra.
+ */
+export interface FidelidadeNoBalcao {
+  readonly ganhar: boolean;
+  readonly resgatar: boolean;
 }
 
 /** O cliente quis o desconto de pagamento da loja, e paga nestas formas. */
@@ -90,6 +101,7 @@ export interface VendasDoBalcao {
     ator: { companyId: string; userId: string },
     venda: PedidoDoBalcao,
     pagamento?: PagamentoComDesconto,
+    fidelidade?: FidelidadeNoBalcao,
   ): Promise<VendaDoBalcao>;
 
   /**
@@ -104,7 +116,12 @@ export interface VendasDoBalcao {
     ator: { companyId: string; userId: string },
     venda: PedidoDoBalcao,
     pagamento?: PagamentoComDesconto,
-  ): Promise<{ readonly total: string; readonly descontoDePagamento: string }>;
+    fidelidade?: FidelidadeNoBalcao,
+  ): Promise<{
+    readonly total: string;
+    readonly descontoDePagamento: string;
+    readonly premio: string;
+  }>;
 
   /** A venda, para o cupom e para a ficha do caixa. */
   detalhe(

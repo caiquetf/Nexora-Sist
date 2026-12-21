@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   date,
   index,
+  integer,
   numeric,
   pgTable,
   primaryKey,
@@ -71,6 +73,8 @@ export const orders = pgTable(
     depositTotal: money("deposit_total").notNull().default("0"),
     /** Quanto do desconto dos itens veio da regra de pagamento (Pix/dinheiro). */
     paymentDiscount: money("payment_discount").notNull().default("0"),
+    /** O premio do cartao fidelidade usado nesta venda (ja somado em `discount`). */
+    loyaltyDiscount: money("loyalty_discount").notNull().default("0"),
     ...auditColumns,
   },
   (t) => [
@@ -192,4 +196,49 @@ export const discountUserLimits = pgTable(
     ...auditColumns,
   },
   (t) => [primaryKey({ columns: [t.companyId, t.userId] })],
+);
+
+/** A regra do cartao fidelidade da loja (sales:0008). Ausente, desligado. */
+export const loyaltyProgram = pgTable("sales_loyalty_program", {
+  companyId: idRef("company_id")
+    .primaryKey()
+    .references(() => companies.id),
+  isActive: boolean("is_active").notNull().default(false),
+  stepAmount: money("step_amount").notNull().default("100"),
+  stampsForReward: integer("stamps_for_reward").notNull().default(10),
+  rewardAmount: money("reward_amount").notNull().default("150"),
+  ...auditColumns,
+});
+
+/** O saldo de selos de cada cliente. So os gatilhos escrevem aqui. */
+export const loyaltyCards = pgTable(
+  "sales_loyalty_cards",
+  {
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    customerId: idRef("customer_id").notNull(),
+    stamps: integer("stamps").notNull().default(0),
+    createdAt: instant("created_at").notNull().defaultNow(),
+    updatedAt: instant("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.customerId] })],
+);
+
+/** O livro do cartao: append-only, um lancamento de cada tipo por venda. */
+export const loyaltyEntries = pgTable(
+  "sales_loyalty_entries",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    customerId: idRef("customer_id").notNull(),
+    orderId: idRef("order_id").notNull(),
+    kind: varchar("kind", { length: 8 }).notNull(),
+    stamps: integer("stamps").notNull(),
+    createdAt: instant("created_at").notNull().defaultNow(),
+    createdBy: idRef("created_by"),
+  },
+  (t) => [index("ix_sales_loyalty_entries_cliente").on(t.companyId, t.customerId, t.createdAt)],
 );

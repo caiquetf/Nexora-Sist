@@ -91,14 +91,17 @@ export function descontoDaLinhaEmCentavos(
   quantidade: number,
   percentual: number,
   teto: ProdutoNoBalcao["teto"],
+  /** A parte desta linha no desconto do documento (o premio do cartao). */
+  parteDoDocumento = 0,
 ): number {
-  if (!(linhaEmCentavos > 0) || !(percentual > 0)) return 0;
-  let valor = Math.floor((linhaEmCentavos * percentual) / 100 + 1e-9);
+  const base = linhaEmCentavos - parteDoDocumento;
+  if (!(base > 0) || !(percentual > 0)) return 0;
+  let valor = Math.floor((base * percentual) / 100 + 1e-9);
   if (teto) {
     const limite =
-      teto.tipo === "amount"
+      (teto.tipo === "amount"
         ? Math.round(Number(teto.valor) * 100 * quantidade)
-        : Math.floor((linhaEmCentavos * Number(teto.valor)) / 100 + 1e-9);
+        : Math.floor((linhaEmCentavos * Number(teto.valor)) / 100 + 1e-9)) - parteDoDocumento;
     if (Number.isFinite(limite)) valor = Math.min(valor, Math.max(0, limite));
   }
   return valor;
