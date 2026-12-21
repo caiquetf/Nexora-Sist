@@ -203,11 +203,10 @@ export class CaixaController {
   /**
    * A venda rapida: cupom, pagamento e troco, num passo so.
    *
-   * O DESCONTO exige a mesma permissao que Vendas exige, e nao a de vender.
-   * Sem esta conferencia o balcao seria a porta dos fundos: quem opera o caixa
-   * tem `pos.sale.register` por padrao, e concederia pelo PDV o desconto que a
-   * rota de Vendas recusa com 403 - uma permissao com piso em gerencia,
-   * contornada por outro modulo.
+   * O DESCONTO e conferido em Vendas, pela porta: o limite de quem opera o
+   * caixa e o teto de cada produto valem aqui exatamente como no orcamento. Uma
+   * conferencia propria do balcao seria a segunda regra para divergir da
+   * primeira - e foi assim que, antes, o preco digitado passava livre nos dois.
    */
   @Post("sessions/:sessionId/sales")
   @RequiresPermission("pos.sale.register")
@@ -217,9 +216,6 @@ export class CaixaController {
     @Body(new ZodValidationPipe(quickSaleSchema)) corpo: QuickSaleInput,
     @Req() req: Request,
   ) {
-    if (temDesconto(corpo) && !ctx.pode("sales.discount.grant")) {
-      throw new ForbiddenException("Você não tem permissão para conceder desconto.");
-    }
     return this.caixa.vender(this.ator(ctx, req), sessionId, corpo);
   }
 
@@ -249,17 +245,4 @@ export class CaixaController {
       ...(req?.get("user-agent") ? { userAgent: req.get("user-agent")! } : {}),
     };
   }
-}
-
-/**
- * O cupom carrega desconto - no total ou em qualquer item?
- *
- * Zero e ausencia sao a mesma coisa aqui, e string vazia tambem: um desconto de
- * "0" nao e concessao nenhuma, e exigir permissao por causa dele travaria o
- * balcao inteiro para quem so vende pelo preco de tabela.
- */
-function temDesconto(cupom: QuickSaleInput): boolean {
-  const positivo = (valor: string | null | undefined): boolean =>
-    valor !== null && valor !== undefined && Number.parseFloat(valor) > 0;
-  return positivo(cupom.discount) || cupom.items.some((item) => positivo(item.discount));
 }

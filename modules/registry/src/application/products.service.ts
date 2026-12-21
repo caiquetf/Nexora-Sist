@@ -80,6 +80,8 @@ export interface ProdutoDetalhe extends ProdutoResumo {
   readonly description: string | null;
   readonly unitId: string;
   readonly costPrice: string | null;
+  readonly maxDiscountPercent: string | null;
+  readonly maxDiscountAmount: string | null;
   readonly netWeight: string | null;
   readonly grossWeight: string | null;
   readonly width: string | null;
@@ -216,6 +218,8 @@ export class ProductsService {
           description: p.description,
           unitId: p.unitId,
           costPrice: p.costPrice,
+          maxDiscountPercent: p.maxDiscountPercent,
+          maxDiscountAmount: p.maxDiscountAmount,
           netWeight: p.netWeight,
           grossWeight: p.grossWeight,
           width: p.width,
@@ -474,6 +478,21 @@ export class ProductsService {
       ...(entrada.categoryId !== undefined ? { categoryId: entrada.categoryId ?? null } : {}),
       ...(entrada.costPrice !== undefined ? { costPrice: entrada.costPrice ?? null } : {}),
       ...(entrada.salePrice !== undefined ? { salePrice: entrada.salePrice ?? null } : {}),
+      // Gravar um teto LIMPA o outro: o PATCH so com o percentual, num produto
+      // que tinha teto em reais, deixaria os dois preenchidos - e o CHECK do
+      // banco responderia com erro interno a uma troca legitima.
+      ...(entrada.maxDiscountPercent !== undefined
+        ? {
+            maxDiscountPercent: entrada.maxDiscountPercent ?? null,
+            ...(entrada.maxDiscountPercent ? { maxDiscountAmount: null } : {}),
+          }
+        : {}),
+      ...(entrada.maxDiscountAmount !== undefined
+        ? {
+            maxDiscountAmount: entrada.maxDiscountAmount ?? null,
+            ...(entrada.maxDiscountAmount ? { maxDiscountPercent: null } : {}),
+          }
+        : {}),
       ...(entrada.netWeight !== undefined ? { netWeight: entrada.netWeight ?? null } : {}),
       ...(entrada.grossWeight !== undefined ? { grossWeight: entrada.grossWeight ?? null } : {}),
       ...(entrada.width !== undefined ? { width: entrada.width ?? null } : {}),

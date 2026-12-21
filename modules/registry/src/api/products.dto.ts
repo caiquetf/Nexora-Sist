@@ -64,6 +64,16 @@ const baseProduto = z.object({
   costPrice: decimal("preço de custo"),
   salePrice: decimal("preço de venda"),
 
+  /**
+   * Teto de desconto do produto: em percentual OU em reais por unidade, nunca
+   * os dois (CHECK no banco, migration registry:0008). Vazio tira o teto.
+   */
+  maxDiscountPercent: decimal("desconto máximo (%)").refine(
+    (v) => v === null || v === undefined || Number(v) <= 100,
+    "desconto máximo: no máximo 100%",
+  ),
+  maxDiscountAmount: decimal("desconto máximo (R$)"),
+
   netWeight: decimal("peso líquido"),
   grossWeight: decimal("peso bruto"),
   width: decimal("largura"),
@@ -191,6 +201,20 @@ function conferirUnidades(
 }
 
 /** Um valor por atributo: "20 cm" e "30 cm" juntos e erro de cadastro. */
+/** Um teto so: "ate R$ 15" e "ate 10%" juntos seriam duas respostas. */
+function conferirTeto(
+  dados: { maxDiscountPercent?: string | null; maxDiscountAmount?: string | null },
+  ctx: z.RefinementCtx,
+): void {
+  if (dados.maxDiscountPercent && dados.maxDiscountAmount) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["maxDiscountAmount"],
+      message: "Escolha o limite em percentual OU em reais, não os dois.",
+    });
+  }
+}
+
 function conferirAtributos(
   dados: { attributes?: { attributeId: string }[] },
   ctx: z.RefinementCtx,
@@ -211,6 +235,7 @@ function conferirAtributos(
 export const createProductSchema = baseProduto.superRefine((dados, ctx) => {
   conferirGtin(dados.barcode, ["barcode"], ctx);
   conferirAtributos(dados, ctx);
+  conferirTeto(dados, ctx);
   dados.units.forEach((u, i) => conferirGtin(u.barcode, ["units", i, "barcode"], ctx));
   conferirUnidades(dados, ctx);
 });
@@ -222,6 +247,7 @@ export type CreateProductInput = z.infer<typeof createProductSchema>;
 export const updateProductSchema = parcialParaPatch(baseProduto).superRefine((dados, ctx) => {
   conferirGtin(dados.barcode, ["barcode"], ctx);
   conferirAtributos(dados, ctx);
+  conferirTeto(dados, ctx);
   (dados.units ?? []).forEach((u, i) => conferirGtin(u.barcode, ["units", i, "barcode"], ctx));
   conferirUnidades(dados, ctx);
 });

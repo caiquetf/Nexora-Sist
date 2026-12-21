@@ -8,6 +8,11 @@
  * troca-se o adaptador, e mais nada.
  */
 
+/** Teto de desconto do produto: percentual, ou reais por unidade. */
+export type TetoDeDesconto =
+  | { readonly tipo: "percent"; readonly valor: string }
+  | { readonly tipo: "amount"; readonly valor: string };
+
 export interface ProdutoParaVenda {
   readonly id: string;
   readonly sku: string;
@@ -21,6 +26,8 @@ export interface ProdutoParaVenda {
    * preco de venda. O documento congela o preco do MOMENTO; este e a sugestao.
    */
   readonly salePrice: string | null;
+  /** Quanto desconto este produto aguenta; null e sem teto proprio. */
+  readonly teto: TetoDeDesconto | null;
 }
 
 export interface CatalogoParaVenda {

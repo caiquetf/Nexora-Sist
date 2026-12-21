@@ -50,6 +50,8 @@ export class CatalogoDoRegistryParaVenda implements CatalogoParaVenda {
           unitCode: units.code,
           decimals: units.decimals,
           salePrice: products.salePrice,
+          maxDiscountPercent: products.maxDiscountPercent,
+          maxDiscountAmount: products.maxDiscountAmount,
         })
         .from(products)
         .innerJoin(units, eq(units.id, products.unitId))
@@ -93,6 +95,12 @@ export class CatalogoDoRegistryParaVenda implements CatalogoParaVenda {
             unitCode: l.unitCode,
             casasDaUnidade: l.decimals,
             salePrice: precos ? (precos.get(l.id) ?? null) : l.salePrice,
+            teto:
+              l.maxDiscountPercent !== null
+                ? ({ tipo: "percent", valor: l.maxDiscountPercent } as const)
+                : l.maxDiscountAmount !== null
+                  ? ({ tipo: "amount", valor: l.maxDiscountAmount } as const)
+                  : null,
           },
         ]),
       );

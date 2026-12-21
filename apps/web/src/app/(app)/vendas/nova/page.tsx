@@ -23,11 +23,12 @@ interface DepositoResumo {
 }
 
 export default async function NovaVendaPage() {
-  const [sessao, clientes, depositos, filiais] = await Promise.all([
+  const [sessao, clientes, depositos, filiais, limite] = await Promise.all([
     exigirSessao(),
     chamarApi<{ items: ParceiroResumo[] }>("/registry/partners?role=customer&pageSize=200"),
     chamarApi<DepositoResumo[]>("/inventory/warehouses"),
     chamarApi<BranchSummary[]>("/companies/current/branches"),
+    chamarApi<{ limitPercent: string | null }>("/sales/discount-policy/me"),
   ]);
 
   if (!pode(sessao, "sales.order.create")) {
@@ -61,7 +62,7 @@ export default async function NovaVendaPage() {
           id: f.id,
           rotulo: `${f.code} — ${f.name}`,
         }))}
-        podeDarDesconto={pode(sessao, "sales.discount.grant")}
+        limiteDeDesconto={limite.ok ? limite.data.limitPercent : "0"}
         acao={criarVenda}
       />
     </div>

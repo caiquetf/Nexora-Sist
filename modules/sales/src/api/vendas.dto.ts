@@ -131,3 +131,20 @@ export type ListOrdersQuery = z.infer<typeof listOrdersSchema>;
 /** Mantido para quem edita parcialmente um rascunho pela API. */
 export const patchOrderSchema = parcialParaPatch(baseVenda);
 export type PatchOrderInput = z.infer<typeof patchOrderSchema>;
+
+/**
+ * Percentual de limite de desconto, como texto com ponto: "20" ou "7.5".
+ * Virgula e recusada em vez de lida pela metade.
+ */
+const limitePercentual = z
+  .string()
+  .trim()
+  .regex(/^\d{1,3}(\.\d{1,4})?$/, "use um número como 20 ou 7.5")
+  .refine((v) => Number(v) <= 100, "no máximo 100");
+
+export const defaultLimitSchema = z.object({ defaultLimitPercent: limitePercentual });
+export type DefaultLimitInput = z.infer<typeof defaultLimitSchema>;
+
+/** `null` e sem limite. Para voltar ao padrao da loja, DELETE. */
+export const userLimitSchema = z.object({ limitPercent: limitePercentual.nullable() });
+export type UserLimitInput = z.infer<typeof userLimitSchema>;

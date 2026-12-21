@@ -64,6 +64,8 @@ export interface ProdutoDetalhe extends ProdutoResumo {
   readonly description: string | null;
   readonly unitId: string;
   readonly costPrice: string | null;
+  readonly maxDiscountPercent: string | null;
+  readonly maxDiscountAmount: string | null;
   readonly netWeight: string | null;
   readonly grossWeight: string | null;
   readonly width: string | null;

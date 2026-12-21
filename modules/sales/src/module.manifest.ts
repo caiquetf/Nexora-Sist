@@ -46,11 +46,15 @@ export default defineModule({
       floor: "manager",
     },
     {
-      // Desconto e dinheiro que sai do resultado. Quem vende pede; quem
-      // responde pelo resultado aprova.
-      key: "sales.discount.grant",
-      label: "Conceder desconto",
-      default: ["manager", "admin", "owner"],
+      // Desconto tem TAMANHO: o limite de cada pessoa e o teto de cada produto
+      // (sales:0006, registry:0008). Configurar os limites e decidir quanto do
+      // resultado cada um pode abrir mao - por isso o piso em gerencia.
+      //
+      // Substitui `sales.discount.grant`, que era tudo-ou-nada: quem nao tinha
+      // a permissao dava desconto escrevendo um preco menor no item.
+      key: "sales.discount.manage",
+      label: "Configurar limites de desconto",
+      default: ["admin", "owner"],
       floor: "manager",
     },
   ],
@@ -72,6 +76,16 @@ export default defineModule({
         label: "Encomendas",
         order: 61,
         permission: "sales.order.view",
+      },
+      {
+        // Em Administracao, ao lado de Permissoes: e configuracao da loja, e
+        // nao tarefa do dia de quem vende.
+        group: "Administração",
+        key: "descontos",
+        href: "/configuracoes/descontos",
+        label: "Descontos",
+        order: 32,
+        permission: "sales.discount.manage",
       },
     ],
   },

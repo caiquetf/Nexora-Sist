@@ -221,6 +221,35 @@ export function FormularioDeProduto({
             error={estado.campos?.salePrice}
           />
         </div>
+        {/* O teto do produto vale para todos, dono inclusive: o cigarro e a
+            vela de sete dias tem margem de centavos, e o limite da pessoa nao
+            sabe disso. */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Desconto máximo neste produto">
+            {(controle) => (
+              <select
+                {...controle}
+                name="maxDiscountKind"
+                defaultValue={
+                  base?.maxDiscountPercent ? "percent" : base?.maxDiscountAmount ? "amount" : ""
+                }
+                className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
+              >
+                <option value="">Sem limite próprio (vale o da pessoa)</option>
+                <option value="percent">Em percentual</option>
+                <option value="amount">Em reais por unidade</option>
+              </select>
+            )}
+          </Field>
+          <Field
+            label="Valor do desconto máximo"
+            name="maxDiscountValue"
+            inputMode="decimal"
+            defaultValue={base?.maxDiscountPercent ?? base?.maxDiscountAmount ?? ""}
+            hint="Ex.: 10 (%) ou 15.00 (R$ por unidade). Use ponto."
+            error={estado.campos?.maxDiscountPercent ?? estado.campos?.maxDiscountAmount}
+          />
+        </div>
       </section>
 
       <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">

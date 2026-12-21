@@ -223,30 +223,50 @@ describe("a ficha", () => {
 });
 
 describe("o formulário", () => {
-  it("esconde o desconto de quem não pode concedê-lo", () => {
-    // A API recusaria de qualquer forma; esconder evita preencher para ser
-    // negado depois de montar o pedido inteiro.
-    const { rerender } = render(
+  it("mostra o desconto a todos, com o limite de quem edita ao lado", () => {
+    // O desconto tem TAMANHO agora: o campo aparece, e a dica diz ate onde a
+    // pessoa vai, para a recusa da API nao ser surpresa.
+    render(
       <FormularioDeVenda
         clientes={[{ id: "c", rotulo: "Cliente" }]}
         depositos={[]}
         filiais={[{ id: "f", rotulo: "001 — Matriz" }]}
-        podeDarDesconto={false}
-        acao={async () => ({ ok: true })}
-      />,
-    );
-    expect(screen.queryByLabelText(/^Desconto/)).not.toBeInTheDocument();
-
-    rerender(
-      <FormularioDeVenda
-        clientes={[{ id: "c", rotulo: "Cliente" }]}
-        depositos={[]}
-        filiais={[{ id: "f", rotulo: "001 — Matriz" }]}
-        podeDarDesconto
+        limiteDeDesconto="7.5"
         acao={async () => ({ ok: true })}
       />,
     );
     expect(screen.getAllByLabelText(/^Desconto/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Seu limite: 7,5%/)).toBeInTheDocument();
+  });
+
+  it("avisa ANTES de editar o orçamento cujo desconto passa do limite", () => {
+    // 83,70 com 15 de desconto no total: 15 / 83,70 e 17,9%.
+    const comDesconto = detalhe({ discount: "15", itemsTotal: "83.700000" });
+    const { rerender } = render(
+      <FormularioDeVenda
+        venda={comDesconto}
+        clientes={[{ id: "c", rotulo: "Cliente" }]}
+        depositos={[]}
+        filiais={[{ id: "f", rotulo: "001 — Matriz" }]}
+        limiteDeDesconto="10"
+        acao={async () => ({ ok: true })}
+      />,
+    );
+    expect(screen.getByText(/desconto acima do seu limite/)).toBeInTheDocument();
+
+    for (const limite of ["20", null]) {
+      rerender(
+        <FormularioDeVenda
+          venda={comDesconto}
+          clientes={[{ id: "c", rotulo: "Cliente" }]}
+          depositos={[]}
+          filiais={[{ id: "f", rotulo: "001 — Matriz" }]}
+          limiteDeDesconto={limite}
+          acao={async () => ({ ok: true })}
+        />,
+      );
+      expect(screen.queryByText(/desconto acima do seu limite/)).not.toBeInTheDocument();
+    }
   });
 
   it("remover um item do meio remove AQUELE, e não desloca o que foi digitado", async () => {
@@ -255,7 +275,7 @@ describe("o formulário", () => {
         clientes={[{ id: "c", rotulo: "Cliente" }]}
         depositos={[]}
         filiais={[{ id: "f", rotulo: "001 — Matriz" }]}
-        podeDarDesconto={false}
+        limiteDeDesconto="0"
         acao={async () => ({ ok: true })}
       />,
     );

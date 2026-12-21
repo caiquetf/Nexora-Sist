@@ -12,7 +12,9 @@ import {
   allocateNumber,
   branches,
   motivoDoBanco,
+  paraInteiro,
   recordAudit,
+  userCompanyAccess,
   withTenantTransaction,
   type Database,
   type Executor,
@@ -32,7 +34,15 @@ import {
   totaisDoDocumento,
   totalDoItem,
 } from "../domain/totais.js";
-import { orderDeposits, orderEvents, orderItems, orders } from "../schema/sales.js";
+import {
+  discountPolicy,
+  discountUserLimits,
+  orderDeposits,
+  orderEvents,
+  orderItems,
+  orders,
+} from "../schema/sales.js";
+import { conferirDescontos } from "../domain/desconto.js";
 import { saldoAPagar, sinaisPorDia, type FormaDoSinal } from "../domain/sinal.js";
 import {
   CATALOGO_PARA_VENDA,
@@ -41,6 +51,7 @@ import {
   type CatalogoParaVenda,
   type EstoqueParaVenda,
   type FinanceiroDaVenda,
+  type TetoDeDesconto,
 } from "./ports.js";
 
 export interface Ator {
@@ -173,6 +184,7 @@ export class VendasService {
     }
 
     const linhas = await this.montarItens(ator, entrada.customerId, entrada.items);
+    await this.conferirDesconto(ator, linhas, entrada.discount ?? "0");
     const totais = totaisDoDocumento(linhas, {
       discount: entrada.discount ?? "0",
       addition: entrada.addition ?? "0",
@@ -286,6 +298,7 @@ export class VendasService {
     }
 
     const linhas = await this.montarItens(ator, entrada.customerId, entrada.items);
+    await this.conferirDesconto(ator, linhas, entrada.discount ?? "0");
     const totais = totaisDoDocumento(linhas, {
       discount: entrada.discount ?? "0",
       addition: entrada.addition ?? "0",
@@ -745,17 +758,15 @@ export class VendasService {
     return { ...documento, customerName: cliente?.name ?? "(cliente removido do cadastro)" };
   }
 
-  /** O documento so aceita edicao enquanto e proposta. */
   /**
-   * `podeDarDesconto` chega como parametro, e nao e lido de dentro: o modulo nao
-   * conhece o portao de permissoes da aplicacao. Quem sabe e a borda HTTP.
+   * O documento so aceita edicao enquanto e proposta.
+   *
+   * O desconto do documento editado passa pela MESMA conferencia de limite de
+   * `criar`: quem edita responde pelo desconto que o documento sai carregando,
+   * e o orcamento com desconto de gerente, editado por quem tem limite menor,
+   * e recusado com a frase que diz a quem pedir.
    */
-  async atualizar(
-    ator: Ator,
-    id: string,
-    entrada: EntradaDeVenda,
-    podeDarDesconto = true,
-  ): Promise<VendaDetalhe> {
+  async atualizar(ator: Ator, id: string, entrada: EntradaDeVenda): Promise<VendaDetalhe> {
     // As MESMAS conferencias de `criar`. Um caminho de escrita que confere e
     // outro que nao confere e como nao conferir: basta usar o segundo. Aqui a
     // falta deixava um PUT apontar a venda para um fornecedor, para um parceiro
@@ -768,6 +779,8 @@ export class VendasService {
     }
 
     const linhas = await this.montarItens(ator, entrada.customerId, entrada.items);
+    await this.conferirDesconto(ator, linhas, entrada.discount ?? "0");
+    const limite = await this.limiteDe(ator);
     // Antes da transacao, pelo mesmo motivo de `criar`: porta nao se chama de
     // dentro de transacao.
     if (entrada.warehouseId) await this.exigirDeposito(ator, entrada.warehouseId);
@@ -785,20 +798,13 @@ export class VendasService {
         const venda = await this.exigirVenda(tx, ator, id, true);
         await this.exigirFilial(tx, ator, entrada.branchId);
 
-        // Desconto ja concedido nao se apaga por descuido.
-        //
-        // A conferencia da borda so olhava o que VINHA no corpo: mandar
-        // desconto zero passava livre, e zerar um desconto que a gerencia
-        // aprovou aumenta o total do documento em silencio. Pior pela tela: sem
-        // a permissao os campos somem, o formulario envia vazio, e editar a
-        // quantidade de um item apagava o desconto sem que ninguem pedisse.
-        //
-        // Recusar, e nao preservar: os itens sao substituidos inteiros e nao ha
-        // identidade estavel para casar linha antiga com linha nova, entao
-        // "preservar o desconto do item" seria adivinhacao.
-        if (!podeDarDesconto && (await this.temDesconto(tx, ator, id, venda.discount))) {
+        // Desconto ja concedido nao se apaga por descuido. Quem edita um
+        // orcamento cujo desconto passa do PROPRIO limite nao o edita: manter
+        // o desconto seria concede-lo, e tira-lo aumentaria o total que a
+        // gerencia combinou com o cliente sem ninguem ter pedido.
+        if (limite !== null && (await this.descontoPassaDe(tx, ator, venda, limite))) {
           throw new ForbiddenException(
-            "Este orçamento tem desconto concedido. Só quem pode conceder desconto pode editá-lo.",
+            "Este orçamento tem desconto acima do seu limite. Só quem tem limite para ele pode editá-lo.",
           );
         }
 
@@ -1037,12 +1043,131 @@ export class VendasService {
     );
   }
 
+  /**
+   * O desconto do documento cabe nos limites? Recusa com 403 e a frase que diz
+   * a quem pedir, ou devolve calado.
+   *
+   * Le o limite numa transacao propria e curta, ANTES da escrita: e tabela do
+   * proprio modulo e do kernel, sem porta no meio, e o documento ainda nao
+   * existe para ser travado.
+   */
+  async conferirDesconto(
+    ator: Ator,
+    linhas: readonly {
+      readonly description: string;
+      readonly sugerido: string | null;
+      readonly unitPrice: string;
+      readonly quantity: string;
+      readonly discount: string;
+      readonly teto: TetoDeDesconto | null;
+    }[],
+    descontoDoDocumento: string,
+    descontoDePagamento = "0",
+  ): Promise<void> {
+    const limite = await this.limiteDe(ator);
+    const resultado = conferirDescontos({
+      linhas: linhas.map((l) => ({
+        descricao: l.description,
+        sugerido: l.sugerido,
+        unitPrice: l.unitPrice,
+        quantity: l.quantity,
+        discount: l.discount,
+        teto: l.teto,
+      })),
+      descontoDoDocumento,
+      descontoDePagamento,
+      limiteDaPessoa: limite,
+    });
+    if (!resultado.ok) throw new ForbiddenException(resultado.motivo);
+  }
+
+  /**
+   * O limite de desconto desta pessoa, em percentual; null e sem limite.
+   *
+   * O limite proprio vence; sem ele, o dono e sem limite (a loja e dele, e
+   * travar o dono fora do proprio caixa nao protege ninguem); os demais ficam
+   * no padrao da loja, e sem politica gravada o padrao e zero. O papel vem do
+   * BANCO, como em toda autorizacao (CLAUDE.md), e nao do token.
+   */
+  async limiteDe(ator: Ator): Promise<string | null> {
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const [proprio] = await tx
+          .select({ limite: discountUserLimits.limitPercent })
+          .from(discountUserLimits)
+          .where(
+            and(
+              eq(discountUserLimits.companyId, ator.companyId),
+              eq(discountUserLimits.userId, ator.userId),
+            ),
+          )
+          .limit(1);
+        if (proprio) return proprio.limite;
+
+        const [vinculo] = await tx
+          .select({ role: userCompanyAccess.role })
+          .from(userCompanyAccess)
+          .where(
+            and(
+              eq(userCompanyAccess.companyId, ator.companyId),
+              eq(userCompanyAccess.userId, ator.userId),
+            ),
+          )
+          .limit(1);
+        if (vinculo?.role === "owner") return null;
+
+        const [politica] = await tx
+          .select({ limite: discountPolicy.defaultLimitPercent })
+          .from(discountPolicy)
+          .where(eq(discountPolicy.companyId, ator.companyId))
+          .limit(1);
+        return politica?.limite ?? "0";
+      },
+      ator.userId,
+    );
+  }
+
+  /**
+   * O desconto GRAVADO no documento passa deste limite?
+   *
+   * Sobre os precos do proprio documento, e nao sobre o catalogo de hoje: o
+   * preco de tabela pode ter mudado desde o orcamento, e o que se pergunta e
+   * quanto desconto ESTE documento carrega. O preco digitado abaixo do
+   * sugerido na epoca nao aparece aqui - o sugerido daquele dia nao foi
+   * guardado -, e a conferencia da edicao nova cobre o preco que vier agora.
+   */
+  private async descontoPassaDe(
+    tx: Executor,
+    ator: Ator,
+    venda: { readonly id: string; readonly discount: string; readonly itemsTotal: string },
+    limite: string,
+  ): Promise<boolean> {
+    const itens = await tx
+      .select({ discount: orderItems.discount })
+      .from(orderItems)
+      .where(and(eq(orderItems.companyId, ator.companyId), eq(orderItems.orderId, venda.id)));
+    const descontoDosItens = somarDecimais(itens.map((i) => i.discount));
+    const desconto = paraInteiro(somarDecimais([descontoDosItens, venda.discount]));
+    if (desconto === 0n) return false;
+    const bruto = paraInteiro(somarDecimais([venda.itemsTotal, descontoDosItens]));
+    // desconto / bruto > limite / 100, sem dividir.
+    return desconto * 100n * 1_000_000n > bruto * paraInteiro(limite);
+  }
+
   /** Os itens, com preco e descricao congelados do catalogo. */
   private async montarItens(
     ator: Ator,
     customerId: string,
     itens: readonly ItemDaVenda[],
-  ): Promise<readonly (LinhaDaVenda & { readonly productId: string })[]> {
+  ): Promise<
+    readonly (LinhaDaVenda & {
+      readonly productId: string;
+      readonly sugerido: string | null;
+      readonly teto: TetoDeDesconto | null;
+    })[]
+  > {
     // O cliente vai junto: o preco sugerido e o da tabela DELE. Preco digitado
     // no item continua vencendo - a tabela sugere, quem atende decide.
     const produtos = await this.catalogo.produtos(
@@ -1078,23 +1203,12 @@ export class VendasService {
         unitPrice: preco,
         discount: item.discount ?? "0",
         total: totalDoItem(linha),
+        // Para a conferencia de desconto: o preco que o sistema SUGERIU (ja o
+        // da tabela do cliente) e o teto do produto.
+        sugerido: produto.salePrice,
+        teto: produto.teto,
       };
     });
-  }
-
-  /** O documento carrega desconto - no total ou em alguma linha? */
-  private async temDesconto(
-    tx: Executor,
-    ator: Ator,
-    id: string,
-    descontoDoDocumento: string,
-  ): Promise<boolean> {
-    if (Number.parseFloat(descontoDoDocumento) > 0) return true;
-    const linhas = await tx
-      .select({ discount: orderItems.discount })
-      .from(orderItems)
-      .where(and(eq(orderItems.companyId, ator.companyId), eq(orderItems.orderId, id)));
-    return linhas.some((l) => Number.parseFloat(l.discount) > 0);
   }
 
   /**

@@ -97,6 +97,42 @@ Limites conhecidos: o sinal em dinheiro não entra na sessão de caixa do PDV, e
 sinal retido de pedido cancelado não vira lançamento no Financeiro — a ficha
 avisa, e a decisão (devolver ou reter) é registrada pela loja.
 
+## Limites de desconto
+
+Desconto tem **tamanho** (`sales:0006`, `registry:0008`). Antes era tudo ou
+nada: quem tinha `sales.discount.grant` dava qualquer desconto, quem não tinha
+não dava nenhum — e o preço digitado no item não passava por conferência, então
+"sem permissão" se contornava escrevendo um preço menor.
+
+Conta como desconto tudo que tira valor do **preço sugerido** (que já é o da
+tabela do cliente): o campo de desconto da linha, o desconto no total e o preço
+digitado abaixo do sugerido. Preço acima do sugerido não vira crédito para
+desconto em outra linha. A regra pura é `src/domain/desconto.ts`, em inteiros e
+sem dividir: o arredondamento de uma divisão decidiria se o desconto no limite
+exato passa.
+
+Dois limites, e os dois valem:
+
+- **da pessoa**, sobre o documento inteiro: o limite próprio, se o administrador
+  deu um (inclusive "sem limite"); senão o dono é sem limite; senão o padrão da
+  loja (zero, sem política gravada). O papel é lido do banco, não do token;
+- **do produto**, por linha, em percentual **ou** em reais por unidade. Vale
+  para todos, dono inclusive. O desconto no total entra **rateado** pelo valor
+  de cada linha — sem o rateio, o teto seria contornado pondo o desconto no
+  total.
+
+A conferência mora no **serviço** (`conferirDesconto`), e não no controller: só
+ele conhece o preço sugerido. O balcão passa por ela pela porta de Vendas; não
+há segunda regra no PDV para divergir da primeira. Editar um orçamento cujo
+desconto **gravado** passa do limite de quem edita é recusado — manter seria
+conceder, e tirar mudaria o que a gerência combinou com o cliente.
+
+Configurar é `sales.discount.manage` (piso gerente), em Administração →
+Descontos. O limite por pessoa referencia o **vínculo** `(user_id, company_id)`
+em `user_company_access`, e não só o usuário: um limite para quem não é desta
+empresa seria uma porta para o dia em que a pessoa entrasse nela. O dono não
+recebe limite — um gerente que pode configurar não trava o dono fora do caixa.
+
 ## Critério de saída da fase
 
 > O fluxo login → cadastrar cliente → cadastrar produto → criar venda → baixar

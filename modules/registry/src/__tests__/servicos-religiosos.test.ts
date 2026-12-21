@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { uuidv7 } from "uuidv7";
-import { companies, type Database } from "@nexora/core";
+import { sql } from "drizzle-orm";
+import { companies, motivoDoBanco, type Database } from "@nexora/core";
 import {
   createProductSchema,
   listProductsSchema,
@@ -299,6 +300,66 @@ describe("servicos de caracteristica e variacao", () => {
       expect(porCodigo.items.map((i) => i.sku)).toEqual(["TER-01"]);
       const porTipo = await produtos.list(acme, listProductsSchema.parse({ kind: "service" }));
       expect(porTipo.total).toBe(0);
+    });
+  });
+
+  describe("o teto de desconto do produto", () => {
+    it("grava um tipo, troca para o outro e limpa o anterior, e tira", async () => {
+      const p = await produtos.create(
+        acme,
+        novoProduto({ sku: "IMG-30", name: "Imagem", maxDiscountAmount: "15" }),
+      );
+      expect(Number((await produtos.get(acme, p.id)).maxDiscountAmount)).toBe(15);
+
+      await produtos.update(acme, p.id, updateProductSchema.parse({ maxDiscountPercent: "10" }));
+      const trocado = await produtos.get(acme, p.id);
+      expect(Number(trocado.maxDiscountPercent)).toBe(10);
+      expect(trocado.maxDiscountAmount).toBeNull();
+
+      await produtos.update(acme, p.id, updateProductSchema.parse({ maxDiscountAmount: "2" }));
+      const deVolta = await produtos.get(acme, p.id);
+      expect(deVolta.maxDiscountPercent).toBeNull();
+      expect(Number(deVolta.maxDiscountAmount)).toBe(2);
+
+      await produtos.update(
+        acme,
+        p.id,
+        updateProductSchema.parse({ maxDiscountPercent: "", maxDiscountAmount: "" }),
+      );
+      const sem = await produtos.get(acme, p.id);
+      expect(sem.maxDiscountPercent).toBeNull();
+      expect(sem.maxDiscountAmount).toBeNull();
+    });
+
+    it("os dois tipos juntos sao recusados na borda e no banco", async () => {
+      expect(
+        createProductSchema.safeParse({
+          unitId: unidade,
+          sku: "X",
+          name: "X",
+          maxDiscountPercent: "5",
+          maxDiscountAmount: "1",
+        }).success,
+      ).toBe(false);
+      expect(
+        createProductSchema.safeParse({
+          unitId: unidade,
+          sku: "X",
+          name: "X",
+          maxDiscountPercent: "101",
+        }).success,
+      ).toBe(false);
+
+      const p = await produtos.create(acme, novoProduto({ sku: "VEL-7", name: "Vela" }));
+      const erro = await admin
+        .execute(
+          sql`UPDATE registry_products SET max_discount_percent = 5, max_discount_amount = 1 WHERE id = ${p.id}`,
+        )
+        .then(
+          () => null,
+          (e: unknown) => e,
+        );
+      expect(motivoDoBanco(erro)).toMatch(/registry_products_teto_check/);
     });
   });
 

@@ -1,4 +1,13 @@
-import { date, index, pgTable, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import {
+  date,
+  index,
+  numeric,
+  pgTable,
+  primaryKey,
+  text,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
 import {
   auditColumns,
   branches,
@@ -144,4 +153,32 @@ export const orderDeposits = pgTable(
     createdBy: idRef("created_by"),
   },
   (t) => [index("ix_sales_order_deposits_pedido").on(t.companyId, t.orderId, t.receivedAt)],
+);
+
+/**
+ * A politica de desconto da loja: uma linha por empresa (sales:0006). Ausente,
+ * vale limite zero para todos menos o dono.
+ */
+export const discountPolicy = pgTable("sales_discount_policy", {
+  companyId: idRef("company_id")
+    .primaryKey()
+    .references(() => companies.id),
+  defaultLimitPercent: numeric("default_limit_percent", { precision: 9, scale: 4 })
+    .notNull()
+    .default("0"),
+  ...auditColumns,
+});
+
+/** O limite de uma pessoa, quando difere do padrao. Nulo e sem limite. */
+export const discountUserLimits = pgTable(
+  "sales_discount_user_limits",
+  {
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    userId: idRef("user_id").notNull(),
+    limitPercent: numeric("limit_percent", { precision: 9, scale: 4 }),
+    ...auditColumns,
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.userId] })],
 );

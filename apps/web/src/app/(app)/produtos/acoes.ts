@@ -14,6 +14,7 @@ import {
 } from "@nexora/module-registry/contracts";
 import { chamarApi, falha } from "../../../lib/acoes";
 import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
+import { tetoDoFormulario } from "./teto";
 
 /**
  * Produtos, categorias e unidades.
@@ -78,6 +79,8 @@ function corpoDoProduto(dados: FormData) {
     unitId: texto(dados, "unitId"),
     costPrice: texto(dados, "costPrice"),
     salePrice: texto(dados, "salePrice"),
+    // Um teto so: o escolhido leva o valor, o outro vai vazio e e limpo.
+    ...tetoDoFormulario(dados),
     netWeight: texto(dados, "netWeight"),
     grossWeight: texto(dados, "grossWeight"),
     width: texto(dados, "width"),

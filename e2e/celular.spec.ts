@@ -50,6 +50,7 @@ const TELAS = [
   // Encomenda: o cliente liga perguntando se a imagem chegou, e a resposta sai
   // do telefone no balcao.
   { nome: "encomendas", caminho: "/vendas/encomendas", precisaDeSessao: true },
+  { nome: "descontos", caminho: "/configuracoes/descontos", precisaDeSessao: true },
   // Fase 8. Conferir o que vence hoje e uma tarefa de comeco de expediente, e
   // ela acontece no telefone tanto quanto na mesa.
   { nome: "titulos", caminho: "/financeiro/titulos", precisaDeSessao: true },

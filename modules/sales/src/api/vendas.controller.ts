@@ -69,7 +69,9 @@ export class VendasController {
     @Body(new ZodValidationPipe(createOrderSchema)) corpo: CreateOrderInput,
     @Req() req: Request,
   ) {
-    this.exigirPermissaoDeDesconto(ctx, corpo);
+    // O desconto e conferido no SERVICO, contra o limite da pessoa e o teto de
+    // cada produto: so ele conhece o preco sugerido, e o preco digitado abaixo
+    // dele e desconto tanto quanto o campo que se chama desconto.
     return this.vendas.criar(this.ator(ctx, req), corpo);
   }
 
@@ -87,16 +89,7 @@ export class VendasController {
     @Body(new ZodValidationPipe(updateOrderSchema)) corpo: UpdateOrderInput,
     @Req() req: Request,
   ) {
-    this.exigirPermissaoDeDesconto(ctx, corpo);
-    // O servico recebe a permissao porque so ele ve o documento ANTERIOR: a
-    // conferencia acima olha o que veio no corpo, e apagar um desconto ja
-    // concedido chega como corpo sem desconto nenhum.
-    return this.vendas.atualizar(
-      this.ator(ctx, req),
-      orderId,
-      corpo,
-      ctx.pode("sales.discount.grant"),
-    );
+    return this.vendas.atualizar(this.ator(ctx, req), orderId, corpo);
   }
 
   /**
@@ -173,25 +166,6 @@ export class VendasController {
     @Param("productId", ParseUUIDPipe) productId: string,
   ) {
     return { productId, reserved: await this.vendas.reservado(this.ator(ctx), productId) };
-  }
-
-  /**
-   * Desconto e dinheiro que sai do resultado.
-   *
-   * Conferido aqui, e nao so no menu: quem vende pede o desconto, e quem
-   * responde pelo resultado aprova. Sem esta conferencia, a rota aceitaria de
-   * qualquer um que possa criar pedido.
-   */
-  private exigirPermissaoDeDesconto(
-    ctx: RequestContext,
-    corpo: { discount?: string | null; items: readonly { discount?: string | null }[] },
-  ): void {
-    const temDesconto =
-      Number.parseFloat(corpo.discount ?? "0") > 0 ||
-      corpo.items.some((i) => Number.parseFloat(i.discount ?? "0") > 0);
-    if (temDesconto && !ctx.pode("sales.discount.grant")) {
-      throw new ForbiddenException("Você não tem permissão para conceder desconto.");
-    }
   }
 
   /** O escopo vem do TOKEN, nunca do corpo nem da query. */

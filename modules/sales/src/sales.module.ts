@@ -1,5 +1,7 @@
 import { Module } from "@nestjs/common";
+import { DescontosController } from "./api/descontos.controller.js";
 import { VendasController } from "./api/vendas.controller.js";
+import { DescontosService } from "./application/descontos.service.js";
 import { VendasService } from "./application/vendas.service.js";
 
 /**
@@ -11,8 +13,8 @@ import { VendasService } from "./application/vendas.service.js";
  * na PARTIDA, e nao na primeira requisicao.
  */
 @Module({
-  controllers: [VendasController],
-  providers: [VendasService],
-  exports: [VendasService],
+  controllers: [VendasController, DescontosController],
+  providers: [VendasService, DescontosService],
+  exports: [VendasService, DescontosService],
 })
 export class SalesModule {}

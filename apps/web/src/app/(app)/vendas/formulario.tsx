@@ -38,14 +38,19 @@ export function FormularioDeVenda({
   clientes,
   depositos,
   filiais,
-  podeDarDesconto,
+  limiteDeDesconto,
   acao,
 }: {
   readonly venda?: VendaDetalhe;
   readonly clientes: readonly Opcao[];
   readonly depositos: readonly Opcao[];
   readonly filiais: readonly Opcao[];
-  readonly podeDarDesconto: boolean;
+  /**
+   * O limite de desconto de quem esta editando, em percentual; null e sem
+   * limite. Os campos aparecem para todos: o desconto tem TAMANHO agora, e a
+   * API confere o limite e o teto de cada produto.
+   */
+  readonly limiteDeDesconto: string | null;
   readonly acao: Acao;
 }) {
   const [estado, enviar, enviando] = useActionState(acao, ESTADO_INICIAL);
@@ -62,11 +67,15 @@ export function FormularioDeVenda({
       : [comChave(vazia())],
   );
 
-  // Editar um documento com desconto exige a permissao de conceder desconto: os
-  // campos somem sem ela, o formulario iria vazio, e salvar apagaria o desconto
-  // que a gerencia aprovou. A API recusa; aqui a pessoa fica sabendo ANTES de
-  // digitar, em vez de perder o que preencheu.
-  const descontoTravado = Boolean(venda) && !podeDarDesconto && temDesconto(venda);
+  // Editar um documento cujo desconto passa do limite de quem edita e recusado
+  // pela API (manter seria conceder; tirar mudaria o combinado com o cliente).
+  // Aqui a pessoa fica sabendo ANTES de digitar, em vez de perder o que fez.
+  const descontoTravado =
+    Boolean(venda) && limiteDeDesconto !== null && passaDoLimite(venda!, limiteDeDesconto);
+  const dicaDoLimite =
+    limiteDeDesconto === null
+      ? undefined
+      : `Seu limite: ${Number(limiteDeDesconto).toLocaleString("pt-BR")}% do valor, somando preço abaixo do sugerido e descontos.`;
 
   return (
     <form action={enviar} className="flex flex-col gap-6">
@@ -78,8 +87,8 @@ export function FormularioDeVenda({
           role="status"
           className="rounded-lg border border-warning bg-warning p-3 text-sm text-warning-foreground"
         >
-          Este orçamento tem desconto concedido, e só quem pode conceder desconto pode editá-lo.
-          Peça a quem responde pelo resultado.
+          Este orçamento tem desconto acima do seu limite, e só quem tem limite para ele pode
+          editá-lo. Peça a quem responde pelo resultado.
         </p>
       ) : null}
 
@@ -204,19 +213,13 @@ export function FormularioDeVenda({
               defaultValue={item.unitPrice}
               error={estado.campos?.[`items.${i}.unitPrice`]}
             />
-            {podeDarDesconto ? (
-              <Field
-                label="Desconto"
-                name="items.discount"
-                inputMode="decimal"
-                defaultValue={item.discount}
-                error={estado.campos?.[`items.${i}.discount`]}
-              />
-            ) : (
-              // Sem a permissao, o campo NAO aparece - e a API recusaria de
-              // qualquer forma. Esconder aqui evita preencher para ser negado.
-              <input type="hidden" name="items.discount" value="" />
-            )}
+            <Field
+              label="Desconto"
+              name="items.discount"
+              inputMode="decimal"
+              defaultValue={item.discount}
+              error={estado.campos?.[`items.${i}.discount`]}
+            />
             {itens.length > 1 ? (
               <div className="flex items-end sm:col-span-5">
                 <Button
@@ -236,15 +239,14 @@ export function FormularioDeVenda({
       <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
         <h2 className="text-lg">Valores</h2>
         <div className="grid gap-3 sm:grid-cols-3">
-          {podeDarDesconto ? (
-            <Field
-              label="Desconto"
-              name="discount"
-              inputMode="decimal"
-              defaultValue={venda?.discount ?? ""}
-              error={estado.campos?.discount}
-            />
-          ) : null}
+          <Field
+            label="Desconto"
+            name="discount"
+            inputMode="decimal"
+            defaultValue={venda?.discount ?? ""}
+            hint={dicaDoLimite}
+            error={estado.campos?.discount}
+          />
           <Field
             label="Acréscimo"
             name="addition"
@@ -295,12 +297,17 @@ export function FormularioDeVenda({
 }
 
 /** O documento carrega desconto - no total ou em alguma linha? */
-function temDesconto(venda?: VendaDetalhe): boolean {
-  if (!venda) return false;
-  return (
-    Number.parseFloat(venda.discount) > 0 ||
-    venda.items.some((i) => Number.parseFloat(i.discount) > 0)
-  );
+/**
+ * O desconto gravado no documento passa deste limite? A mesma conta da API
+ * (`descontoPassaDe`): desconto dos itens e do total sobre o valor antes deles.
+ * Ponto flutuante serve aqui - e aviso de tela, e a API decide com inteiros.
+ */
+function passaDoLimite(venda: VendaDetalhe, limite: string): boolean {
+  const dosItens = venda.items.reduce((s, i) => s + Number.parseFloat(i.discount || "0"), 0);
+  const desconto = dosItens + Number.parseFloat(venda.discount || "0");
+  if (desconto <= 0) return false;
+  const bruto = Number.parseFloat(venda.itemsTotal) + dosItens;
+  return desconto * 100 > bruto * Number(limite) + 1e-9;
 }
 
 function vazia(): Omit<LinhaDeItem, "chave"> {

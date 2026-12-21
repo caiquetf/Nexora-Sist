@@ -375,6 +375,8 @@ function comUnidades(
     description: null,
     unitId: "u-un",
     costPrice: null,
+    maxDiscountPercent: null,
+    maxDiscountAmount: null,
     netWeight: null,
     grossWeight: null,
     width: null,

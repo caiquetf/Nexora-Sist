@@ -32,10 +32,11 @@ export default async function VendaPage({
   readonly params: Promise<{ orderId: string }>;
 }) {
   const { orderId } = await params;
-  const [sessao, venda, empresa] = await Promise.all([
+  const [sessao, venda, empresa, limite] = await Promise.all([
     exigirSessao(),
     chamarApi<VendaDetalhe>(`/sales/orders/${orderId}`),
     chamarApi<CompanySummary>("/companies/current"),
+    chamarApi<{ limitPercent: string | null }>("/sales/discount-policy/me"),
   ]);
 
   if (!venda.ok) {
@@ -109,7 +110,7 @@ export default async function VendaPage({
               id: f.id,
               rotulo: `${f.code} — ${f.name}`,
             }))}
-            podeDarDesconto={pode(sessao, "sales.discount.grant")}
+            limiteDeDesconto={limite.ok ? limite.data.limitPercent : "0"}
             acao={atualizarVenda}
           />
         </section>

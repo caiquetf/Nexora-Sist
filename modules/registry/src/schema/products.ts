@@ -95,6 +95,9 @@ export const products = pgTable(
 
     costPrice: money("cost_price"),
     salePrice: money("sale_price"),
+    /** Teto de desconto: percentual OU reais por unidade (registry:0008). */
+    maxDiscountPercent: numeric("max_discount_percent", { precision: 9, scale: 4 }),
+    maxDiscountAmount: money("max_discount_amount"),
 
     /** Sempre na unidade do SI: quilo e metro. */
     netWeight: quantity("net_weight"),
