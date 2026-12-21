@@ -71,10 +71,6 @@ jobs:
       # (ver montar-pacote.mjs).
       - run: pnpm install --frozen-lockfile --config.node-linker=hoisted
 
-      - name: Chave de licenca descartavel (so fora de tag)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: node desktop/windows/chave-de-teste.mjs
-
       - name: Lancamento exige a chave publica de producao
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         shell: bash

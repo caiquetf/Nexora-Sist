@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { License } from "@nexora/core";
-import { LicenseKeyError, licenseKeyRing } from "./keys";
+import { EMBEDDED_LICENSE_KEYS, LicenseKeyError, licenseKeyRing } from "./keys";
 import { usesDevelopmentLicense } from "./license.service";
 import type { LicenseEnv } from "./license.tokens";
 
@@ -43,7 +43,15 @@ describe("chaves de verificacao de licenca", () => {
     // Um artefato sem chave publica nao consegue validar licenca alguma, e toda
     // instalacao ficaria em "sem licenca" sem explicacao. Falhar alto na
     // publicacao e melhor do que descobrir isso no cliente.
-    expect(() => licenseKeyRing(env({ NODE_ENV: "production" }))).toThrow(/chave publica/i);
+    expect(() => licenseKeyRing(env({ NODE_ENV: "production" }), {})).toThrow(/chave publica/i);
+  });
+
+  it("a chave de producao embarcada e Ed25519 e sobe em producao", () => {
+    // Uma chave colada errada (uma linha a menos, outro algoritmo) so
+    // apareceria na loja, com a API recusando subir.
+    const ring = licenseKeyRing(env({ NODE_ENV: "production" }));
+    expect(ring.has("nxr-2026-a")).toBe(true);
+    expect(Object.keys(EMBEDDED_LICENSE_KEYS)).toEqual(["nxr-2026-a"]);
   });
 
   it("recusa JSON invalido com mensagem util", () => {

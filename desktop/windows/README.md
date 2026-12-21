@@ -92,10 +92,12 @@ ficaram, e instala mais uma vez sobre esses dados.
 ### Build de teste e build de lançamento
 
 A API em produção recusa subir sem chave pública de licença embarcada
-(`apps/api/src/licensing/keys.ts`). Fora de tag, o workflow embute uma chave
-**descartável** (`chave-de-teste.mjs`), cuja metade privada nunca é escrita, e o
-arquivo sai com `-teste` no nome: ele não serve para loja nenhuma. Numa tag
-`v*`, o workflow **reprova** se a chave embarcada for vazia ou a de teste.
+(`apps/api/src/licensing/keys.ts`). Desde que a chave de produção `nxr-2026-a`
+foi embarcada, todo build a leva, e o de teste já não precisa de uma chave
+descartável. O que separa os dois é a tag: fora dela, o arquivo sai com `-teste`
+no nome e **sem** versão nem chave de atualização, então nunca se atualiza
+sozinho. Numa tag `v*`, o workflow **reprova** se a chave de licença embarcada
+estiver vazia, ou se `chave-de-atualizacao.txt` estiver vazio.
 
 ## 4. Atualização automática
 

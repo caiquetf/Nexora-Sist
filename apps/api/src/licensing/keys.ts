@@ -14,13 +14,15 @@ import type { LicenseEnv } from "./license.tokens";
  * clientes. Ao rotacionar, ACRESCENTE a nova e mantenha a antiga enquanto
  * houver licenca viva assinada por ela.
  *
- * Vazio ate a primeira chave de producao ser gerada
- * (`node tools/licensing/gerar-chave.mjs`, metade privada guardada fora daqui). Um
- * artefato de producao com este conjunto vazio nao consegue validar licenca
- * nenhuma, entao o boot recusa subir - falha alta na instalacao, e nao um
- * cliente inteiro em "sem licenca" sem explicacao.
+ * `nxr-2026-a`: a primeira chave de producao, gerada em 2026-12 no computador
+ * do fabricante com `node tools/licensing/gerar-chave.mjs`; a metade privada
+ * ficou la. Licenca se emite com `--key-id nxr-2026-a`. Um artefato com este
+ * conjunto vazio nao valida licenca nenhuma, e o boot recusa subir.
  */
-export const EMBEDDED_LICENSE_KEYS: Readonly<Record<string, string>> = Object.freeze({});
+export const EMBEDDED_LICENSE_KEYS: Readonly<Record<string, string>> = Object.freeze({
+  "nxr-2026-a":
+    "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA4hHnqoWUXXandUKWuQ+XqfS41/bZovYJpGk1iDVPcKY=\n-----END PUBLIC KEY-----\n",
+});
 
 export class LicenseKeyError extends Error {}
 
@@ -31,7 +33,10 @@ export class LicenseKeyError extends Error {}
  * pode acrescentar chaves, o que e o que permite ao teste assinar licencas com
  * um par efemero sem precisar da chave real do fabricante.
  */
-export function licenseKeyRing(env: LicenseEnv): PublicKeyRing {
+export function licenseKeyRing(
+  env: LicenseEnv,
+  embarcadas: Readonly<Record<string, string>> = EMBEDDED_LICENSE_KEYS,
+): PublicKeyRing {
   const producao = env.NODE_ENV === "production";
   const doAmbiente = env.LICENSE_PUBLIC_KEYS;
 
@@ -61,7 +66,7 @@ export function licenseKeyRing(env: LicenseEnv): PublicKeyRing {
     }
   }
 
-  const todas = { ...EMBEDDED_LICENSE_KEYS, ...extras };
+  const todas = { ...embarcadas, ...extras };
 
   if (producao && Object.keys(todas).length === 0) {
     throw new LicenseKeyError(
