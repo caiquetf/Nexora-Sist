@@ -2,7 +2,9 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import {
   PORTAS,
+  alvoDoServico,
   ambienteDoServico,
+  backupsAntesParaApagar,
   caminhos,
   conferirConfig,
   escreverConfig,
@@ -94,6 +96,38 @@ describe("ambiente dos servicos", () => {
     const amb = ambienteDoServico("backup", config, c, herdado);
     assert.match(amb.BACKUP_DATABASE_URL, /^postgresql:\/\/nexora_owner:/);
     assert.ok(amb.PATH.startsWith(c.pgBin + ";"));
+  });
+
+  it("o backup de antes de atualizar usa o mesmo ambiente, e grava fora do rodizio diario", () => {
+    assert.deepEqual(
+      ambienteDoServico("backup-agora", config, c, herdado),
+      ambienteDoServico("backup", config, c, herdado),
+    );
+    const alvo = alvoDoServico("backup-agora", c);
+    assert.equal(alvo.argumentos[0], "criar");
+    assert.ok(alvo.argumentos[2].startsWith(c.backupsAntesDeAtualizar));
+    assert.match(alvo.argumentos[2], /antes-\d{4}-\d\d-\d\dT[\d-]+Z\.nxbk$/);
+  });
+});
+
+describe("rodizio do backup de antes de atualizar", () => {
+  it("guarda os tres mais novos e nao toca no que nao e dele", () => {
+    const nomes = [
+      "antes-2026-01-01T10-00-00-000Z.nxbk",
+      "antes-2026-03-01T10-00-00-000Z.nxbk",
+      "antes-2026-02-01T10-00-00-000Z.nxbk",
+      "antes-2026-04-01T10-00-00-000Z.nxbk",
+      "copia-manual.nxbk",
+      "antes-anotacao.txt",
+    ];
+    assert.deepEqual(backupsAntesParaApagar(nomes), ["antes-2026-01-01T10-00-00-000Z.nxbk"]);
+    assert.deepEqual(backupsAntesParaApagar(nomes.slice(0, 2)), []);
+  });
+
+  it("quantidade invalida e erro, e nao 'apagar tudo'", () => {
+    for (const ruim of [0, -1, NaN, 1.5]) {
+      assert.throws(() => backupsAntesParaApagar(["antes-a.nxbk"], ruim));
+    }
   });
 });
 

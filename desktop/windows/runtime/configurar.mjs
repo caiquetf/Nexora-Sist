@@ -33,6 +33,7 @@ import {
   NOME_DO_BANCO,
   PORTAS,
   SERVICOS,
+  backupsAntesParaApagar,
   caminhos,
   conferirConfig,
   confDoBanco,
@@ -284,6 +285,7 @@ function psql(c, config, banco, sql) {
   ).stdout.trim();
 }
 
+/** Devolve se o banco do NEXORA ja existia: e o que separa atualizar de instalar. */
 function prepararPapeis(c, config) {
   const existe = psql(
     c,
@@ -301,6 +303,29 @@ function prepararPapeis(c, config) {
   }
   psql(c, config, NOME_DO_BANCO, sqlDosPapeis(config));
   passo("papeis nexora_owner e nexora_app conferidos");
+  return existe === "1";
+}
+
+/**
+ * Backup ANTES das migrations de uma atualizacao. Se ele falhar, a
+ * atualizacao para aqui: os arquivos novos ja foram copiados, mas o banco
+ * continua exatamente como estava, e migrar sem copia seria trocar uma tela
+ * nova pelo risco de perder a loja.
+ */
+function backupAntesDeAtualizar(c) {
+  passo("backup do banco antes de atualizar");
+  mkdirSync(c.backupsAntesDeAtualizar, { recursive: true });
+  rodar(process.execPath, [
+    join(c.runtime, "servico.mjs"),
+    "backup-agora",
+    "--instalacao",
+    c.instalacao,
+    "--dados",
+    c.dados,
+  ]);
+  for (const nome of backupsAntesParaApagar(readdirSync(c.backupsAntesDeAtualizar))) {
+    rmSync(join(c.backupsAntesDeAtualizar, nome));
+  }
 }
 
 function aplicarMigrations(c) {
@@ -411,7 +436,7 @@ async function instalar(c) {
   const { config } = carregarOuCriarConfig(c);
   criarBanco(c, config);
   subirBanco(c);
-  prepararPapeis(c, config);
+  if (prepararPapeis(c, config)) backupAntesDeAtualizar(c);
   aplicarMigrations(c);
 
   if (!WINDOWS) {

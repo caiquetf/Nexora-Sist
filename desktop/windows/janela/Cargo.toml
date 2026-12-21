@@ -18,6 +18,19 @@ tauri-build = { version = "2", features = [] }
 # `custom-protocol` embute a tela de espera no executavel. Sem ele o Tauri
 # compila em modo de desenvolvimento e procura um servidor de dev que nao existe.
 tauri = { version = "2", features = ["custom-protocol"] }
+# A regra da atualizacao (versao, assinatura, download), testada fora daqui.
+atualizador = { path = "../atualizador" }
+
+# Pedir permissao de administrador (UAC) e esperar o processo elevado: so o
+# Windows tem isso, e a janela so existe no Windows.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 # Um executavel pequeno: ele e baixado a cada atualizacao.

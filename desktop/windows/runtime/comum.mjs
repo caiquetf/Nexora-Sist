@@ -67,6 +67,10 @@ export function caminhos(instalacao, dados) {
     licenca: join(dados, "config", "instancia.nexora-license"),
     banco: join(dados, "banco"),
     backups: join(dados, "backups"),
+    // Numa pasta propria: o rodizio do backup diario conta os `.nxbk` de
+    // `backups` e apagaria a copia de antes da atualizacao no 15o dia - ou,
+    // pior, a contaria como um dos 14 e apagaria um diario no lugar.
+    backupsAntesDeAtualizar: join(dados, "backups", "antes-de-atualizar"),
     logs: join(dados, "logs"),
   };
 }
@@ -196,6 +200,7 @@ export function ambienteDoServico(servico, config, c, base = {}) {
         API_INTERNAL_URL: `http://127.0.0.1:${PORTAS.api}`,
       });
     case "backup":
+    case "backup-agora":
       return limpar({
         ...comum,
         // `pg_dump` e chamado pelo nome: o binario embarcado precisa vir antes
@@ -221,6 +226,24 @@ export function ambienteDoServico(servico, config, c, base = {}) {
   }
 }
 
+/** `antes-2026-12-21T13-05-09-123Z.nxbk`: ordena por nome na ordem do tempo. */
+export function nomeDoBackupAntes(data) {
+  return `antes-${data.toISOString().replace(/[:.]/g, "-")}.nxbk`;
+}
+
+/** Quantas copias de antes de atualizar ficam: as tres ultimas versoes. */
+export const BACKUPS_ANTES_GUARDADOS = 3;
+
+/**
+ * Os arquivos a apagar para sobrarem so os `guardar` mais novos. So `.nxbk`
+ * com o prefixo deste rodizio: nada que alguem tenha posto na pasta a mao.
+ */
+export function backupsAntesParaApagar(nomes, guardar = BACKUPS_ANTES_GUARDADOS) {
+  if (!Number.isInteger(guardar) || guardar < 1) throw new Error(`guardar invalido: ${guardar}`);
+  const nossos = nomes.filter((n) => /^antes-.*\.nxbk$/.test(n)).sort();
+  return nossos.slice(0, Math.max(0, nossos.length - guardar));
+}
+
 /** O que cada servico executa, e de onde. */
 export function alvoDoServico(servico, c) {
   switch (servico) {
@@ -230,6 +253,16 @@ export function alvoDoServico(servico, c) {
       return { arquivo: c.telasServidor, pasta: c.telas, argumentos: [] };
     case "backup":
       return { arquivo: c.apiBackup, pasta: c.api, argumentos: ["agendar", "--pasta", c.backups] };
+    case "backup-agora":
+      return {
+        arquivo: c.apiBackup,
+        pasta: c.api,
+        argumentos: [
+          "criar",
+          "--destino",
+          join(c.backupsAntesDeAtualizar, nomeDoBackupAntes(new Date())),
+        ],
+      };
     case "migrate":
       return { arquivo: c.apiMigrate, pasta: c.api, argumentos: [] };
     default:

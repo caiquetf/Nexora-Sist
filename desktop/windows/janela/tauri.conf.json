@@ -8,19 +8,7 @@
   },
   "app": {
     "withGlobalTauri": false,
-    "windows": [
-      {
-        "label": "principal",
-        "title": "NEXORA",
-        "url": "index.html",
-        "width": 1280,
-        "height": 800,
-        "minWidth": 360,
-        "minHeight": 480,
-        "maximized": true,
-        "center": true
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }

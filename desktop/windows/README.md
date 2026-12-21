@@ -95,7 +95,61 @@ A API em produção recusa subir sem chave pública de licença embarcada
 arquivo sai com `-teste` no nome: ele não serve para loja nenhuma. Numa tag
 `v*`, o workflow **reprova** se a chave embarcada for vazia ou a de teste.
 
-## 4. Depois de instalar
+## 4. Atualização automática
+
+Ao abrir, a janela pergunta ao repositório **público**
+`caiquetf/nexora-atualizacoes` se há versão nova (até 4 segundos; sem internet,
+abre normalmente). O código continua privado: lá só ficam os instaladores
+prontos e o `atualizacao.json` de cada versão.
+
+1. Há versão mais nova → a tela mostra "Atualizando para a versão X" e não
+   abre o sistema (uma venda começada seria interrompida).
+2. A janela pede o UAC para **ela mesma** com `--atualizar`. O processo
+   elevado busca o manifesto de novo, confere a **assinatura Ed25519**, baixa,
+   confere o **SHA-256**, grava em `{app}\atualizacao` (só administrador
+   escreve ali) e dispara o instalador com `/SILENT /ABRIR=1`.
+3. O instalador para os serviços, troca os arquivos e roda o configurador, que
+   faz **backup antes das migrations** (`backups\antes-de-atualizar`, as três
+   últimas) e recusa migrar se o backup falhar.
+4. No fim, reabre a janela pelo `explorer.exe`, como o usuário, e não como o
+   administrador que o instalador é.
+
+O celular não tem nada instalado: ele vê as telas do notebook, e a versão nova
+aparece nele assim que o notebook atualiza.
+
+Por que assinatura, se o download é HTTPS: o HTTPS prova que veio do GitHub,
+não que fomos nós que publicamos. Um token do repositório de atualizações
+vazado instalaria qualquer coisa, como administrador, em cada loja. A versão
+entra na mensagem assinada, então um manifesto antigo republicado com número
+maior também é recusado (`atualizador/tests/manifesto.rs`).
+
+Por que o processo elevado baixa de novo, em vez de receber o arquivo da
+janela: o que a janela baixa fica numa pasta que o usuário pode gravar, e
+poderia ser trocado entre a conferência e a execução como administrador.
+
+**Só build de lançamento se atualiza.** A versão e a chave pública entram no
+executável só numa tag `v*`; o instalador `-teste` não tem como se atualizar
+(nem virar o de produção).
+
+### Publicar uma versão
+
+1. Subir `version` em `package.json` (X.Y.Z) e criar a tag `vX.Y.Z`.
+2. O workflow gera, testa e, no job `publicar`, assina e cria o lançamento em
+   `nexora-atualizacoes`.
+
+Preparação, uma vez:
+
+| Onde                                | O quê                                                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `chave-de-atualizacao.txt`          | A chave **pública** (32 bytes em base64). Vazio reprova a tag.                                             |
+| Segredo `NEXORA_ATUALIZACAO_CHAVE`  | A chave **privada**, em PEM. `node desktop/windows/assinar-atualizacao.mjs --gerar-chave atualizacao.pem`. |
+| Segredo `NEXORA_ATUALIZACOES_TOKEN` | Token de acesso _fine-grained_ só ao `nexora-atualizacoes`, com **Contents: Read and write**.              |
+
+A chave de atualização **não é** a de licença, de propósito: esta precisa
+estar no CI, a de licença nunca entra nele. Vazar o segredo do CI não deve
+dar o poder de emitir licença.
+
+## 5. Depois de instalar
 
 1. Clicar no ícone **NEXORA**. Na primeira vez abre a tela de instalação: nome
    da loja e o administrador.
@@ -112,7 +166,7 @@ arquivo sai com `-teste` no nome: ele não serve para loja nenhuma. Numa tag
 Logs: `C:\ProgramData\Nexora\logs` (instalação e serviços) e
 `C:\ProgramData\Nexora\banco\log` (PostgreSQL).
 
-## 5. O que ainda não existe
+## 6. O que ainda não existe
 
 - **Acesso pelo celular.** Só o próprio computador acessa. Abrir para a rede
   exige TLS antes: sem ele, a senha e a sessão passariam em claro no Wi-Fi
@@ -122,7 +176,11 @@ Logs: `C:\ProgramData\Nexora\logs` (instalação e serviços) e
   próxima etapa.
 - **Assinatura de código.** Sem certificado, o Windows mostra "editor
   desconhecido" ao instalar.
-- **Atualização automática.** Hoje, atualizar é rodar o instalador novo.
+- **Volta automática para a versão anterior.** Se a atualização falhar no
+  meio, o banco fica como estava (há backup de antes) e o instalador mostra o
+  erro, mas o sistema não volta sozinho para a versão antiga.
+- **Atualização respeitando a manutenção da licença perpétua.** A janela
+  oferece toda versão publicada; `maintenance_until` ainda não é consultado.
 - **Troca de versão principal do PostgreSQL.** O configurador recusa subir
   binários do 18 sobre um banco do 17, em vez de tentar; a migração com
   `pg_upgrade` precisa ser escrita.

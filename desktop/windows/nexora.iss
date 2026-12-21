@@ -72,6 +72,11 @@ Name: "{autoprograms}\NEXORA"; Filename: "{app}\Nexora.exe"; Comment: "Abrir o N
 
 [Run]
 Filename: "{app}\Nexora.exe"; Description: "Abrir o NEXORA agora"; Flags: nowait postinstall skipifsilent
+; Atualizacao automatica (`/ABRIR=1`, so a janela passa): reabre o sistema
+; quando termina. Pelo explorer.exe, e nao direto, porque este instalador roda
+; como administrador, e a janela aberta por ele tambem rodaria - o explorer a
+; abre como o usuario da sessao.
+Filename: "{win}\explorer.exe"; Parameters: """{app}\Nexora.exe"""; Flags: nowait; Check: ReabrirDepoisDaAtualizacao
 
 [UninstallRun]
 ; Tira os servicos. Os dados ficam (ver o comentario do topo).
@@ -81,6 +86,8 @@ Filename: "{app}\node\node.exe"; Parameters: """{app}\runtime\configurar.mjs"" r
 ; Gerados pelo configurador, nao pelo instalador: sem isto sobrariam em
 ; Arquivos de Programas depois de desinstalar.
 Type: filesandordirs; Name: "{app}\servicos"
+; O instalador que a atualizacao automatica baixou (janela, --atualizar).
+Type: filesandordirs; Name: "{app}\atualizacao"
 Type: filesandordirs; Name: "{app}\app\web\apps\web\.next\cache"
 
 [Code]
@@ -153,6 +160,11 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
     Configurar();
+end;
+
+function ReabrirDepoisDaAtualizacao(): Boolean;
+begin
+  Result := (ExpandConstant('{param:ABRIR|0}') = '1') and not FalhaNaConfiguracao;
 end;
 
 { Sem a configuracao, "abrir agora" so mostraria a tela de espera para sempre. }

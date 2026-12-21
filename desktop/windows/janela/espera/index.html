@@ -7,6 +7,12 @@
   sistema quebrou. Aqui ela pergunta as telas a cada segundo e, quando
   respondem, navega para elas.
 
+  Dois modos a mais, que a janela pede pela URL (src/main.rs):
+  `?atualizando=X.Y.Z` mostra a atualizacao e NAO navega - o instalador vai
+  fechar esta janela e reabri-la; navegar para as telas deixaria alguem
+  comecar uma venda que seria interrompida. `?aviso=recusada|falhou` diz por
+  que a atualizacao nao aconteceu e segue para o sistema na versao atual.
+
   A pergunta usa `mode: "no-cors"`: a resposta vem opaca, e nao precisa ser
   lida - basta que exista. Servidor fora do ar rejeita a promessa; qualquer
   resposta a resolve.
@@ -94,7 +100,8 @@
           width: 100%;
         }
       }
-      #demora {
+      #demora,
+      #aviso {
         display: none;
         margin-top: 1.5rem;
       }
@@ -124,6 +131,7 @@
       <h1>Abrindo o NEXORA</h1>
       <p id="estado">Preparando o sistema…</p>
       <div class="barra" role="progressbar" aria-label="Abrindo o sistema"></div>
+      <p id="aviso" role="status"></p>
       <p id="demora">
         Está demorando mais que o normal. Se o computador acabou de ligar, aguarde mais um pouco. Se
         não abrir, reinicie o computador.
@@ -133,6 +141,18 @@
       // A mesma porta que o instalador configura (runtime/comum.mjs, PORTAS.telas).
       const TELAS = "http://127.0.0.1:43100";
       const inicio = Date.now();
+      const pedido = new URLSearchParams(window.location.search);
+      // So X.Y.Z vira texto na tela, e por textContent: a URL nao e confiavel.
+      const versaoNova = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(pedido.get("atualizando") ?? "")
+        ? pedido.get("atualizando")
+        : null;
+      const AVISOS = {
+        recusada:
+          "A atualização não foi instalada porque o Windows não recebeu permissão. Ela será oferecida de novo na próxima vez que você abrir o NEXORA.",
+        falhou:
+          "Não foi possível baixar a atualização agora. O sistema abre na versão atual, e tenta de novo na próxima abertura.",
+      };
+      const aviso = AVISOS[pedido.get("aviso")] ?? null;
 
       async function tentar() {
         try {
@@ -149,7 +169,20 @@
         setTimeout(tentar, 1000);
       }
 
-      tentar();
+      if (versaoNova) {
+        document.querySelector("h1").textContent =
+          `Atualizando o NEXORA para a versão ${versaoNova}`;
+        document.getElementById("estado").textContent =
+          "O Windows vai pedir permissão para instalar: clique em Sim. Seus dados não são alterados, e um backup é feito antes.";
+      } else {
+        if (aviso) {
+          const p = document.getElementById("aviso");
+          p.textContent = aviso;
+          p.style.display = "block";
+        }
+        // Com aviso, ele fica alguns segundos na tela antes de o sistema abrir.
+        setTimeout(tentar, aviso ? 6000 : 0);
+      }
     </script>
   </body>
 </html>

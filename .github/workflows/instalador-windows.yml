@@ -11,6 +11,8 @@ name: Instalador Windows
 #   instalador  monta o pacote e gera o .exe
 #   teste       instala em silencio, confere o que importa, atualiza por cima,
 #               desinstala, confere que os DADOS FICARAM, e instala de novo.
+#   publicar    so numa tag v*: assina o instalador e o publica no repositorio
+#               PUBLICO de atualizacoes, de onde a janela de cada loja o baixa.
 on:
   push:
     branches: [main, "claude/**"]
@@ -104,10 +106,25 @@ jobs:
             desktop/windows/janela/target
           key: janela-${{ runner.os }}-${{ hashFiles('desktop/windows/janela/Cargo.lock') }}
 
+      # A versao e a chave publica das atualizacoes entram no executavel so no
+      # lancamento. Build de teste sem elas nao se atualiza sozinho: um
+      # instalador -teste que se atualizasse viraria o de producao na loja.
       - name: Janela (Tauri)
         shell: bash
+        env:
+          LANCAMENTO: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
           set -euo pipefail
+          if [ "$LANCAMENTO" = "true" ]; then
+            chave="$(tr -d '[:space:]' < desktop/windows/chave-de-atualizacao.txt)"
+            if [ -z "$chave" ]; then
+              echo "::error::desktop/windows/chave-de-atualizacao.txt esta vazio: a loja nunca receberia a proxima versao."
+              exit 1
+            fi
+            export NEXORA_VERSAO="${{ steps.versao.outputs.versao }}"
+            export NEXORA_CHAVE_ATUALIZACAO="$chave"
+          fi
+          cargo test --locked --manifest-path desktop/windows/atualizador/Cargo.toml
           cargo build --release --locked --manifest-path desktop/windows/janela/Cargo.toml
           cp desktop/windows/janela/target/release/nexora.exe desktop/windows/pacote/Nexora.exe
 
@@ -157,6 +174,10 @@ jobs:
           if ((Get-FileHash C:\ProgramData\Nexora\config\nexora.env).Hash -ne $antes) {
             throw "a atualizacao regerou a configuracao: os backups antigos deixariam de abrir"
           }
+          # Banco que ja existia: a atualizacao faz backup antes das migrations.
+          if (-not (Get-ChildItem C:\ProgramData\Nexora\backups\antes-de-atualizar\antes-*.nxbk -ErrorAction SilentlyContinue)) {
+            throw "a atualizacao nao fez o backup de antes das migrations"
+          }
 
       - name: Desinstalar e conferir que os dados ficaram
         shell: pwsh
@@ -188,3 +209,46 @@ jobs:
           name: logs-instalacao
           path: ${{ runner.temp }}/logs-nexora
           retention-days: 7
+
+  publicar:
+    name: Publicar a atualizacao
+    needs: [instalador, teste]
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador-windows
+          path: instalador
+
+      # Dois segredos, e nenhum e a chave de LICENCA (LICENSING.md):
+      #   NEXORA_ATUALIZACAO_CHAVE   privada das atualizacoes, que assina
+      #   NEXORA_ATUALIZACOES_TOKEN  token que so escreve no repositorio publico
+      - name: Assinar
+        env:
+          NEXORA_ATUALIZACAO_CHAVE: ${{ secrets.NEXORA_ATUALIZACAO_CHAVE }}
+        run: |
+          set -euo pipefail
+          exe="$(ls instalador/*.exe)"
+          node desktop/windows/assinar-atualizacao.mjs \
+            --instalador "$exe" \
+            --versao "${{ needs.instalador.outputs.versao }}" \
+            --repositorio caiquetf/nexora-atualizacoes \
+            --chave-publica "$(tr -d '[:space:]' < desktop/windows/chave-de-atualizacao.txt)" \
+            --saida instalador/atualizacao.json
+
+      - name: Publicar no repositorio de atualizacoes
+        env:
+          GH_TOKEN: ${{ secrets.NEXORA_ATUALIZACOES_TOKEN }}
+        run: |
+          set -euo pipefail
+          versao="${{ needs.instalador.outputs.versao }}"
+          gh release create "v${versao}" instalador/*.exe instalador/atualizacao.json \
+            --repo caiquetf/nexora-atualizacoes \
+            --title "NEXORA ${versao}" \
+            --notes "Atualizacao automatica do NEXORA ${versao}. Instalada pela propria janela do sistema; nao e preciso baixar a mao."

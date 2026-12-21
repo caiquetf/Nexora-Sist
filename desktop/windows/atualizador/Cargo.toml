@@ -1,0 +1,23 @@
+# A regra da atualizacao automatica, sem janela e sem Windows: qual versao e
+# mais nova, se o arquivo e nosso, se o download chegou inteiro.
+#
+# Separado da janela para ser testado em qualquer maquina (`cargo test` aqui
+# nao compila o Tauri). A janela so decide QUANDO chamar isto.
+[package]
+name = "atualizador"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "UNLICENSED"
+
+[dependencies]
+base64 = "0.22"
+ed25519-dalek = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+# TLS do proprio Windows (SChannel): usa os certificados do sistema e nao
+# compila C nenhum. O rustls padrao do ureq traz o `ring`, que exige
+# compilador C para o Windows.
+native-tls = "0.2"
+ureq = { version = "2", default-features = false, features = ["native-tls"] }

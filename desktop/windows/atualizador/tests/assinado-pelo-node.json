@@ -1,0 +1,11 @@
+{
+  "chavePublica": "HjZNt6XiCQ9CMNx0hFu1hmCuqXZXHrZ88SvovAi3ZMU=",
+  "conteudo": "instalador de mentira",
+  "manifesto": {
+    "versao": "1.2.0",
+    "instalador": "Nexora-Instalador-1.2.0.exe",
+    "url": "https://github.com/caiquetf/nexora-atualizacoes/releases/download/v1.2.0/Nexora-Instalador-1.2.0.exe",
+    "sha256": "1a8bc23575873bbb0ab412d530576dc0b4681c146b5a2d239317de214ad140bd",
+    "assinatura": "qpNGEp9IrU6YqPg6QUjmkmWI216RNQ21lLjSYVeif02TZWVQNXGUN01oFxfFy/Tq4ELVsyFMh3v0RpKeaxIbBg=="
+  }
+}
