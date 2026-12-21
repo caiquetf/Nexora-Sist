@@ -21,6 +21,9 @@ export const TIPOS_DE_MOVIMENTO = [
   "adjust_out",
   "transfer_in",
   "transfer_out",
+  // Quebra e avaria: saida com motivo obrigatorio e custo congelado no dia.
+  // Separada do ajuste para que "quanto perdi em quebra" tenha resposta exata.
+  "loss",
 ] as const;
 
 export type TipoDeMovimento = (typeof TIPOS_DE_MOVIMENTO)[number];
@@ -71,5 +74,9 @@ export function tipoDoEstorno(tipo: TipoDeMovimento): TipoDeMovimento {
       return "transfer_out";
     case "transfer_out":
       return "transfer_in";
+    // A quebra registrada por engano volta como ajuste de entrada, ligado a
+    // ela por `reverses_id`: o relatorio de quebras a mostra como estornada.
+    case "loss":
+      return "adjust_in";
   }
 }

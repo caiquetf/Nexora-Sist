@@ -1,8 +1,10 @@
 import { Module } from "@nestjs/common";
 import { PartnersController } from "./api/partners.controller.js";
 import { ProductsController } from "./api/products.controller.js";
+import { AttributesService } from "./application/attributes.service.js";
 import { CatalogService } from "./application/catalog.service.js";
 import { ImportService } from "./application/import.service.js";
+import { PacotesService } from "./application/pacotes.service.js";
 import { PartnersService } from "./application/partners.service.js";
 import { ProductsService } from "./application/products.service.js";
 
@@ -17,7 +19,21 @@ import { ProductsService } from "./application/products.service.js";
  */
 @Module({
   controllers: [PartnersController, ProductsController],
-  providers: [PartnersService, ProductsService, CatalogService, ImportService],
-  exports: [PartnersService, ProductsService, CatalogService, ImportService],
+  providers: [
+    PartnersService,
+    ProductsService,
+    CatalogService,
+    ImportService,
+    AttributesService,
+    PacotesService,
+  ],
+  exports: [
+    PartnersService,
+    ProductsService,
+    CatalogService,
+    ImportService,
+    AttributesService,
+    PacotesService,
+  ],
 })
 export class RegistryModule {}

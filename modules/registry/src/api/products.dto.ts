@@ -98,6 +98,31 @@ const baseProduto = z.object({
 
   isActive: z.boolean().default(true),
 
+  /**
+   * O produto principal, quando este e uma variacao dele. Vazio desfaz o
+   * vinculo. A regra de um nivel so mora no banco (migration 0006).
+   */
+  variantOf: categoriaOpcional(),
+
+  /**
+   * O valor de cada atributo, por TEXTO: o formulario aceita um santo novo
+   * digitado ali, e o servico cria o valor se ele ainda nao existe. Valor
+   * vazio tira o atributo do produto. Na edicao, a lista SUBSTITUI a anterior;
+   * ausente, nao mexe.
+   */
+  attributes: z
+    .array(
+      z.object({
+        attributeId: z.uuid(),
+        value: z
+          .string()
+          .transform((v) => v.trim().replace(/\s+/g, " "))
+          .pipe(z.string().max(120)),
+      }),
+    )
+    .max(30)
+    .default([]),
+
   /** Unidades alternativas, com o fator para a base. */
   units: z
     .array(
@@ -165,8 +190,27 @@ function conferirUnidades(
   });
 }
 
+/** Um valor por atributo: "20 cm" e "30 cm" juntos e erro de cadastro. */
+function conferirAtributos(
+  dados: { attributes?: { attributeId: string }[] },
+  ctx: z.RefinementCtx,
+) {
+  const vistos = new Set<string>();
+  (dados.attributes ?? []).forEach((a, i) => {
+    if (vistos.has(a.attributeId)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["attributes", i, "attributeId"],
+        message: "este atributo já foi informado",
+      });
+    }
+    vistos.add(a.attributeId);
+  });
+}
+
 export const createProductSchema = baseProduto.superRefine((dados, ctx) => {
   conferirGtin(dados.barcode, ["barcode"], ctx);
+  conferirAtributos(dados, ctx);
   dados.units.forEach((u, i) => conferirGtin(u.barcode, ["units", i, "barcode"], ctx));
   conferirUnidades(dados, ctx);
 });
@@ -177,6 +221,7 @@ export type CreateProductInput = z.infer<typeof createProductSchema>;
 // apagando as unidades alternativas do produto. Ver contracts/src/patch.ts.
 export const updateProductSchema = parcialParaPatch(baseProduto).superRefine((dados, ctx) => {
   conferirGtin(dados.barcode, ["barcode"], ctx);
+  conferirAtributos(dados, ctx);
   (dados.units ?? []).forEach((u, i) => conferirGtin(u.barcode, ["units", i, "barcode"], ctx));
   conferirUnidades(dados, ctx);
 });
@@ -196,6 +241,8 @@ export const listProductsSchema = z.object({
    */
   code: opcional(60),
   categoryId: z.uuid().optional(),
+  /** "Todos os produtos com Santo = Sao Bento". */
+  attributeValueId: z.uuid().optional(),
   kind: PRODUCT_KIND.optional(),
   includeInactive: booleanoDeQueryCom(false),
   page: z.coerce.number().int().min(1).default(1),

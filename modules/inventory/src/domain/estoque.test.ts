@@ -33,7 +33,16 @@ describe("tipos de movimento", () => {
     for (const tipo of TIPOS_DE_MOVIMENTO) {
       const estorno = tipoDoEstorno(tipo);
       expect(ehEntrada(estorno)).toBe(!ehEntrada(tipo));
-      expect(tipoDoEstorno(estorno)).toBe(tipo);
+      // A quebra e a excecao, e so no NOME: estorna como ajuste de entrada,
+      // porque "quebra ao contrario" nao existe, e o estorno do estorno e um
+      // ajuste de saida - o mesmo sentido da quebra original. O relatorio de
+      // quebras conta a quebra de novo nesse caso (ver quebras.service.ts).
+      if (tipo === "loss") {
+        expect(estorno).toBe("adjust_in");
+        expect(ehEntrada(tipoDoEstorno(estorno))).toBe(false);
+      } else {
+        expect(tipoDoEstorno(estorno)).toBe(tipo);
+      }
     }
   });
 

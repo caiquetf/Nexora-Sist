@@ -23,6 +23,7 @@ import type { Request } from "express";
 import { ContagemService } from "../application/contagem.service.js";
 import { DepositosService } from "../application/depositos.service.js";
 import { MovimentosService, type Ator } from "../application/movimentos.service.js";
+import { QuebrasService } from "../application/quebras.service.js";
 import { SaldosService } from "../application/saldos.service.js";
 import {
   adjustmentSchema,
@@ -31,6 +32,8 @@ import {
   createWarehouseSchema,
   listBalancesSchema,
   listCountsSchema,
+  listLossesSchema,
+  lossSchema,
   openCountSchema,
   reconcileSchema,
   reverseMoveSchema,
@@ -43,6 +46,8 @@ import {
   type CreateWarehouseInput,
   type ListBalancesQuery,
   type ListCountsQuery,
+  type ListLossesQuery,
+  type LossInput,
   type OpenCountInput,
   type ReconcileInput,
   type ReverseMoveInput,
@@ -67,6 +72,7 @@ export class EstoqueController {
     private readonly movimentos: MovimentosService,
     private readonly saldos: SaldosService,
     private readonly contagem: ContagemService,
+    private readonly quebras: QuebrasService,
   ) {}
 
   // --- Depositos ------------------------------------------------------------
@@ -147,6 +153,34 @@ export class EstoqueController {
     // remapeamento que estava aqui - "o que nao for `adjust_out` vira
     // `adjust_in`" - transformava um `kind: "out"` em ENTRADA de estoque.
     return this.movimentos.registrar(this.ator(ctx, req), { ...corpo, origin: "count" });
+  }
+
+  /**
+   * Quebra e avaria.
+   *
+   * A mesma permissao do ajuste, e de proposito: as duas baixam estoque sem
+   * documento por tras, e a quebra inventada e o jeito mais simples de
+   * esconder mercadoria que saiu pela porta. O piso em gerencia vale aqui
+   * pelo mesmo motivo que vale la.
+   */
+  @Post("losses")
+  @RequiresPermission("inventory.move.adjust")
+  registrarQuebra(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(lossSchema)) corpo: LossInput,
+    @Req() req: Request,
+  ) {
+    return this.quebras.registrar(this.ator(ctx, req), corpo);
+  }
+
+  /** O relatorio de quebras do periodo, com o custo de cada uma no dia. */
+  @Get("losses")
+  @RequiresPermission("inventory.balance.view")
+  relatorioDeQuebras(
+    @Ctx() ctx: RequestContext,
+    @Query(new ZodValidationPipe(listLossesSchema)) consulta: ListLossesQuery,
+  ) {
+    return this.quebras.relatorio(this.ator(ctx), consulta);
   }
 
   /**

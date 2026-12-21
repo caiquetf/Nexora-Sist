@@ -1,4 +1,10 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import { ScopedDb, recordAudit, withTenantTransaction, type Database } from "@nexora/core";
 import { and, asc, count, eq, isNull, sql, type SQL } from "drizzle-orm";
@@ -9,8 +15,17 @@ import type {
   ListProductsQuery,
   UpdateProductInput,
 } from "../api/products.dto.js";
-import { categories, productUnits, products, units } from "../schema/products.js";
-import { violouUnicidade } from "./erros.js";
+import {
+  attributeValues,
+  attributes,
+  categories,
+  productAttributes,
+  productUnits,
+  products,
+  units,
+} from "../schema/products.js";
+import { AttributesService } from "./attributes.service.js";
+import { motivoDoBanco, violouUnicidade } from "./erros.js";
 import type { Ator } from "./partners.service.js";
 
 /**
@@ -41,6 +56,24 @@ export interface ProdutoResumo {
   readonly unitCode: string;
   readonly salePrice: string | null;
   readonly isActive: boolean;
+  readonly variantOf: string | null;
+}
+
+export interface AtributoDoProduto {
+  readonly attributeId: string;
+  readonly attributeName: string;
+  readonly valueId: string;
+  readonly value: string;
+}
+
+/** Um produto da mesma familia de variacoes, para a ficha listar os irmaos. */
+export interface Variacao {
+  readonly id: string;
+  readonly sku: string;
+  readonly name: string;
+  readonly salePrice: string | null;
+  readonly isActive: boolean;
+  readonly isMain: boolean;
 }
 
 export interface ProdutoDetalhe extends ProdutoResumo {
@@ -56,6 +89,9 @@ export interface ProdutoDetalhe extends ProdutoResumo {
   readonly cest: string | null;
   readonly taxOrigin: string | null;
   readonly units: readonly { unitId: string; factor: string; barcode: string | null }[];
+  readonly attributes: readonly AtributoDoProduto[];
+  /** A familia inteira, principal incluido; vazia quando o produto nao tem variacao. */
+  readonly variants: readonly Variacao[];
 }
 
 export interface PaginaDeProdutos {
@@ -67,7 +103,10 @@ export interface PaginaDeProdutos {
 
 @Injectable()
 export class ProductsService {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly atributos: AttributesService,
+  ) {}
 
   async list(ator: Ator, consulta: ListProductsQuery): Promise<PaginaDeProdutos> {
     return withTenantTransaction(
@@ -132,6 +171,46 @@ export class ProductsService {
           .where(and(eq(productUnits.companyId, ator.companyId), eq(productUnits.productId, id)));
 
         const p = linha.produto;
+        const seus = await tx
+          .select({
+            attributeId: attributes.id,
+            attributeName: attributes.name,
+            valueId: attributeValues.id,
+            value: attributeValues.value,
+          })
+          .from(productAttributes)
+          .innerJoin(attributes, eq(attributes.id, productAttributes.attributeId))
+          .innerJoin(attributeValues, eq(attributeValues.id, productAttributes.valueId))
+          .where(
+            and(
+              eq(productAttributes.companyId, ator.companyId),
+              eq(productAttributes.productId, id),
+            ),
+          )
+          .orderBy(asc(attributes.position), asc(sql`lower(${attributes.name})`));
+
+        // A familia: o principal e todas as variacoes dele. Partindo de uma
+        // variacao, sobe UM nivel - o banco garante que nao ha outro.
+        const principal = p.variantOf ?? p.id;
+        const familia = await tx
+          .select({
+            id: products.id,
+            sku: products.sku,
+            name: products.name,
+            salePrice: products.salePrice,
+            isActive: products.isActive,
+            variantOf: products.variantOf,
+          })
+          .from(products)
+          .where(
+            and(
+              eq(products.companyId, ator.companyId),
+              isNull(products.deletedAt),
+              sql`(${products.id} = ${principal} OR ${products.variantOf} = ${principal})`,
+            ),
+          )
+          .orderBy(asc(sql`lower(${products.name})`), asc(products.id));
+
         return {
           ...this.resumo(p, linha.categoria, linha.unidade ?? ""),
           description: p.description,
@@ -150,6 +229,18 @@ export class ProductsService {
             factor: u.factor,
             barcode: u.barcode,
           })),
+          attributes: seus,
+          variants:
+            familia.length > 1
+              ? familia.map((f) => ({
+                  id: f.id,
+                  sku: f.sku,
+                  name: f.name,
+                  salePrice: f.salePrice,
+                  isActive: f.isActive,
+                  isMain: f.variantOf === null,
+                }))
+              : [],
         };
       },
       ator.userId,
@@ -163,6 +254,7 @@ export class ProductsService {
       async (tx) => {
         const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
         await this.exigirReferencias(escopo, entrada.unitId, entrada.categoryId, entrada.units);
+        await this.exigirPrincipal(escopo, entrada.variantOf, null);
 
         const barcode = entrada.barcode ? normalizarGtin(entrada.barcode) : null;
         const [criado] = await escopo
@@ -177,6 +269,7 @@ export class ProductsService {
           .returning({ id: products.id });
 
         await this.gravarUnidades(escopo, criado!.id, entrada.units, ator);
+        await this.gravarAtributos(tx, criado!.id, entrada.attributes, ator);
 
         await recordAudit(tx, {
           companyId: ator.companyId,
@@ -190,7 +283,7 @@ export class ProductsService {
         return criado!.id;
       },
       ator.userId,
-    ).catch(conflitoDeSku);
+    ).catch(traduzirErro);
 
     return this.get(ator, id);
   }
@@ -208,6 +301,7 @@ export class ProductsService {
         const atual = antes as LinhaDeProduto;
 
         await this.exigirReferencias(escopo, entrada.unitId, entrada.categoryId, entrada.units);
+        await this.exigirPrincipal(escopo, entrada.variantOf, id);
 
         const barcode =
           entrada.barcode === undefined
@@ -240,6 +334,18 @@ export class ProductsService {
           await this.gravarUnidades(escopo, id, entrada.units, ator);
         }
 
+        if (entrada.attributes !== undefined) {
+          await tx
+            .delete(productAttributes)
+            .where(
+              and(
+                eq(productAttributes.companyId, ator.companyId),
+                eq(productAttributes.productId, id),
+              ),
+            );
+          await this.gravarAtributos(tx, id, entrada.attributes, ator);
+        }
+
         await recordAudit(tx, {
           companyId: ator.companyId,
           userId: ator.userId,
@@ -252,7 +358,7 @@ export class ProductsService {
         });
       },
       ator.userId,
-    ).catch(conflitoDeSku);
+    ).catch(traduzirErro);
 
     return this.get(ator, id);
   }
@@ -303,6 +409,15 @@ export class ProductsService {
     const condicoes: SQL[] = [isNull(products.deletedAt)];
     if (!consulta.includeInactive) condicoes.push(eq(products.isActive, true));
     if (consulta.kind) condicoes.push(eq(products.kind, consulta.kind));
+
+    // Igualdade sobre o indice do vinculo: consulta exata no banco, e nao a
+    // pagina filtrada em JavaScript (CLAUDE.md, defeito 3).
+    if (consulta.attributeValueId) {
+      condicoes.push(sql`${products.id} IN (
+        SELECT pa.product_id FROM registry_product_attributes pa
+         WHERE pa.value_id = ${consulta.attributeValueId}
+      )`);
+    }
 
     if (consulta.categoryId) {
       const { rows } = await tx.execute<{ path: string }>(
@@ -368,7 +483,49 @@ export class ProductsService {
       ...(entrada.cest !== undefined ? { cest: entrada.cest ?? null } : {}),
       ...(entrada.taxOrigin !== undefined ? { taxOrigin: entrada.taxOrigin ?? null } : {}),
       ...(entrada.isActive !== undefined ? { isActive: entrada.isActive } : {}),
+      ...(entrada.variantOf !== undefined ? { variantOf: entrada.variantOf ?? null } : {}),
     };
+  }
+
+  /**
+   * O principal precisa existir nesta empresa e estar ativo no cadastro.
+   *
+   * A chave composta ja recusaria o de outra empresa; conferir aqui troca o
+   * erro de chave estrangeira por uma frase. A regra de um nivel so fica no
+   * gatilho, que tambem vale para a importacao.
+   */
+  private async exigirPrincipal(
+    escopo: ScopedDb,
+    variantOf: string | null | undefined,
+    proprio: string | null,
+  ): Promise<void> {
+    if (!variantOf) return;
+    if (variantOf === proprio) {
+      throw new BadRequestException("Um produto não pode ser variação dele mesmo.");
+    }
+    const [linha] = await escopo.selectFrom(products, eq(products.id, variantOf)).limit(1);
+    if (!linha || (linha as LinhaDeProduto).deletedAt) {
+      throw new NotFoundException("Produto principal não encontrado nesta empresa.");
+    }
+  }
+
+  private async gravarAtributos(
+    tx: Parameters<Parameters<typeof withTenantTransaction>[2]>[0],
+    productId: string,
+    lista: readonly { attributeId: string; value: string }[],
+    ator: Ator,
+  ): Promise<void> {
+    const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+    for (const item of lista) {
+      if (item.value.length === 0) continue;
+      const valueId = await this.atributos.valorPorTexto(tx, ator, item.attributeId, item.value);
+      await escopo.insertInto(productAttributes, {
+        productId,
+        attributeId: item.attributeId,
+        valueId,
+        createdBy: ator.userId,
+      });
+    }
   }
 
   /**
@@ -430,6 +587,7 @@ export class ProductsService {
       unitCode: unidade,
       salePrice: p.salePrice,
       isActive: p.isActive,
+      variantOf: p.variantOf,
     };
   }
 }
@@ -440,9 +598,21 @@ export class ProductsService {
  * driver em `cause`. Olhando so o embrulho, a violacao de indice unico chegava
  * ao operador como erro interno.
  */
-function conflitoDeSku(erro: unknown): never {
+function traduzirErro(erro: unknown): never {
   if (violouUnicidade(erro)) {
     throw new ConflictException("Já existe um produto com este código nesta empresa.");
+  }
+  // O gatilho das variacoes (migration 0006) fala com quem cadastra.
+  const motivo = motivoDoBanco(erro);
+  if (motivo.includes("variacao aponta para outra variacao")) {
+    throw new BadRequestException(
+      "O produto escolhido já é uma variação. Escolha o produto principal da família.",
+    );
+  }
+  if (motivo.includes("ja tem variacoes")) {
+    throw new BadRequestException(
+      "Este produto já tem variações e não pode virar variação de outro.",
+    );
   }
   throw erro;
 }

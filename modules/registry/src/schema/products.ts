@@ -1,8 +1,18 @@
-import { boolean, index, pgTable, smallint, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  index,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
 import {
   auditColumns,
   companies,
   idRef,
+  instant,
   money,
   primaryId,
   quantity,
@@ -100,6 +110,12 @@ export const products = pgTable(
     /** Ja normalizado: minusculas, sem acento. Ver `domain/busca.ts`. */
     searchText: text("search_text").notNull().default(""),
 
+    /**
+     * O produto principal, quando este e uma variacao dele. Um nivel so: o
+     * gatilho `variant_check` recusa cadeia. Ver migration 0006.
+     */
+    variantOf: idRef("variant_of"),
+
     isActive: boolean("is_active").notNull().default(true),
     ...auditColumns,
     ...softDelete,
@@ -164,4 +180,51 @@ export const productTerms = pgTable(
     term: text("term").notNull(),
   },
   (t) => [index("ix_registry_product_terms").on(t.companyId, t.term, t.productId)],
+);
+
+/**
+ * Atributo de produto, por empresa: "Santo / devocao", "Material", "Tamanho".
+ *
+ * Linha, e nao coluna: cada segmento cadastra os proprios, sem migration.
+ */
+export const attributes = pgTable("registry_attributes", {
+  id: primaryId(),
+  companyId: idRef("company_id")
+    .notNull()
+    .references(() => companies.id),
+  name: text("name").notNull(),
+  position: smallint("position").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  ...auditColumns,
+});
+
+/**
+ * Valor de um atributo. Lista fechada: com texto livre no produto, "Resina" e
+ * "resina " viram dois materiais e o filtro esconde metade das pecas.
+ */
+export const attributeValues = pgTable("registry_attribute_values", {
+  id: primaryId(),
+  companyId: idRef("company_id")
+    .notNull()
+    .references(() => companies.id),
+  attributeId: idRef("attribute_id").notNull(),
+  value: text("value").notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  ...auditColumns,
+});
+
+/** O valor que o produto tem em cada atributo. Um por atributo. */
+export const productAttributes = pgTable(
+  "registry_product_attributes",
+  {
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    productId: idRef("product_id").notNull(),
+    attributeId: idRef("attribute_id").notNull(),
+    valueId: idRef("value_id").notNull(),
+    createdAt: instant("created_at").notNull().defaultNow(),
+    createdBy: idRef("created_by"),
+  },
+  (t) => [primaryKey({ columns: [t.productId, t.attributeId] })],
 );

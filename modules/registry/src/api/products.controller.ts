@@ -20,10 +20,22 @@ import {
   Req,
 } from "@nestjs/common";
 import type { Request } from "express";
+import { AttributesService } from "../application/attributes.service.js";
 import { CatalogService } from "../application/catalog.service.js";
 import { ImportService } from "../application/import.service.js";
+import { PacotesService } from "../application/pacotes.service.js";
 import { ProductsService } from "../application/products.service.js";
 import type { Ator } from "../application/partners.service.js";
+import {
+  createAttributeSchema,
+  createAttributeValueSchema,
+  updateAttributeSchema,
+  updateAttributeValueSchema,
+  type CreateAttributeInput,
+  type CreateAttributeValueInput,
+  type UpdateAttributeInput,
+  type UpdateAttributeValueInput,
+} from "./attributes.dto.js";
 import {
   previewImportSchema,
   runImportSchema,
@@ -62,6 +74,8 @@ export class ProductsController {
     private readonly produtos: ProductsService,
     private readonly catalogo: CatalogService,
     private readonly importacao: ImportService,
+    private readonly atributos: AttributesService,
+    private readonly pacotes: PacotesService,
   ) {}
 
   // --- Produtos -------------------------------------------------------------
@@ -182,6 +196,78 @@ export class ProductsController {
     @Body(new ZodValidationPipe(updateUnitSchema)) corpo: UpdateUnitInput,
   ) {
     return this.catalogo.updateUnit(this.ator(ctx), unitId, corpo);
+  }
+
+  // --- Atributos ------------------------------------------------------------
+
+  /**
+   * Leitura com `product.view`, como categorias: a ficha do produto mostra os
+   * atributos, e quem so consulta o catalogo precisa enxerga-los. Mudar a
+   * lista e organizacao do catalogo - `category.manage`, como unidade.
+   */
+  @Get("attributes")
+  @RequiresPermission("registry.product.view")
+  attributes(@Ctx() ctx: RequestContext) {
+    return this.atributos.list(this.ator(ctx));
+  }
+
+  @Post("attributes")
+  @RequiresPermission("registry.category.manage")
+  createAttribute(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(createAttributeSchema)) corpo: CreateAttributeInput,
+  ) {
+    return this.atributos.create(this.ator(ctx), corpo);
+  }
+
+  @Patch("attributes/:attributeId")
+  @RequiresPermission("registry.category.manage")
+  updateAttribute(
+    @Ctx() ctx: RequestContext,
+    @Param("attributeId", ParseUUIDPipe) attributeId: string,
+    @Body(new ZodValidationPipe(updateAttributeSchema)) corpo: UpdateAttributeInput,
+  ) {
+    return this.atributos.update(this.ator(ctx), attributeId, corpo);
+  }
+
+  @Post("attributes/:attributeId/values")
+  @RequiresPermission("registry.category.manage")
+  addAttributeValue(
+    @Ctx() ctx: RequestContext,
+    @Param("attributeId", ParseUUIDPipe) attributeId: string,
+    @Body(new ZodValidationPipe(createAttributeValueSchema)) corpo: CreateAttributeValueInput,
+  ) {
+    return this.atributos.addValue(this.ator(ctx), attributeId, corpo.value);
+  }
+
+  @Patch("attributes/:attributeId/values/:valueId")
+  @RequiresPermission("registry.category.manage")
+  updateAttributeValue(
+    @Ctx() ctx: RequestContext,
+    @Param("attributeId", ParseUUIDPipe) attributeId: string,
+    @Param("valueId", ParseUUIDPipe) valueId: string,
+    @Body(new ZodValidationPipe(updateAttributeValueSchema)) corpo: UpdateAttributeValueInput,
+  ) {
+    return this.atributos.updateValue(this.ator(ctx), attributeId, valueId, corpo);
+  }
+
+  // --- Pacotes de segmento --------------------------------------------------
+
+  @Get("segment-packs")
+  @RequiresPermission("registry.product.view")
+  segmentPacks() {
+    return this.pacotes.list();
+  }
+
+  /**
+   * Cria categorias e atributos de um segmento. Idempotente: rodar de novo so
+   * acrescenta o que falta, e nada do que a loja mudou e desfeito.
+   */
+  @Post("segment-packs/:packId/apply")
+  @RequiresPermission("registry.category.manage")
+  @HttpCode(HttpStatus.OK)
+  applySegmentPack(@Ctx() ctx: RequestContext, @Param("packId") packId: string) {
+    return this.pacotes.apply(this.ator(ctx), packId);
   }
 
   // --- Importacao -----------------------------------------------------------

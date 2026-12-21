@@ -77,7 +77,13 @@ export const createMoveSchema = z
   .object({
     warehouseId: z.uuid(),
     productId: z.uuid(),
-    kind: TIPO_DE_MOVIMENTO,
+    /**
+     * So entrada e saida comuns. Ajuste, quebra e transferencia tem rota e
+     * permissao proprias; aceitar esses tipos aqui deixaria quem so pode
+     * lancar entrada e saida ajustar saldo ou dar baixa por quebra pela porta
+     * dos fundos.
+     */
+    kind: z.enum(["in", "out"]),
     quantity: quantidade,
     unitCost: decimalOpcional("custo unitário"),
     origin: ORIGEM_DE_MOVIMENTO.default("manual"),
@@ -117,6 +123,29 @@ export const adjustmentSchema = z.object({
   occurredAt: z.coerce.date().optional(),
 });
 export type AdjustmentInput = z.infer<typeof adjustmentSchema>;
+
+/** A quebra: o motivo e obrigatorio, e o custo vem do estoque, nunca do corpo. */
+export const lossSchema = z.object({
+  warehouseId: z.uuid(),
+  productId: z.uuid(),
+  quantity: quantidade,
+  reason: z.string().trim().min(3, "diga o que aconteceu").max(500),
+  occurredAt: z.coerce.date().optional(),
+});
+export type LossInput = z.infer<typeof lossSchema>;
+
+export const listLossesSchema = z
+  .object({
+    from: z.iso.date(),
+    to: z.iso.date(),
+    warehouseId: z.uuid().optional(),
+  })
+  .superRefine((dados, ctx) => {
+    if (dados.from > dados.to) {
+      ctx.addIssue({ code: "custom", path: ["to"], message: "o fim vem antes do início" });
+    }
+  });
+export type ListLossesQuery = z.infer<typeof listLossesSchema>;
 
 export const reverseMoveSchema = z.object({ reason: opcional(500) });
 export type ReverseMoveInput = z.infer<typeof reverseMoveSchema>;
