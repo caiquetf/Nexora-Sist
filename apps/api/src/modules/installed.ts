@@ -7,6 +7,7 @@ import { manifest as purchases } from "@nexora/module-purchases";
 import { manifest as pos } from "@nexora/module-pos";
 import { manifest as fiscal } from "@nexora/module-fiscal";
 import { manifest as ecommerce } from "@nexora/module-ecommerce";
+import { manifest as central } from "@nexora/module-central";
 
 /**
  * Modulos presentes nesta instalacao.
@@ -142,6 +143,10 @@ export const INSTALLED_MODULES: readonly ModuleManifest[] = Object.freeze([
   // forma FRACA: ele funciona sozinho - lancamento manual, balancete - e ganha
   // a geracao automatica de titulo quando Vendas estiver ativo.
   finance,
+
+  // A Central de Licencas e do FABRICANTE, e fica sozinha: nao depende de
+  // modulo nenhum. Viaja em todo artefato e so abre com `central` na licenca.
+  central,
 ]);
 
 /** Versao do kernel, conferida contra a faixa `engine` de cada modulo. */

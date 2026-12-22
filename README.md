@@ -77,6 +77,14 @@ abaixo:
   módulo de Vendas por porta — e o troco sai da gaveta sem ser sangria, que é a
   linha que faz o turno fechar.
 
+- **Central de Licenças (`central`)** — para quem **vende** o NEXORA, e
+  licenciada só ao fabricante: clientes, planos (módulos, limites, prazo e
+  preço), computadores pelo código de instalação, emissão de licença e
+  cobranças com baixa. A licença é montada pelo servidor e **assinada no
+  navegador**, com a chave escolhida no disco e nunca enviada; o servidor só
+  grava o que confere com a chave pública embutida, num livro append-only.
+  Ver `LICENSING.md` §8.1.
+
 - **Fiscal (`fiscal`)** — NF-e a partir de uma venda: CFOP conferido contra o que
   a operação **é**, CST ou CSOSN conforme o regime, e o cálculo de ICMS, FCP, ST,
   IPI, PIS, COFINS e DIFAL a partir de uma regra tributária cuja precedência é

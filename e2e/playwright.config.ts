@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { CHAVE_DE_TESTE_ID, PEM_PUBLICO_DE_TESTE } from "./chave-de-teste";
 
 /**
  * Testes de ponta a ponta.
@@ -65,7 +66,7 @@ export default defineConfig({
       name: "computador",
       dependencies: ["preparar"],
       use: { ...devices["Desktop Chrome"], ...comNavegador },
-      testMatch: /(entrada|acesso|cadastros|vendas|financeiro|pdv)\.spec\.ts/,
+      testMatch: /(entrada|acesso|cadastros|vendas|financeiro|pdv|central)\.spec\.ts/,
     },
     {
       /**
@@ -109,6 +110,9 @@ export default defineConfig({
         // Todas as requisicoes do E2E saem do mesmo IP; com o limitador ligado,
         // a suite se auto-bloquearia por forca bruta na terceira tela.
         RATE_LIMIT_ENABLED: "false",
+        // A chave publica de TESTE, para a Central conferir o que o navegador
+        // assinou com a privada de teste. Fora de producao apenas.
+        LICENSE_PUBLIC_KEYS: JSON.stringify({ [CHAVE_DE_TESTE_ID]: PEM_PUBLICO_DE_TESTE }),
       },
     },
     {

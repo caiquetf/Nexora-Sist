@@ -37,7 +37,15 @@ preparar("instalacao inicial", async ({ request }) => {
   expect(entrada.status(), await entrada.text()).toBe(200);
   const { accessToken } = await entrada.json();
 
-  for (const moduleId of ["registry", "inventory", "sales", "finance", "purchases", "pos"]) {
+  for (const moduleId of [
+    "registry",
+    "inventory",
+    "sales",
+    "finance",
+    "purchases",
+    "pos",
+    "central",
+  ]) {
     const ativacao = await request.post(`${API}/modules/${moduleId}/activate`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });

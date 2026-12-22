@@ -416,6 +416,50 @@ viver. Um painel futuro nasce sobre a mesma biblioteca, já testada; ele passa a
 valer a pena quando houver mais de uma pessoa emitindo — aí `--operator` deixa de
 ser suficiente, porque numa CLI ele é declarado por quem roda, não autenticado.
 
+### 8.1 Central de Licenças (módulo `central`)
+
+A decisão acima tinha uma condição: um painel passaria a valer a pena quando
+emitir pelo terminal virasse o gargalo. Virou — quem vende o NEXORA não é quem o
+escreveu, e uma linha de PowerShell por cliente é onde a venda trava. A Central
+é esse painel, e ela respeita a razão original da CLI por um desenho diferente:
+**o servidor da Central nunca tem a chave privada**.
+
+```
+ Operador abre o computador do cliente na Central
+      │
+      ├─ servidor monta o payload pelo plano (§4.1/§4.2) e devolve o segmento
+      ├─ a tela mostra o conteúdo (módulos, validade, limites) ANTES de assinar
+      ├─ o operador escolhe o .pem no disco; o navegador o importa como CryptoKey
+      │   NÃO EXTRAÍVEL (WebCrypto Ed25519), só em memória, nunca enviada
+      ├─ o navegador assina o segmento e devolve o envelope
+      └─ o servidor VERIFICA com as chaves públicas embutidas antes de gravar
+      │
+      ▼
+ Livro de licenças (append-only, gatilho) + texto pronto para o WhatsApp
+```
+
+Consequências que valem registrar:
+
+- **Comprometer o servidor da Central não emite licença.** O que ele guarda são
+  envelopes já assinados e chaves públicas. Por isso a Central pode, no futuro,
+  morar na nuvem e entregar a licença pelo heartbeat, sem mudar este desenho.
+- **O servidor não aceita qualquer coisa assinada.** Envelope que não confere com
+  o anel embutido é recusado e não grava nada; envelope de outra instalação é
+  recusado pelo serviço e de novo pelo gatilho (`a licenca e da instalacao ...`).
+- **Livro append-only.** Licença emitida não se edita nem se apaga — já foi
+  entregue. Renovação é linha nova; a assinatura renova a partir do vencimento
+  anterior, e a perpétua preserva o `perpetual_since` da primeira emissão.
+- **Quem emite é o dono** (`central.license.issue`, padrão `owner`, piso
+  `admin`). Cadastrar cliente, plano e cobrança é `central.license.manage`.
+- **Faixa de kernel `*`.** A licença emitida pela Central vale para qualquer
+  versão: atualização nunca pode desligar uma loja que pagou.
+- **Cobranças** são controle comercial do vendedor, separadas do Financeiro da
+  loja: atrasar uma cobrança **não** bloqueia nada sozinho — a Central só mostra
+  quem está devendo. Bloquear é não renovar, e a assinatura degrada pelo §6.1.
+
+A CLI continua existindo e é a mesma biblioteca de formato; a Central é o
+caminho do dia a dia.
+
 **Renovação em cada modelo:**
 
 - **Assinatura** — nova licença com `valid_until` estendido. Aplicada pelo

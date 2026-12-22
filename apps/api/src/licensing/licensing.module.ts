@@ -31,6 +31,8 @@ import { LICENSE_ENV } from "./license.tokens";
     HeartbeatService,
   ],
   controllers: [LicenseController],
-  exports: [LicenseService, HeartbeatService],
+  // LICENSE_ENV sai junto: a Central de Licencas monta o anel de chaves pela
+  // MESMA configuracao que confere a licenca do proprio sistema.
+  exports: [LicenseService, HeartbeatService, LICENSE_ENV],
 })
 export class LicensingModule {}

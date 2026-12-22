@@ -28,6 +28,8 @@ import { PontesDoFiscalModule } from "./fiscal/pontes.adapter";
 import { EcommerceModule } from "@nexora/module-ecommerce";
 import { PontesDaLojaModule } from "./loja/pontes.adapter";
 import { FinanceiroDoBalcaoModule } from "./pdv/financeiro.adapter";
+import { CentralModule } from "@nexora/module-central";
+import { PontesDaCentralModule } from "./central/pontes.adapter";
 
 /**
  * Composicao da aplicacao.
@@ -73,6 +75,8 @@ import { FinanceiroDoBalcaoModule } from "./pdv/financeiro.adapter";
     FiscalModule,
     EcommerceModule,
     FinanceModule,
+    CentralModule,
+    PontesDaCentralModule,
     FinanceiroDeVendaModule,
     FinanceiroDeCompraModule,
     FinanceiroDoBalcaoModule,

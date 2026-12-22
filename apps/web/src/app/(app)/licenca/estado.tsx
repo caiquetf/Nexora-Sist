@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Aviso, Badge, Button, Field, type BadgeTone } from "../../../ui";
+import { Aviso, Badge, BotaoCopiar, Button, Field, type BadgeTone } from "../../../ui";
 import { ESTADO_INICIAL, type EstadoDeFormulario } from "../../../lib/formulario";
 
 /** O que a API devolve em `GET /license`. */
@@ -111,7 +111,14 @@ export function EstadoDaInstalacao({
         ) : null}
 
         <dl className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Item rotulo="Código desta instalação" valor={estado.installationCode} mono />
+          <div>
+            <Item rotulo="Código desta instalação" valor={estado.installationCode} mono />
+            {/* E o que se manda a quem vende o sistema para receber a licenca:
+                copiar evita o O trocado por 0 que faria a licenca ser recusada. */}
+            <div className="mt-1">
+              <BotaoCopiar texto={estado.installationCode} rotulo="Copiar código" />
+            </div>
+          </div>
           <Item rotulo="Escrita" valor={cap.canWrite ? "Liberada" : "Bloqueada"} />
           <Item rotulo="Configuração" valor={cap.canConfigure ? "Liberada" : "Bloqueada"} />
           <Item rotulo="Atualização" valor={cap.canUpdate ? "Com direito" : "Sem direito"} />
