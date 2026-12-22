@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
-import { Aviso, Button, Field } from "../../../ui";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { Aviso, Button, Field, Janela } from "../../../ui";
 import { TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/formulario";
 import {
   descontoDaLinhaEmCentavos,
@@ -90,6 +90,8 @@ export function Balcao({
   descontoDePagamento = null,
   buscarClientes,
   consultarCartao,
+  gaveta,
+  fechamento,
 }: {
   readonly sessionId: string;
   readonly moeda: string;
@@ -100,6 +102,10 @@ export function Balcao({
   /** Identificar o cliente (cartao fidelidade). Ausentes, o caixa nao oferece. */
   readonly buscarClientes?: BuscarClientes;
   readonly consultarCartao?: ConsultarCartao;
+  /** Sangria e suprimento: abre numa janela (F9). Ausente, sem permissao. */
+  readonly gaveta?: ReactNode;
+  /** Fechamento do turno: abre numa janela (F10). Ausente, sem permissao. */
+  readonly fechamento?: ReactNode;
 }) {
   const [comDesconto, setComDesconto] = useState(false);
   const [cliente, setCliente] = useState<ClienteIdentificado | null>(null);
@@ -110,6 +116,8 @@ export function Balcao({
   const [cupom, setCupom] = useState<CupomRegistrado | null>(null);
   const [ocupado, iniciar] = useTransition();
   const campoDoCodigo = useRef<HTMLInputElement>(null);
+  const [janela, setJanela] = useState<null | "receber" | "cancelar" | "gaveta" | "fechar">(null);
+  const [chaveDoUltimo, setChaveDoUltimo] = useState<string | null>(null);
 
   // `|| 0` na quantidade, como na linha: "1,5" digitado com vírgula vira `NaN`,
   // e `NaN` contamina o total, a falta e o troco de uma vez — a tela mostraria
@@ -162,6 +170,57 @@ export function Balcao({
   // aqui produziria uma sangria silenciosa que não aparece em movimento nenhum.
   const troco = Math.max(0, Math.min(pago - total, emDinheiro));
 
+  // O ultimo bipado, para a faixa grande; removido, vale o ultimo da lista.
+  const ultimo = linhas.find((l) => l.chave === chaveDoUltimo) ?? linhas[linhas.length - 1];
+
+  function abrirReceber(): void {
+    if (linhas.length === 0) return;
+    // A primeira forma ja vem com o total: no balcao o caso comum e uma forma
+    // so, e o operador so confirma. Total zero (o premio cobriu tudo) nao pede
+    // forma nenhuma.
+    setPagamentos((atual) =>
+      atual.length > 0 || total <= 0
+        ? atual
+        : [{ chave: proximaChave(), method: "cash", amount: deCentavos(total) }],
+    );
+    setJanela("receber");
+  }
+
+  function cancelarVenda(): void {
+    setLinhas([]);
+    setPagamentos([]);
+    setComDesconto(false);
+    setCliente(null);
+    setUsarPremio(false);
+    setChaveDoUltimo(null);
+    setEstado({ ok: false });
+    setJanela(null);
+  }
+
+  // As teclas de funcao valem na tela inteira, e nao so no campo do codigo: o
+  // operador aperta F2 de onde estiver. Com uma janela aberta, quem manda e
+  // ela (o Esc fecha), e as teclas param - F2 dentro do Receber nao reabre nada.
+  const teclas = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  teclas.current = (e) => {
+    if (janela) return;
+    const acoes: Record<string, (() => void) | undefined> = {
+      F2: linhas.length > 0 ? abrirReceber : undefined,
+      F3: linhas.length > 0 ? () => setJanela("cancelar") : undefined,
+      F9: gaveta ? () => setJanela("gaveta") : undefined,
+      F10: fechamento ? () => setJanela("fechar") : undefined,
+    };
+    const acao = acoes[e.key];
+    if (!acao) return;
+    // O navegador usa F3 (buscar) e F10 (menu): sem isto, as duas abririam junto.
+    e.preventDefault();
+    acao();
+  };
+  useEffect(() => {
+    const ouvir = (e: KeyboardEvent) => teclas.current(e);
+    window.addEventListener("keydown", ouvir);
+    return () => window.removeEventListener("keydown", ouvir);
+  }, []);
+
   function bipar(codigo: string): void {
     const limpo = codigo.trim();
     if (!limpo) return;
@@ -190,12 +249,15 @@ export function Balcao({
         if (existente >= 0) {
           const linha = atual[existente]!;
           const somada = { ...linha, quantity: String(Number(linha.quantity) + 1) };
+          setChaveDoUltimo(linha.chave);
           return atual.map((l, i) => (i === existente ? somada : l));
         }
+        const chave = proximaChave();
+        setChaveDoUltimo(chave);
         return [
           ...atual,
           {
-            chave: proximaChave(),
+            chave,
             codigo: limpo,
             produto: achado.produto,
             // Unidade fracionável começa em branco: o operador pesa e digita.
@@ -222,6 +284,8 @@ export function Balcao({
         return;
       }
       setCupom(resposta.cupom);
+      setJanela(null);
+      setChaveDoUltimo(null);
       setLinhas([]);
       setPagamentos([]);
       setComDesconto(false);
@@ -232,13 +296,85 @@ export function Balcao({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <Aviso estado={estado} />
+    <div className="flex flex-col gap-3">
+      {/* As teclas do balcao, como no sistema que a loja ja usa: a mao que
+          segura o leitor nao larga ele para procurar botao com o mouse. */}
+      <div role="toolbar" aria-label="Ações do caixa" className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          onClick={abrirReceber}
+          disabled={linhas.length === 0}
+          aria-keyshortcuts="F2"
+        >
+          Receber <Tecla>F2</Tecla>
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => setJanela("cancelar")}
+          disabled={linhas.length === 0}
+          aria-keyshortcuts="F3"
+        >
+          Cancelar venda <Tecla>F3</Tecla>
+        </Button>
+        {gaveta ? (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setJanela("gaveta")}
+            aria-keyshortcuts="F9"
+          >
+            Gaveta <Tecla>F9</Tecla>
+          </Button>
+        ) : null}
+        {fechamento ? (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setJanela("fechar")}
+            aria-keyshortcuts="F10"
+          >
+            Fechar caixa <Tecla>F10</Tecla>
+          </Button>
+        ) : null}
+      </div>
+
+      {/* Com o Receber aberto, quem fala e o aviso de dentro da janela: os dois
+          juntos leriam a mesma recusa duas vezes no leitor de tela. */}
+      {janela === "receber" ? null : <Aviso estado={estado} />}
 
       {cupom ? <Cupom cupom={cupom} moeda={moeda} aoFechar={() => setCupom(null)} /> : null}
 
+      {/* A faixa do produto: o ultimo bipado, grande, para o operador conferir
+          sem procurar na lista - e o total, que o cliente pergunta. */}
+      <section
+        aria-label="Último produto e total"
+        className="grid gap-3 rounded-xl bg-primary p-4 text-primary-foreground sm:grid-cols-[1fr_auto]"
+      >
+        <div className="min-w-0">
+          <p className="text-xs font-semibold tracking-wide uppercase opacity-80">Produto</p>
+          <p className="truncate text-2xl font-bold lg:text-3xl">
+            {ultimo ? ultimo.produto.name : "Caixa livre"}
+          </p>
+          {ultimo ? (
+            <p className="text-sm opacity-90">
+              {quantidadeLegivel(ultimo.quantity || "0")} {ultimo.produto.unitCode} ×{" "}
+              {dinheiro(ultimo.produto.salePrice, moeda)}
+            </p>
+          ) : (
+            <p className="text-sm opacity-90">Bipe o primeiro produto.</p>
+          )}
+        </div>
+        <div className="sm:text-right">
+          <p className="text-xs font-semibold tracking-wide uppercase opacity-80">Total</p>
+          <p className="text-3xl font-bold tabular-nums lg:text-4xl" aria-label="Total da compra">
+            {dinheiro(deCentavos(total), moeda)}
+          </p>
+        </div>
+      </section>
+
       <form
-        className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-3"
+        className="flex items-end gap-3"
         onSubmit={(evento) => {
           evento.preventDefault();
           const campo = campoDoCodigo.current;
@@ -248,20 +384,18 @@ export function Balcao({
         }}
       >
         <div className="min-w-0 flex-1">
-          <Field
-            label="Código de barras ou SKU"
-            hint="Bipe o produto, ou digite o código e tecle Enter."
-          >
+          <Field label="Código de barras ou SKU">
             {(controle) => (
               <input
                 {...controle}
                 ref={campoDoCodigo}
                 name="codigo"
                 autoComplete="off"
+                placeholder="Bipe o produto ou digite o código e tecle Enter"
                 // O foco volta para cá depois de cada bipada: no balcão a mão
                 // que segura o leitor não é a que aponta o cursor.
                 autoFocus
-                className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3 font-mono"
+                className="min-h-12 w-full rounded-md border border-border-control bg-surface px-3 font-mono text-lg"
               />
             )}
           </Field>
@@ -271,14 +405,19 @@ export function Balcao({
         </Button>
       </form>
 
-      <section className="rounded-lg border border-border bg-surface">
-        <h2 className="border-b border-border p-3 text-lg">Cupom</h2>
+      <section aria-label="Itens da venda" className="rounded-xl border border-border bg-surface">
         {linhas.length === 0 ? (
-          <p className="p-4 text-sm text-text-muted">Nenhum item. Bipe o primeiro produto.</p>
+          <p className="p-6 text-center text-sm text-text-muted">Nenhum item nesta venda.</p>
         ) : (
           <ul className="divide-y divide-border">
-            {linhas.map((linha) => (
-              <li key={linha.chave} className="flex flex-wrap items-center gap-3 p-3">
+            {linhas.map((linha, i) => (
+              <li
+                key={linha.chave}
+                className={`flex flex-wrap items-center gap-3 px-3 py-2 ${
+                  linha.chave === ultimo?.chave ? "bg-primary-subtle/20" : ""
+                }`}
+              >
+                <span className="w-6 text-right text-sm text-text-muted tabular-nums">{i + 1}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{linha.produto.name}</span>
                   <span className="block font-mono text-xs text-text-muted">
@@ -299,10 +438,10 @@ export function Balcao({
                         ),
                       )
                     }
-                    className="min-h-11 w-24 rounded-md border border-border-control bg-surface px-2 text-right"
+                    className="min-h-11 w-20 rounded-md border border-border-control bg-surface px-2 text-right"
                   />
                 </label>
-                <span className="w-28 text-right font-medium">
+                <span className="w-28 text-right font-semibold tabular-nums">
                   {dinheiro(
                     deCentavos(
                       Math.round(
@@ -315,224 +454,289 @@ export function Balcao({
                 <Button
                   type="button"
                   variant="ghost"
+                  aria-label={`Remover ${linha.produto.name}`}
                   onClick={() => setLinhas((atual) => atual.filter((l) => l.chave !== linha.chave))}
                 >
-                  Remover
+                  <span aria-hidden="true">✕</span>
                 </Button>
               </li>
             ))}
           </ul>
         )}
+        <div className="flex items-center justify-between border-t border-border px-4 py-2 text-sm text-text-muted">
+          <span>{linhas.length === 1 ? "1 item" : `${linhas.length} itens`}</span>
+          <span>
+            Prévia: o total que vale é o que o servidor calcula com os preços do cadastro.
+          </span>
+        </div>
       </section>
 
-      <section className="rounded-lg border border-border bg-surface">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
-          <h2 className="text-lg">Pagamento</h2>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() =>
-              setPagamentos((atual) => [
-                ...atual,
-                {
-                  chave: proximaChave(),
-                  method: "cash",
-                  // A primeira linha já vem com o que falta: no balcão o caso
-                  // comum é uma forma só, e redigitar o total é atrito puro.
-                  amount: atual.length === 0 ? deCentavos(total) : "",
-                },
-              ])
-            }
-            disabled={linhas.length === 0}
-          >
-            Adicionar forma
-          </Button>
-        </div>
-
-        {buscarClientes && consultarCartao ? (
-          <ClienteDoCupom
-            cliente={cliente}
-            aoEscolher={(escolhido) => {
-              setCliente(escolhido);
-              setUsarPremio(false);
-              setPagamentos([]);
-            }}
-            buscarClientes={buscarClientes}
-            consultarCartao={consultarCartao}
-            aoErrar={setEstado}
-          />
-        ) : null}
-
-        {cartao?.premioDisponivel ? (
-          <label className="flex min-h-11 items-center gap-2 border-b border-border p-3">
-            <input
-              type="checkbox"
-              checked={usarPremio}
-              onChange={(e) => {
-                setUsarPremio(e.target.checked);
-                // O valor ja preenchido com o total antigo sai: com o premio,
-                // o total muda, e o Pix pago pelo valor velho seria recusado.
-                setPagamentos((atual) => (atual.length === 1 ? [] : atual));
-              }}
-            />
-            <span>
-              Usar o prêmio do cartão ({dinheiro(cartao.programa.rewardAmount, moeda)}, numa compra
-              só — o que sobrar se perde)
-            </span>
-          </label>
-        ) : null}
-
-        {cliente && cartao?.programa.isActive ? (
-          <p className="border-b border-border p-3 text-sm text-text-muted" role="status">
-            {comDesconto
-              ? "Com o desconto de pagamento, esta compra não ganha selo."
-              : selosDaCompra > 0
-                ? `Esta compra dá ${selosDaCompra} selo${selosDaCompra > 1 ? "s" : ""}.`
-                : `Esta compra ainda não dá selo (um a cada ${dinheiro(cartao.programa.stepAmount, moeda)}).`}
-          </p>
-        ) : null}
-
-        {descontoDePagamento ? (
-          <div className="flex flex-col gap-1 border-b border-border p-3">
-            <label className="flex min-h-11 items-center gap-2">
-              <input
-                type="checkbox"
-                checked={comDesconto}
-                onChange={(e) => {
-                  const ligado = e.target.checked;
-                  setComDesconto(ligado);
-                  // A forma ja preenchida com o total antigo e corrigida: o
-                  // caso comum e uma forma so, e deixar o valor velho faria o
-                  // Pix ser pago a mais (e recusado: Pix nao tem troco).
-                  setPagamentos((atual) => (atual.length === 1 ? [] : atual));
+      <Janela
+        titulo="Receber"
+        aberta={janela === "receber"}
+        aoFechar={() => setJanela(null)}
+        largura="max-w-2xl"
+      >
+        <div className="flex flex-col gap-3">
+          <Aviso estado={estado} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-text-muted">Como o cliente vai pagar?</p>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() =>
+                setPagamentos((atual) => [
+                  ...atual,
+                  {
+                    chave: proximaChave(),
+                    method: "cash",
+                    // O que ainda falta: no balcão o caso comum é uma forma só,
+                    // e redigitar o total é atrito puro.
+                    amount: atual.length === 0 ? deCentavos(total) : deCentavos(falta),
+                  },
+                ])
+              }
+            >
+              Adicionar forma
+            </Button>
+          </div>
+          <div className="rounded-lg border border-border">
+            {buscarClientes && consultarCartao ? (
+              <ClienteDoCupom
+                cliente={cliente}
+                aoEscolher={(escolhido) => {
+                  setCliente(escolhido);
+                  setUsarPremio(false);
+                  setPagamentos([]);
                 }}
+                buscarClientes={buscarClientes}
+                consultarCartao={consultarCartao}
+                aoErrar={setEstado}
               />
-              <span>
-                Desconto para {formasDaRegra} ({percentual.toLocaleString("pt-BR")}%)
-              </span>
-            </label>
-            {formaFora ? (
-              <p className="text-sm text-danger" role="alert">
-                Com o desconto, o cliente paga só em {formasDaRegra}. Troque{" "}
-                {ROTULO_DA_FORMA[formaFora.method] ?? formaFora.method} ou tire o desconto.
+            ) : null}
+
+            {cartao?.premioDisponivel ? (
+              <label className="flex min-h-11 items-center gap-2 border-b border-border p-3">
+                <input
+                  type="checkbox"
+                  checked={usarPremio}
+                  onChange={(e) => {
+                    setUsarPremio(e.target.checked);
+                    // O valor ja preenchido com o total antigo sai: com o premio,
+                    // o total muda, e o Pix pago pelo valor velho seria recusado.
+                    setPagamentos((atual) => (atual.length === 1 ? [] : atual));
+                  }}
+                />
+                <span>
+                  Usar o prêmio do cartão ({dinheiro(cartao.programa.rewardAmount, moeda)}, numa
+                  compra só — o que sobrar se perde)
+                </span>
+              </label>
+            ) : null}
+
+            {cliente && cartao?.programa.isActive ? (
+              <p className="border-b border-border p-3 text-sm text-text-muted" role="status">
+                {comDesconto
+                  ? "Com o desconto de pagamento, esta compra não ganha selo."
+                  : selosDaCompra > 0
+                    ? `Esta compra dá ${selosDaCompra} selo${selosDaCompra > 1 ? "s" : ""}.`
+                    : `Esta compra ainda não dá selo (um a cada ${dinheiro(cartao.programa.stepAmount, moeda)}).`}
               </p>
             ) : null}
-          </div>
-        ) : null}
 
-        {pagamentos.length === 0 ? (
-          <p className="p-4 text-sm text-text-muted">Informe como o cliente pagou.</p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {pagamentos.map((pagamento) => (
-              <li key={pagamento.chave} className="flex flex-wrap items-center gap-3 p-3">
-                <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-                  <span className="sr-only">Forma de pagamento</span>
-                  <select
-                    value={pagamento.method}
-                    onChange={(e) =>
-                      setPagamentos((atual) =>
-                        atual.map((p) =>
-                          p.chave === pagamento.chave ? { ...p, method: e.target.value } : p,
-                        ),
-                      )
-                    }
-                    className="min-h-11 w-full min-w-0 rounded-md border border-border-control bg-surface px-3 sm:w-56"
-                  >
-                    {Object.entries(ROTULO_DA_FORMA).map(([valor, rotulo]) => (
-                      <option key={valor} value={valor}>
-                        {rotulo}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <span className="text-text-muted">Valor</span>
+            {descontoDePagamento ? (
+              <div className="flex flex-col gap-1 border-b border-border p-3">
+                <label className="flex min-h-11 items-center gap-2">
                   <input
-                    inputMode="decimal"
-                    value={pagamento.amount}
-                    aria-label="Valor pago"
-                    onChange={(e) =>
-                      setPagamentos((atual) =>
-                        atual.map((p) =>
-                          p.chave === pagamento.chave ? { ...p, amount: e.target.value } : p,
-                        ),
-                      )
-                    }
-                    className="min-h-11 w-32 rounded-md border border-border-control bg-surface px-2 text-right"
+                    type="checkbox"
+                    checked={comDesconto}
+                    onChange={(e) => {
+                      const ligado = e.target.checked;
+                      setComDesconto(ligado);
+                      // A forma ja preenchida com o total antigo e corrigida: o
+                      // caso comum e uma forma so, e deixar o valor velho faria o
+                      // Pix ser pago a mais (e recusado: Pix nao tem troco).
+                      setPagamentos((atual) => (atual.length === 1 ? [] : atual));
+                    }}
                   />
+                  <span>
+                    Desconto para {formasDaRegra} ({percentual.toLocaleString("pt-BR")}%)
+                  </span>
                 </label>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() =>
-                    setPagamentos((atual) => atual.filter((p) => p.chave !== pagamento.chave))
-                  }
-                >
-                  Remover
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                {formaFora ? (
+                  <p className="text-sm text-danger" role="alert">
+                    Com o desconto, o cliente paga só em {formasDaRegra}. Troque{" "}
+                    {ROTULO_DA_FORMA[formaFora.method] ?? formaFora.method} ou tire o desconto.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface p-4">
-        <dl className="flex flex-wrap gap-6">
-          {premio > 0 ? (
-            <div>
-              <dt className="text-sm text-text-muted">Prêmio do cartão</dt>
-              <dd className="text-2xl" aria-label="Prêmio do cartão">
-                − {dinheiro(deCentavos(premio), moeda)}
-              </dd>
-            </div>
-          ) : null}
-          {desconto > 0 ? (
-            <div>
-              <dt className="text-sm text-text-muted">Desconto de pagamento</dt>
-              <dd className="text-2xl" aria-label="Desconto de pagamento">
-                − {dinheiro(deCentavos(desconto), moeda)}
-              </dd>
-            </div>
-          ) : null}
-          <div>
-            <dt className="text-sm text-text-muted">Total</dt>
-            <dd className="text-2xl">{dinheiro(deCentavos(total), moeda)}</dd>
+            {pagamentos.length === 0 ? (
+              <p className="p-4 text-sm text-text-muted">Informe como o cliente pagou.</p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {pagamentos.map((pagamento) => (
+                  <li key={pagamento.chave} className="flex flex-wrap items-center gap-3 p-3">
+                    <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+                      <span className="sr-only">Forma de pagamento</span>
+                      <select
+                        value={pagamento.method}
+                        onChange={(e) =>
+                          setPagamentos((atual) =>
+                            atual.map((p) =>
+                              p.chave === pagamento.chave ? { ...p, method: e.target.value } : p,
+                            ),
+                          )
+                        }
+                        className="min-h-11 w-full min-w-0 rounded-md border border-border-control bg-surface px-3 sm:w-56"
+                      >
+                        {Object.entries(ROTULO_DA_FORMA).map(([valor, rotulo]) => (
+                          <option key={valor} value={valor}>
+                            {rotulo}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-2 text-sm">
+                      <span className="text-text-muted">Valor</span>
+                      <input
+                        inputMode="decimal"
+                        value={pagamento.amount}
+                        aria-label="Valor pago"
+                        onChange={(e) =>
+                          setPagamentos((atual) =>
+                            atual.map((p) =>
+                              p.chave === pagamento.chave ? { ...p, amount: e.target.value } : p,
+                            ),
+                          )
+                        }
+                        className="min-h-11 w-32 rounded-md border border-border-control bg-surface px-2 text-right"
+                      />
+                    </label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() =>
+                        setPagamentos((atual) => atual.filter((p) => p.chave !== pagamento.chave))
+                      }
+                    >
+                      Remover
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-          <div>
-            <dt className="text-sm text-text-muted">{falta > 0 ? "Falta" : "Troco"}</dt>
-            {/* Rotulo proprio, e nao so o `dt`: "Troco" aparece tres vezes na
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-background p-3">
+            <dl className="flex flex-wrap gap-6">
+              {premio > 0 ? (
+                <div>
+                  <dt className="text-sm text-text-muted">Prêmio do cartão</dt>
+                  <dd className="text-2xl" aria-label="Prêmio do cartão">
+                    − {dinheiro(deCentavos(premio), moeda)}
+                  </dd>
+                </div>
+              ) : null}
+              {desconto > 0 ? (
+                <div>
+                  <dt className="text-sm text-text-muted">Desconto de pagamento</dt>
+                  <dd className="text-2xl" aria-label="Desconto de pagamento">
+                    − {dinheiro(deCentavos(desconto), moeda)}
+                  </dd>
+                </div>
+              ) : null}
+              <div>
+                <dt className="text-sm text-text-muted">Total</dt>
+                <dd className="text-2xl">{dinheiro(deCentavos(total), moeda)}</dd>
+              </div>
+              <div>
+                <dt className="text-sm text-text-muted">{falta > 0 ? "Falta" : "Troco"}</dt>
+                {/* Rotulo proprio, e nao so o `dt`: "Troco" aparece tres vezes na
                 tela - aqui, no cupom da venda anterior e no texto do
                 fechamento -, e quem usa leitor de tela precisa saber QUAL
                 numero esta ouvindo. O teste de navegador usa o mesmo rotulo. */}
-            <dd className="text-2xl" aria-label={falta > 0 ? "Falta pagar" : "Troco a devolver"}>
-              {dinheiro(deCentavos(falta > 0 ? falta : troco), moeda)}
-            </dd>
-          </div>
-        </dl>
-        {/* Bloqueado enquanto FALTA pagar, e não só quando não há pagamento.
+                <dd
+                  className="text-2xl"
+                  aria-label={falta > 0 ? "Falta pagar" : "Troco a devolver"}
+                >
+                  {dinheiro(deCentavos(falta > 0 ? falta : troco), moeda)}
+                </dd>
+              </div>
+            </dl>
+            {/* Bloqueado enquanto FALTA pagar, e não só quando não há pagamento.
             O servidor cria a venda ANTES de conferir o pagamento — é a ordem
             certa, porque dinheiro na gaveta sem venda seria pior —, então um
             valor digitado a menos vira venda concluída, estoque baixado e
             título em aberto, sem pagamento nenhum. A API recusa de todo jeito;
             o que a tela evita é o operador chegar lá. */}
-        <Button
-          type="button"
-          onClick={finalizar}
-          // Sem forma de pagamento so quando o premio cobre a compra inteira.
-          disabled={
-            ocupado || linhas.length === 0 || (pagamentos.length === 0 && total > 0) || falta > 0
-          }
-        >
-          {ocupado ? "Registrando…" : falta > 0 ? "Pagamento incompleto" : "Finalizar venda"}
-        </Button>
-      </section>
+            <Button
+              type="button"
+              onClick={finalizar}
+              // Sem forma de pagamento so quando o premio cobre a compra inteira.
+              disabled={
+                ocupado ||
+                linhas.length === 0 ||
+                (pagamentos.length === 0 && total > 0) ||
+                falta > 0
+              }
+            >
+              {ocupado ? "Registrando…" : falta > 0 ? "Pagamento incompleto" : "Finalizar venda"}
+            </Button>
+          </div>
+        </div>
+      </Janela>
 
-      <p className="text-xs text-text-muted">
-        Os valores acima são uma prévia. O preço de cada item e o total vêm do catálogo no servidor,
-        e é a conta dele que fica registrada na venda.
-      </p>
+      <Janela
+        titulo="Cancelar a venda?"
+        aberta={janela === "cancelar"}
+        aoFechar={() => setJanela(null)}
+      >
+        <p>
+          {linhas.length === 1
+            ? "O item sai do cupom."
+            : `Os ${linhas.length} itens saem do cupom.`}{" "}
+          Nada foi registrado ainda: a venda só existe depois de receber.
+        </p>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => setJanela(null)}>
+            Continuar vendendo
+          </Button>
+          <Button type="button" variant="danger" onClick={cancelarVenda}>
+            Cancelar a venda
+          </Button>
+        </div>
+      </Janela>
+
+      {gaveta ? (
+        <Janela
+          titulo="Movimentar a gaveta"
+          aberta={janela === "gaveta"}
+          aoFechar={() => setJanela(null)}
+        >
+          {gaveta}
+        </Janela>
+      ) : null}
+      {fechamento ? (
+        <Janela
+          titulo="Fechar o caixa"
+          aberta={janela === "fechar"}
+          aoFechar={() => setJanela(null)}
+          largura="max-w-2xl"
+        >
+          {fechamento}
+        </Janela>
+      ) : null}
     </div>
+  );
+}
+
+/** O rotulo da tecla, discreto, ao lado do nome da acao. */
+function Tecla({ children }: { readonly children: ReactNode }) {
+  return (
+    <kbd className="rounded border border-current/40 px-1 font-mono text-xs opacity-80">
+      {children}
+    </kbd>
   );
 }
 

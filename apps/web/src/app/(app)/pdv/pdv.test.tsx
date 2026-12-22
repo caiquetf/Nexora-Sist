@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 /**
@@ -119,13 +119,17 @@ describe("frente de caixa", () => {
 
     const campo = screen.getByLabelText(/Código de barras/i);
     await usuario.type(campo, "AGUA-500{Enter}");
-    await waitFor(() => expect(screen.getByText("Água 500ml")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeInTheDocument(),
+    );
     await usuario.type(campo, "AGUA-500{Enter}");
 
     // Uma linha, quantidade 2 - e nao duas linhas de 1: um cupom com tres
     // linhas iguais e mais dificil de conferir com o cliente na frente.
     await waitFor(() => expect(screen.getByLabelText("Quantidade de Água 500ml")).toHaveValue("2"));
-    expect(screen.getAllByText("Água 500ml")).toHaveLength(1);
+    // Uma linha na lista; o nome aparece tambem na faixa do ultimo produto.
+    const itens = screen.getByRole("region", { name: "Itens da venda" });
+    expect(within(itens).getAllByText("Água 500ml")).toHaveLength(1);
   });
 
   it("o código que não existe vira recusa, e não linha em branco", async () => {
@@ -158,7 +162,7 @@ describe("frente de caixa", () => {
     );
 
     await usuario.type(screen.getByLabelText(/Código de barras/i), "KG-BANANA{Enter}");
-    await waitFor(() => expect(screen.getByText("Banana")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Banana")).toBeInTheDocument());
     // Sugerir "1" num produto vendido por quilo faria o cupom fechar com um
     // quilo de banana sempre que o operador esquecesse de pesar.
     expect(screen.getByLabelText("Quantidade de Banana")).toHaveValue("");
@@ -176,9 +180,11 @@ describe("frente de caixa", () => {
     );
 
     await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
-    await waitFor(() => expect(screen.getByText("Água 500ml")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeInTheDocument(),
+    );
 
-    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
+    await usuario.click(screen.getByRole("button", { name: /Receber/i }));
     const valor = await screen.findByLabelText("Valor pago");
     await usuario.clear(valor);
     await usuario.type(valor, "10.00");
@@ -199,8 +205,9 @@ describe("frente de caixa", () => {
         fecharCupom={vi.fn()}
       />,
     );
-    expect(screen.getByText(/prévia/i)).toBeInTheDocument();
-    expect(screen.getByText(/vêm do catálogo no servidor/i)).toBeInTheDocument();
+    expect(screen.getByText(/prévia/i)).toHaveTextContent(
+      /o total que vale é o que o servidor calcula/,
+    );
   });
 
   it("não finaliza enquanto FALTA pagar", async () => {
@@ -216,8 +223,10 @@ describe("frente de caixa", () => {
     );
 
     await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
-    await waitFor(() => expect(screen.getByText("Água 500ml")).toBeInTheDocument());
-    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeInTheDocument(),
+    );
+    await usuario.click(screen.getByRole("button", { name: /Receber/i }));
 
     const valor = await screen.findByLabelText("Valor pago");
     await usuario.clear(valor);
@@ -245,15 +254,16 @@ describe("frente de caixa", () => {
     );
 
     await usuario.type(screen.getByLabelText(/Código de barras/i), "KG-BANANA{Enter}");
-    await waitFor(() => expect(screen.getByText("Banana")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Banana")).toBeInTheDocument());
     await usuario.type(screen.getByLabelText("Quantidade de Banana"), "1,5");
 
     // `Number("1,5")` e `NaN`, e `NaN` contamina o total, a falta e o troco de
     // uma vez: a tela mostraria "NaN" nos tres e preencheria a primeira forma
     // de pagamento com ele.
     expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
-    expect(await screen.findByLabelText("Valor pago")).not.toHaveValue("NaN");
+    await usuario.click(screen.getByRole("button", { name: /Receber/i }));
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(/NaN/)).toBeNull();
   });
 
   it("não finaliza sem item nem sem pagamento", () => {
@@ -265,7 +275,9 @@ describe("frente de caixa", () => {
         fecharCupom={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: /Finalizar venda/i })).toBeDisabled();
+    // Sem item, nem a janela de receber abre - e nao ha como finalizar.
+    expect(screen.getByRole("button", { name: /Receber/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Finalizar venda/i })).toBeNull();
   });
 
   it("o cupom da venda registrada mostra o troco que a API calculou", async () => {
@@ -300,11 +312,17 @@ describe("frente de caixa", () => {
     );
 
     await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
-    await waitFor(() => expect(screen.getByText("Água 500ml")).toBeInTheDocument());
-    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeInTheDocument(),
+    );
+    // F2 abre o Receber ja com o total na primeira forma: o operador so confirma.
+    await usuario.keyboard("{F2}");
+    expect(await screen.findByRole("dialog", { name: "Receber" })).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: /Finalizar venda/i }));
 
     const cupom = await screen.findByRole("region", { name: /Venda PED-000001/i });
+    // A venda registrada fecha a janela e devolve o caixa livre.
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(cupom).toHaveTextContent("R$ 6,50");
     // O cupom sai do que a API devolveu: os itens do cupom vem de la, e nao do
     // estado que a tela mantinha.
@@ -389,6 +407,90 @@ describe("a tela concorda com o domínio", () => {
   });
 });
 
+describe("as teclas e as janelas do caixa", () => {
+  function montarCaixa() {
+    const usuario = userEvent.setup();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([AGUA, BANANA])}
+        fecharCupom={vi.fn()}
+        gaveta={<p>formulario da gaveta</p>}
+        fechamento={<p>formulario do fechamento</p>}
+      />,
+    );
+    return usuario;
+  }
+
+  it("a faixa mostra o ultimo produto bipado e o total", async () => {
+    const usuario = montarCaixa();
+    const faixa = screen.getByRole("region", { name: "Último produto e total" });
+    expect(faixa).toHaveTextContent("Caixa livre");
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
+    await waitFor(() => expect(faixa).toHaveTextContent("Água 500ml"));
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
+    await waitFor(() => expect(screen.getByLabelText("Total da compra")).toHaveTextContent("7,00"));
+  });
+
+  it("F3 pede confirmacao e cancela a venda inteira, sem registrar nada", async () => {
+    const usuario = montarCaixa();
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
+    await waitFor(() =>
+      expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeInTheDocument(),
+    );
+    await usuario.keyboard("{F3}");
+    const janela = screen.getByRole("dialog", { name: "Cancelar a venda?" });
+    // Desistir mantem o cupom: um F3 sem querer nao pode custar a venda.
+    await usuario.click(within(janela).getByRole("button", { name: "Continuar vendendo" }));
+    expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeInTheDocument();
+
+    await usuario.keyboard("{F3}");
+    await usuario.click(screen.getByRole("button", { name: "Cancelar a venda" }));
+    expect(screen.queryByLabelText("Quantidade de Água 500ml")).toBeNull();
+    expect(screen.getByText("Nenhum item nesta venda.")).toBeInTheDocument();
+  });
+
+  it("sem item, F2 e F3 nao abrem nada", async () => {
+    const usuario = montarCaixa();
+    await usuario.keyboard("{F2}{F3}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("F9 abre a gaveta, F10 o fechamento, e o Esc fecha a janela", async () => {
+    const usuario = montarCaixa();
+    await usuario.keyboard("{F9}");
+    expect(screen.getByRole("dialog", { name: "Movimentar a gaveta" })).toHaveTextContent(
+      "formulario da gaveta",
+    );
+    // Com uma janela aberta, as teclas param: F10 nao empilha outra por cima.
+    await usuario.keyboard("{F10}");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await usuario.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await usuario.keyboard("{F10}");
+    expect(screen.getByRole("dialog", { name: "Fechar o caixa" })).toHaveTextContent(
+      "formulario do fechamento",
+    );
+    await usuario.click(screen.getByRole("button", { name: "Fechar janela" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("sem permissao de gaveta ou de fechamento, os botoes nao aparecem", () => {
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([AGUA])}
+        fecharCupom={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Gaveta/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Fechar caixa/ })).toBeNull();
+  });
+});
+
 describe("o desconto de pagamento no caixa", () => {
   const PIX = { percentual: "10.0000", formas: ["cash", "pix"] };
 
@@ -408,8 +510,15 @@ describe("o desconto de pagamento no caixa", () => {
       />,
     );
     await usuario.type(screen.getByLabelText(/Código de barras/i), `${produto.sku}{Enter}`);
-    await waitFor(() => expect(screen.getByText(produto.name)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByLabelText(`Quantidade de ${produto.name}`)).toBeInTheDocument(),
+    );
     await usuario.type(screen.getByLabelText(/Código de barras/i), `${produto.sku}{Enter}`);
+    await waitFor(() =>
+      expect(screen.getByLabelText(`Quantidade de ${produto.name}`)).toHaveValue("2"),
+    );
+    // O desconto e a forma de pagamento moram na janela de receber (F2).
+    await usuario.click(screen.getByRole("button", { name: /Receber/i }));
     return usuario;
   }
 
@@ -436,7 +545,6 @@ describe("o desconto de pagamento no caixa", () => {
 
   it("a forma ja preenchida com o total sem desconto e refeita ao ligar", async () => {
     const usuario = await cupomDeDuasAguas(vi.fn());
-    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/i }));
     expect(screen.getByLabelText("Valor pago")).toHaveValue("7.00");
     await usuario.click(screen.getByLabelText(/Desconto para/));
     expect(screen.queryByLabelText("Valor pago")).toBeNull();
@@ -530,17 +638,19 @@ describe("o cartao fidelidade no caixa", () => {
       />,
     );
     await usuario.type(screen.getByLabelText(/Código de barras/i), "TER-50{Enter}");
-    await waitFor(() => expect(screen.getByText("Terço")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Terço")).toBeInTheDocument());
     const qtd = screen.getByLabelText("Quantidade de Terço");
     await usuario.clear(qtd);
     await usuario.type(qtd, quantidade);
+    await usuario.click(screen.getByRole("button", { name: /Receber/i }));
     await usuario.type(screen.getByLabelText(/Cliente \(cartão fidelidade\)/), "Maria{Enter}");
     await usuario.click(await screen.findByRole("button", { name: /Maria/ }));
     await screen.findByLabelText("Selos do cartão");
     return usuario;
   }
 
-  it("sem cliente, avisa que a venda nao ganha selo", () => {
+  it("sem cliente, avisa que a venda nao ganha selo", async () => {
+    const usuario = userEvent.setup();
     render(
       <Balcao
         sessionId="s"
@@ -551,6 +661,9 @@ describe("o cartao fidelidade no caixa", () => {
         consultarCartao={cartaoCom(0)}
       />,
     );
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "TER-50{Enter}");
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Terço")).toBeInTheDocument());
+    await usuario.click(screen.getByRole("button", { name: /Receber/i }));
     expect(screen.getByText(/não ganha selo/)).toBeInTheDocument();
   });
 

@@ -7,3 +7,4 @@ export { Paginacao } from "./paginacao";
 export { Tabela, type Alinhamento, type Coluna, type Ordenacao, type TabelaProps } from "./tabela";
 export { cn } from "./cn";
 export { BotaoCopiar, copiarTexto } from "./copiar";
+export { Janela } from "./janela";

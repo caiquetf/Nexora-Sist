@@ -55,7 +55,19 @@ export function AlternadorDeTema() {
       aria-label={proximo === "dark" ? "Usar tema escuro" : "Usar tema claro"}
       title={proximo === "dark" ? "Usar tema escuro" : "Usar tema claro"}
     >
-      <span aria-hidden="true">{proximo === "dark" ? "◐" : "◑"}</span>
+      {/* Desenhado, e nao o caractere "◐": a fonte da interface nao tem esse
+          glifo, e no Windows ele aparecia como um "‹" solto ao lado da conta. */}
+      <svg viewBox="0 0 20 20" className="size-5" aria-hidden="true" focusable="false">
+        <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path
+          d={
+            proximo === "dark"
+              ? "M10 2.5 A7.5 7.5 0 0 1 10 17.5 Z"
+              : "M10 2.5 A7.5 7.5 0 0 0 10 17.5 Z"
+          }
+          fill="currentColor"
+        />
+      </svg>
     </Button>
   );
 }

@@ -77,10 +77,33 @@ export default async function PdvPage({
     ? await chamarApi<SessaoDetalhe>(`/pos/sessions/${terminal.sessaoAberta}`)
     : null;
 
+  // Sangria, suprimento e fechamento saem da tela da venda: abrem numa janela
+  // (F9, F10) quando alguem pede. Juntos na mesma tela, eram metade do que o
+  // operador via enquanto bipava - e nada disso e usado a cada venda.
+  const podeVender = pode(sessao, "pos.sale.register");
+  const gaveta =
+    aberta?.ok && (pode(sessao, "pos.cash.supply") || pode(sessao, "pos.cash.withdraw")) ? (
+      <FormularioDeMovimento
+        sessionId={aberta.data.id}
+        acao={movimentarCaixa}
+        podeSangrar={pode(sessao, "pos.cash.withdraw")}
+        naJanela={podeVender}
+      />
+    ) : null;
+  const fechamento =
+    aberta?.ok && pode(sessao, "pos.session.close") ? (
+      <FormularioDeFechamento
+        sessao={aberta.data}
+        moeda={moeda}
+        acao={fecharCaixa}
+        naJanela={podeVender}
+      />
+    ) : null;
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl">Frente de caixa</h1>
+        <h1 className="text-xl font-semibold">Frente de caixa</h1>
         <Link href="/pdv/caixas" className="min-h-11 self-center text-sm hover:underline">
           Caixas e conferências
         </Link>
@@ -128,23 +151,16 @@ export default async function PdvPage({
         />
       ) : (
         <>
-          <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface p-4">
-            <div>
-              <h2 className="text-lg">
-                Caixa {aberta.data.number} · {terminal.name}
-              </h2>
-              <p className="text-sm text-text-muted">
-                Aberto às {new Date(aberta.data.openedAt).toLocaleString("pt-BR")} com{" "}
-                {dinheiro(aberta.data.openingAmount, moeda)} de fundo de troco.
-              </p>
-            </div>
-            <dl className="text-right">
-              <dt className="text-sm text-text-muted">Esperado na gaveta</dt>
-              <dd className="text-xl">{dinheiro(aberta.data.conferencia.esperado, moeda)}</dd>
-            </dl>
-          </section>
+          {/* Uma linha so, discreta: o caixa da tela e a venda, nao o turno. */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-muted">
+            <h2 className="text-base font-semibold text-text">
+              Caixa {aberta.data.number} · {terminal.name}
+            </h2>
+            <span>Aberto às {new Date(aberta.data.openedAt).toLocaleString("pt-BR")}</span>
+            <span>Esperado na gaveta: {dinheiro(aberta.data.conferencia.esperado, moeda)}</span>
+          </div>
 
-          {pode(sessao, "pos.sale.register") ? (
+          {podeVender ? (
             <Balcao
               sessionId={aberta.data.id}
               moeda={moeda}
@@ -153,25 +169,20 @@ export default async function PdvPage({
               descontoDePagamento={descontoDePagamento}
               buscarClientes={buscarClientes}
               consultarCartao={cartaoDoCliente}
+              {...(gaveta ? { gaveta } : {})}
+              {...(fechamento ? { fechamento } : {})}
             />
           ) : (
-            <p className="rounded-lg border border-border bg-surface p-4">
-              Você não tem permissão para registrar vendas neste caixa.
-            </p>
+            <>
+              <p className="rounded-lg border border-border bg-surface p-4">
+                Você não tem permissão para registrar vendas neste caixa.
+              </p>
+              <div className="grid gap-4 lg:grid-cols-2">
+                {gaveta}
+                {fechamento}
+              </div>
+            </>
           )}
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            {pode(sessao, "pos.cash.supply") || pode(sessao, "pos.cash.withdraw") ? (
-              <FormularioDeMovimento
-                sessionId={aberta.data.id}
-                acao={movimentarCaixa}
-                podeSangrar={pode(sessao, "pos.cash.withdraw")}
-              />
-            ) : null}
-            {pode(sessao, "pos.session.close") ? (
-              <FormularioDeFechamento sessao={aberta.data} moeda={moeda} acao={fecharCaixa} />
-            ) : null}
-          </div>
         </>
       )}
     </div>

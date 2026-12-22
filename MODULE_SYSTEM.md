@@ -287,7 +287,7 @@ O kernel declara os pontos; o módulo preenche; o kernel nunca importa o módulo
 
 | Slot               | Onde aparece                             | Contribuição                         |
 | ------------------ | ---------------------------------------- | ------------------------------------ |
-| `nav`              | Menu lateral                             | Item, grupo, ordem, ícone, permissão |
+| `nav`              | Barra de menus do topo (ver nota)        | Item, grupo, ordem, ícone, permissão |
 | `dashboardWidget`  | Dashboard                                | Componente, tamanho, permissão       |
 | `settingsTab`      | Configurações                            | Aba e rota                           |
 | `entityAction`     | Ações de um registro                     | Botão, entidade alvo, permissão      |
@@ -297,6 +297,17 @@ O kernel declara os pontos; o módulo preenche; o kernel nunca importa o módulo
 | `documentTemplate` | Impressão                                | Modelo de documento                  |
 | `onCompanyCreated` | Ciclo de vida                            | Semente inicial do módulo            |
 | `onBranchCreated`  | Ciclo de vida                            | Semente por filial                   |
+
+**Nota sobre `nav`.** O menu é uma barra no topo, com uma lista suspensa por
+seção, e as seções são as do trabalho da loja (Vendas, Cadastros, Estoque,
+Financeiro, Configurações), e não os módulos: o PDV contribui "Frente de caixa"
+e também "Caixas e conferências", e esta segunda tela fica em Financeiro. A
+tabela que decide isso é `apps/web/src/shell/secoes.ts`, só de apresentação —
+o que aparece continua vindo filtrado do servidor. Tela que a tabela ainda não
+conhece **aparece** mesmo assim, numa seção com o nome do `group` do manifesto
+(ou dentro da seção que já tem esse nome); esconder uma tela por ela ser nova
+faria o módulo recém-ligado sumir do menu. A frente de caixa (`/pdv`) fica fora
+das listas, como botão próprio na barra.
 
 Toda contribuição de slot que aparece na interface carrega uma `permission` e é
 filtrada **duas vezes**: no servidor, ao montar a resposta, e no guard da rota

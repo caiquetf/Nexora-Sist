@@ -90,14 +90,20 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
   // venda usa -, e a linha aparece com descricao e preco.
   await page.getByLabel(/Código de barras/).fill(sku);
   await page.getByLabel(/Código de barras/).press("Enter");
-  await expect(page.getByText(`Água mineral ${marca}`)).toBeVisible();
+  // O nome aparece na faixa do ultimo produto e na lista; confere na lista.
+  await expect(
+    page.getByRole("region", { name: "Itens da venda" }).getByText(`Água mineral ${marca}`),
+  ).toBeVisible();
 
   // Duas garrafas: 2 x 3,50 = 7,00.
   await page.getByLabel(`Quantidade de Água mineral ${marca}`).fill("2");
 
   // COBRAR em dinheiro, com troco.
-  await page.getByRole("button", { name: "Adicionar forma" }).click();
-  await page.getByLabel("Valor pago").fill("10.00");
+  // F2 abre o Receber com o total ja na primeira forma; o cliente deu 10.
+  await page.keyboard.press("F2");
+  const receber = page.getByRole("dialog", { name: "Receber" });
+  await expect(receber.getByLabel("Valor pago")).toHaveValue("7.00");
+  await receber.getByLabel("Valor pago").fill("10.00");
   await expect(page.getByLabel("Troco a devolver")).toHaveText("R$ 3,00");
 
   await page.getByRole("button", { name: "Finalizar venda" }).click();
@@ -113,7 +119,9 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
 
   // SANGRIA.
   await page.goto("/pdv");
-  const gaveta = page.locator("form").filter({ hasText: "Movimentar a gaveta" });
+  // A gaveta abre numa janela (F9): nao divide a tela com a venda.
+  await page.keyboard.press("F9");
+  const gaveta = page.getByRole("dialog", { name: "Movimentar a gaveta" });
   await gaveta.getByLabel(/^Tipo/).selectOption("withdrawal");
   await gaveta.getByLabel(/^Valor/).fill("50.00");
   await gaveta.getByLabel(/^Motivo/).fill("Envio ao cofre");
@@ -122,7 +130,8 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
 
   // FECHAR. Esperado: 100 + 10 - 3 - 50 = 57. Contou 55: falta de 2.
   await page.goto("/pdv");
-  const fechamento = page.locator("form").filter({ hasText: "Fechar o caixa" });
+  await page.keyboard.press("F10");
+  const fechamento = page.getByRole("dialog", { name: "Fechar o caixa" });
   await expect(fechamento).toContainText("R$ 57,00");
   await fechamento.getByLabel(/Valor contado/).fill("55.00");
   await fechamento.getByLabel(/Justificativa/).fill("Falta de 2,00 sem explicação");
@@ -202,10 +211,14 @@ test("o desconto de Pix configurado na tela chega ao caixa e ao cupom", async ({
 
   await page.getByLabel(/Código de barras/).fill(sku);
   await page.getByLabel(/Código de barras/).press("Enter");
-  await expect(page.getByText(`Vela votiva ${marca}`)).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Itens da venda" }).getByText(`Vela votiva ${marca}`),
+  ).toBeVisible();
   await page.getByLabel(`Quantidade de Vela votiva ${marca}`).fill("2");
 
   // 2 x 3,50 = 7,00; no Pix, 6,30.
+  // O desconto e escolhido no Receber (F2), junto com a forma de pagamento.
+  await page.keyboard.press("F2");
   await page.getByLabel(/Desconto para Dinheiro ou Pix \(10%\)/).check();
   await expect(page.getByLabel("Desconto de pagamento")).toContainText("0,70");
   await page.getByRole("button", { name: "Adicionar forma" }).click();
@@ -277,11 +290,13 @@ test("cartao fidelidade: a compra da selo ao cliente, e o premio sai numa compra
   }
 
   // Primeira compra: 30 x 3,50 = 105,00 -> dois selos (os R$ 5 nao sobram).
-  await identificar();
-  await expect(page.getByLabel("Selos do cartão")).toContainText("0 de 2 selos");
+  // O cliente se identifica no Receber (F2), como no balcao: depois dos itens.
   await page.getByLabel(/Código de barras/).fill(sku);
   await page.getByLabel(/Código de barras/).press("Enter");
   await page.getByLabel(`Quantidade de Vela de sete dias ${marca}`).fill("30");
+  await page.keyboard.press("F2");
+  await identificar();
+  await expect(page.getByLabel("Selos do cartão")).toContainText("0 de 2 selos");
   await expect(page.getByText("Esta compra dá 2 selos.")).toBeVisible();
   await page.getByRole("button", { name: "Adicionar forma" }).click();
   await page.getByLabel("Forma de pagamento").selectOption("cash");
@@ -290,12 +305,13 @@ test("cartao fidelidade: a compra da selo ao cliente, e o premio sai numa compra
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
 
   // Segunda compra: o cartao cheio; o premio abate R$ 5 de 7,00.
-  await identificar();
-  await expect(page.getByLabel("Selos do cartão")).toContainText("2 de 2 selos");
-  await expect(page.getByText("prêmio disponível")).toBeVisible();
   await page.getByLabel(/Código de barras/).fill(sku);
   await page.getByLabel(/Código de barras/).press("Enter");
   await page.getByLabel(`Quantidade de Vela de sete dias ${marca}`).fill("2");
+  await page.keyboard.press("F2");
+  await identificar();
+  await expect(page.getByLabel("Selos do cartão")).toContainText("2 de 2 selos");
+  await expect(page.getByText("prêmio disponível")).toBeVisible();
   await page.getByLabel(/Usar o prêmio do cartão/).check();
   await page.getByRole("button", { name: "Adicionar forma" }).click();
   await page.getByLabel("Forma de pagamento").selectOption("cash");

@@ -78,7 +78,10 @@ test("a matriz de permissoes muda o menu de quem ja esta dentro", async ({ page,
   const outra = await browser.newContext();
   const doGerente = await outra.newPage();
   await entrar(doGerente, { email, password: senha });
-  await expect(doGerente.getByRole("link", { name: "Auditoria" })).toBeVisible();
+  // O menu esconde os itens ate alguem abrir a secao: abre Configuracoes.
+  const menu = doGerente.getByRole("navigation", { name: "Menu" });
+  await menu.getByRole("button", { name: "Configurações" }).click();
+  await expect(menu.getByRole("link", { name: "Auditoria" })).toBeVisible();
 
   // O proprietario RESTRINGE a auditoria: tira do papel de gerencia.
   await page.goto("/permissoes");
@@ -91,7 +94,11 @@ test("a matriz de permissoes muda o menu de quem ja esta dentro", async ({ page,
   // a cada requisicao e nunca sai do token. Se o papel viesse do token, o
   // gerente continuaria vendo a auditoria ate ele expirar.
   await doGerente.reload();
-  await expect(doGerente.getByRole("link", { name: "Auditoria" })).toHaveCount(0);
+  // Com o menu ABERTO: fechado, nenhum link aparece, e contar zero ali nao
+  // provaria nada.
+  await menu.getByRole("button", { name: "Configurações" }).click();
+  await expect(menu.getByRole("link", { name: "Usuários" })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Auditoria" })).toHaveCount(0);
   // E o menu nao e a protecao: a rota nega por conta propria.
   await doGerente.goto("/auditoria");
   await expect(doGerente.getByText(/não tem permissão/i)).toBeVisible();

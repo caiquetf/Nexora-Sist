@@ -34,7 +34,7 @@ export function Conta({
 
   return (
     <div className="flex items-center gap-3">
-      <div className="hidden text-right sm:block">
+      <div className="hidden text-right xl:block">
         <p className="text-sm font-medium">{email}</p>
         <p className="text-xs text-text-muted">
           {/* O papel traduzido, e nao o valor cru da API: na listagem ele

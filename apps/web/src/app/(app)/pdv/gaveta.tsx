@@ -57,9 +57,12 @@ export function FormularioDeMovimento({
   sessionId,
   acao,
   podeSangrar,
+  naJanela = false,
 }: {
   readonly sessionId: string;
   readonly acao: Acao;
+  /** Dentro de uma Janela: sem moldura e sem titulo proprio (a janela ja tem). */
+  readonly naJanela?: boolean;
   readonly podeSangrar: boolean;
 }) {
   const [estado, enviar, enviando] = useActionState(acao, ESTADO_INICIAL);
@@ -67,11 +70,15 @@ export function FormularioDeMovimento({
   return (
     <form
       action={enviar}
-      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
+      className={
+        naJanela
+          ? "flex flex-col gap-3"
+          : "flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
+      }
     >
       <Aviso estado={estado} />
       <input type="hidden" name="sessionId" value={sessionId} />
-      <h2 className="text-lg">Movimentar a gaveta</h2>
+      {naJanela ? null : <h2 className="text-lg">Movimentar a gaveta</h2>}
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Tipo" required error={estado.campos?.kind}>
           {(controle) => (
@@ -130,21 +137,28 @@ export function FormularioDeFechamento({
   sessao,
   moeda,
   acao,
+  naJanela = false,
 }: {
   readonly sessao: SessaoDetalhe;
   readonly moeda: string;
   readonly acao: Acao;
+  /** Dentro de uma Janela: sem moldura e sem titulo proprio (a janela ja tem). */
+  readonly naJanela?: boolean;
 }) {
   const [estado, enviar, enviando] = useActionState(acao, ESTADO_INICIAL);
 
   return (
     <form
       action={enviar}
-      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
+      className={
+        naJanela
+          ? "flex flex-col gap-3"
+          : "flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
+      }
     >
       <Aviso estado={estado} />
       <input type="hidden" name="sessionId" value={sessao.id} />
-      <h2 className="text-lg">Fechar o caixa</h2>
+      {naJanela ? null : <h2 className="text-lg">Fechar o caixa</h2>}
       <p className="text-sm text-text-muted">
         Esperado na gaveta: <strong>{dinheiro(sessao.conferencia.esperado, moeda)}</strong> — o
         fundo de troco, mais as vendas em dinheiro e os suprimentos, menos as sangrias e os trocos.

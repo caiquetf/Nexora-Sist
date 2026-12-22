@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ItemDeMenu } from "../lib/sessao-servidor";
 import { Conta } from "./conta";
 import { Marca } from "./marca";
 import { Navegacao } from "./navegacao";
+import { organizar } from "./secoes";
 import { AlternadorDeTema } from "./tema";
 
 const caminhoAtual = vi.fn(() => "/");
@@ -89,6 +90,96 @@ describe("Navegação", () => {
     render(<Navegacao itens={ITENS} />);
     const alvo = screen.getByRole("button", { name: "Abrir menu" }).getAttribute("aria-controls");
     expect(document.getElementById(alvo!)).toHaveAttribute("aria-label", "Navegação principal");
+  });
+});
+
+describe("a barra de menus", () => {
+  beforeEach(() => caminhoAtual.mockReturnValue("/"));
+
+  const LOJA: ItemDeMenu[] = [
+    { group: "PDV", key: "pdv", href: "/pdv", label: "Frente de caixa", order: 1 },
+    { group: "Registro", key: "produtos", href: "/produtos", label: "Produtos", order: 2 },
+    { group: "Registro", key: "parceiros", href: "/parceiros", label: "Clientes", order: 3 },
+    { group: "Estoque", key: "saldo", href: "/estoque", label: "Saldo", order: 4 },
+  ];
+
+  it("o caixa fica fora dos menus, a um clique; o resto esconde ate pedir", async () => {
+    render(<Navegacao itens={LOJA} />);
+    const barra = screen.getByRole("navigation", { name: "Menu" });
+    expect(within(barra).getByRole("link", { name: "Caixa" })).toHaveAttribute("href", "/pdv");
+    // Fechado, o menu nao desenha os links: e o "muita coisa ao mesmo tempo"
+    // que a loja pediu para tirar da frente.
+    expect(within(barra).queryByRole("link", { name: "Produtos" })).toBeNull();
+
+    const cadastros = within(barra).getByRole("button", { name: "Cadastros" });
+    await userEvent.click(cadastros);
+    expect(cadastros).toHaveAttribute("aria-expanded", "true");
+    expect(within(barra).getByRole("link", { name: "Produtos" })).toBeInTheDocument();
+  });
+
+  it("um menu por vez; Esc fecha e devolve o foco ao botao", async () => {
+    render(<Navegacao itens={LOJA} />);
+    const barra = screen.getByRole("navigation", { name: "Menu" });
+    await userEvent.click(within(barra).getByRole("button", { name: "Cadastros" }));
+    await userEvent.click(within(barra).getByRole("button", { name: "Estoque" }));
+    expect(within(barra).queryByRole("link", { name: "Produtos" })).toBeNull();
+    expect(within(barra).getByRole("link", { name: "Saldo" })).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    expect(within(barra).queryByRole("link", { name: "Saldo" })).toBeNull();
+    expect(within(barra).getByRole("button", { name: "Estoque" })).toHaveFocus();
+  });
+
+  it("clicar fora fecha o menu aberto", async () => {
+    render(<Navegacao itens={LOJA} />);
+    const barra = screen.getByRole("navigation", { name: "Menu" });
+    await userEvent.click(within(barra).getByRole("button", { name: "Cadastros" }));
+    await userEvent.click(document.body);
+    expect(within(barra).queryByRole("link", { name: "Produtos" })).toBeNull();
+  });
+
+  it("o menu da pagina atual fica marcado mesmo fechado", () => {
+    caminhoAtual.mockReturnValue("/produtos/123");
+    render(<Navegacao itens={LOJA} />);
+    const barra = screen.getByRole("navigation", { name: "Menu" });
+    expect(within(barra).getByRole("button", { name: "Cadastros" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+});
+
+describe("organizar", () => {
+  it("agrupa pelo trabalho da loja, e nao pelo modulo que fez a tela", () => {
+    const { caixa, secoes } = organizar([
+      { group: "Financeiro", key: "c", href: "/pdv/caixas", label: "Caixas", order: 1 },
+      { group: "PDV", key: "p", href: "/pdv", label: "Frente de caixa", order: 2 },
+      { group: "Registro", key: "pr", href: "/produtos", label: "Produtos", order: 3 },
+    ]);
+    expect(caixa?.href).toBe("/pdv");
+    expect(secoes.map((s) => s.titulo)).toEqual(["Cadastros", "Financeiro"]);
+  });
+
+  it("tela que a tabela nao conhece aparece, no grupo do manifesto", () => {
+    // Esconder uma tela por ela ser nova faria o modulo recem-ligado sumir.
+    const { secoes } = organizar([
+      { group: "Relatórios", key: "r", href: "/relatorios", label: "Vendas do mês", order: 1 },
+    ]);
+    expect(secoes).toEqual([
+      expect.objectContaining({
+        titulo: "Relatórios",
+        itens: [expect.objectContaining({ href: "/relatorios" })],
+      }),
+    ]);
+  });
+
+  it("grupo com o nome de uma secao conhecida entra nela, e nao vira outro menu igual", () => {
+    const { secoes } = organizar(ITENS);
+    expect(secoes.filter((s) => s.titulo === "Cadastros")).toHaveLength(1);
+    expect(secoes.find((s) => s.titulo === "Cadastros")!.itens.map((i) => i.label)).toEqual([
+      "Produtos",
+      "Clientes",
+    ]);
   });
 });
 

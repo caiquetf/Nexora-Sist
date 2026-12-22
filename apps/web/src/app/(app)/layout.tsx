@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import { apiFetch } from "../../lib/api";
+import { empresaAtual } from "../../lib/empresa";
 import { exigirSessao, navegacao } from "../../lib/sessao-servidor";
-import { lerAcesso } from "../../lib/session";
 import { Conta } from "../../shell/conta";
 import { Navegacao } from "../../shell/navegacao";
 import { AlternadorDeTema } from "../../shell/tema";
@@ -20,38 +19,25 @@ export default async function AppLayout({ children }: { readonly children: React
   const [sessao, itens, empresa] = await Promise.all([exigirSessao(), navegacao(), empresaAtual()]);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background lg:flex-row">
-      <Navegacao itens={itens} />
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2">
-          {/* O seletor de filial entra junto do primeiro modulo que depende de
-              filial (Fase 5); até la mostrar um seletor de um item só seria
-              ruido. */}
-          <p className="truncate text-sm text-text-muted">{empresa}</p>
-          <div className="flex items-center gap-2">
+    <div className="flex min-h-dvh flex-col bg-background">
+      {/* Uma barra so, no alto: menus a esquerda, quem esta usando a direita.
+          Eram duas - a coluna de menu e um cabecalho -, e a tela comecava com
+          metade dela ocupada antes de qualquer conteudo. */}
+      <Navegacao
+        itens={itens}
+        direita={
+          <>
             <AlternadorDeTema />
             <Conta email={sessao.email} role={sessao.role} companyName={empresa} />
-          </div>
-        </header>
+          </>
+        }
+      />
 
-        {/* `min-w-0` nos dois containers: sem isso, um filho largo - tabela -
-            estica o flex e produz rolagem horizontal na página inteira, que e
-            exatamente o que o criterio de saida da fase proibe. */}
-        <main className="min-w-0 flex-1 p-4">{children}</main>
-      </div>
+      {/* `min-w-0`: sem isso, um filho largo - tabela - estica o flex e produz
+          rolagem horizontal na pagina inteira, que e exatamente o que o
+          criterio de 360px proibe. A largura maxima centraliza o conteudo num
+          monitor grande, em vez de espalhar uma tabela de ponta a ponta. */}
+      <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 lg:p-6">{children}</main>
     </div>
   );
-}
-
-/** Razao social da empresa da sessao, para o cabecalho. */
-async function empresaAtual(): Promise<string> {
-  const token = await lerAcesso();
-  if (!token) return "";
-  const resultado = await apiFetch<{ legalName: string; tradeName: string | null }>(
-    "/companies/current",
-    { token },
-  );
-  if (!resultado.ok) return "";
-  return resultado.data.tradeName ?? resultado.data.legalName;
 }
