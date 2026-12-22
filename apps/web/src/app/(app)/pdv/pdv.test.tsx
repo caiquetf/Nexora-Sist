@@ -36,7 +36,7 @@ vi.mock("next/link", () => ({
 
 const { Balcao } = await import("./balcao");
 const { FormularioDeFechamento } = await import("./gaveta");
-const { fecharCupom, definirConsumidorPadrao } = await import("./acoes");
+const { fecharCupom, definirConsumidorPadrao, prepararCaixa } = await import("./acoes");
 import { descontoDaLinhaEmCentavos, type ProdutoNoBalcao, type SessaoDetalhe } from "./tipos";
 
 const AGUA: ProdutoNoBalcao = {
@@ -723,5 +723,142 @@ describe("o cartao fidelidade no caixa", () => {
       useLoyaltyReward: true,
       customerId: "c",
     });
+  });
+});
+
+describe("abrir o primeiro caixa pela frente de caixa", () => {
+  /** Responde cada rota da API com o que o caso montou. */
+  function api(rotas: Record<string, unknown>) {
+    chamarApi.mockImplementation(async (caminho: string, opcoes?: { method?: string }) => {
+      const chave = `${opcoes?.method ?? "GET"} ${caminho.split("?")[0]}`;
+      if (!(chave in rotas)) throw new Error(`rota inesperada: ${chave}`);
+      return { ok: true, data: rotas[chave] };
+    });
+  }
+
+  function chamadas(metodo: string, caminho: string) {
+    return chamarApi.mock.calls.filter(
+      ([c, o]) => c.split("?")[0] === caminho && (o?.method ?? "GET") === metodo,
+    );
+  }
+
+  function formulario(fundo: string) {
+    const dados = new FormData();
+    dados.set("openingAmount", fundo);
+    return dados;
+  }
+
+  const MATRIZ = { id: "filial-matriz", isHeadquarters: true, isActive: true };
+  const OUTRA = { id: "filial-2", isHeadquarters: false, isActive: true };
+  const DEPOSITO = { id: "dep-1", code: "D1", branchId: "filial-matriz", isActive: true };
+
+  it("loja nova: cria o terminal na matriz, o consumidor padrao e abre o turno", async () => {
+    api({
+      "GET /pos/terminals": [],
+      "GET /companies/current/branches": [OUTRA, MATRIZ],
+      "GET /inventory/warehouses": [{ ...DEPOSITO, id: "dep-2", branchId: "filial-2" }, DEPOSITO],
+      "GET /pos/settings": { defaultCustomerId: null },
+      "GET /registry/partners": { items: [] },
+      "POST /pos/terminals": { id: "term-1" },
+      "POST /registry/partners": { id: "consumidor-1" },
+      "PUT /pos/settings": {},
+      "POST /pos/sessions": { id: "sessao-1" },
+    });
+    await prepararCaixa({ ok: false }, formulario("50.00"));
+
+    expect(chamadas("POST", "/pos/terminals")[0]![1].body).toEqual({
+      branchId: "filial-matriz",
+      code: "CX01",
+      name: "Caixa 1",
+      warehouseId: "dep-1",
+    });
+    expect(chamadas("POST", "/registry/partners")[0]![1].body).toMatchObject({
+      legalName: "Consumidor final",
+      roles: ["customer"],
+    });
+    expect(chamadas("PUT", "/pos/settings")[0]![1].body).toEqual({
+      defaultCustomerId: "consumidor-1",
+    });
+    expect(chamadas("POST", "/pos/sessions")[0]![1].body).toMatchObject({
+      terminalId: "term-1",
+      openingAmount: "50.00",
+    });
+  });
+
+  it("repetir depois de falha no meio reaproveita, em vez de duplicar", async () => {
+    api({
+      "GET /pos/terminals": [{ id: "term-1", code: "CX01", isActive: true }],
+      "GET /companies/current/branches": [MATRIZ],
+      "GET /inventory/warehouses": [DEPOSITO],
+      "GET /pos/settings": { defaultCustomerId: null },
+      "GET /registry/partners": {
+        items: [{ id: "consumidor-velho", legalName: "consumidor final" }],
+      },
+      "PUT /pos/settings": {},
+      "POST /pos/sessions": { id: "sessao-1" },
+    });
+    await prepararCaixa({ ok: false }, formulario("0"));
+    expect(chamadas("POST", "/pos/terminals")).toHaveLength(0);
+    expect(chamadas("POST", "/registry/partners")).toHaveLength(0);
+    expect(chamadas("PUT", "/pos/settings")[0]![1].body).toEqual({
+      defaultCustomerId: "consumidor-velho",
+    });
+  });
+
+  it("codigo de terminal desativado nao e reusado", async () => {
+    api({
+      "GET /pos/terminals": [
+        { id: "velho", code: "CX01", isActive: false },
+        { id: "velho2", code: "cx02", isActive: false },
+      ],
+      "GET /companies/current/branches": [MATRIZ],
+      "GET /inventory/warehouses": [DEPOSITO],
+      "GET /pos/settings": { defaultCustomerId: "consumidor-1" },
+      "POST /pos/terminals": { id: "term-3" },
+      "POST /pos/sessions": { id: "sessao-1" },
+    });
+    await prepararCaixa({ ok: false }, formulario("0"));
+    expect(chamadas("POST", "/pos/terminals")[0]![1].body).toMatchObject({
+      code: "CX03",
+      name: "Caixa 3",
+    });
+    // Consumidor ja configurado: nao mexe.
+    expect(chamadas("GET", "/registry/partners")).toHaveLength(0);
+  });
+
+  it("instalacao nova sem deposito: cria o Loja da matriz, e o caixa sai dele", async () => {
+    api({
+      "GET /pos/terminals": [],
+      "GET /companies/current/branches": [MATRIZ],
+      // O desativado nao conta, mas o codigo dele continua ocupado.
+      "GET /inventory/warehouses": [{ ...DEPOSITO, code: "LOJA", isActive: false }],
+      "GET /pos/settings": { defaultCustomerId: "consumidor-1" },
+      "POST /inventory/warehouses": { id: "dep-novo" },
+      "POST /pos/terminals": { id: "term-1" },
+      "POST /pos/sessions": { id: "sessao-1" },
+    });
+    await prepararCaixa({ ok: false }, formulario("0"));
+    expect(chamadas("POST", "/inventory/warehouses")[0]![1].body).toEqual({
+      branchId: "filial-matriz",
+      code: "LOJA-2",
+      name: "Loja",
+    });
+    expect(chamadas("POST", "/pos/terminals")[0]![1].body).toMatchObject({
+      warehouseId: "dep-novo",
+    });
+  });
+
+  it("a recusa da API chega na tela, e o turno nao abre", async () => {
+    chamarApi.mockImplementation(async (caminho: string) =>
+      caminho === "/pos/terminals"
+        ? {
+            ok: false,
+            error: { code: "FORBIDDEN", message: "Sem permissão.", details: [], traceId: "t" },
+          }
+        : { ok: true, data: [] },
+    );
+    const resposta = await prepararCaixa({ ok: false }, formulario("0"));
+    expect(resposta).toMatchObject({ ok: false });
+    expect(chamadas("POST", "/pos/sessions")).toHaveLength(0);
   });
 });

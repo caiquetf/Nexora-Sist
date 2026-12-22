@@ -5,10 +5,22 @@ import { chamarApi } from "../../../lib/acoes";
 import { exigirSessao, pode } from "../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../shell/sem-acesso";
 import { Badge } from "../../../ui";
-import { abrirCaixa, consultarProduto, fecharCaixa, fecharCupom, movimentarCaixa } from "./acoes";
+import {
+  abrirCaixa,
+  consultarProduto,
+  fecharCaixa,
+  fecharCupom,
+  movimentarCaixa,
+  prepararCaixa,
+} from "./acoes";
 import { Balcao } from "./balcao";
 import { buscarClientes, cartaoDoCliente } from "../vendas/fidelidade/acoes";
-import { FormularioDeAbertura, FormularioDeFechamento, FormularioDeMovimento } from "./gaveta";
+import {
+  FormularioDeAbertura,
+  FormularioDeFechamento,
+  FormularioDeMovimento,
+  PrimeiroCaixa,
+} from "./gaveta";
 import { mensagemDeRecusa } from "./recusa";
 import { dinheiro, type SessaoDetalhe, type TerminalResumo } from "./tipos";
 
@@ -65,11 +77,22 @@ export default async function PdvPage({
     ativos.find((t) => t.id === escolhido) ?? (ativos.length === 1 ? ativos[0] : undefined);
 
   if (ativos.length === 0) {
+    // Quem pode configurar o PDV abre o primeiro caixa dali mesmo; quem nao
+    // pode recebe o recado de para quem pedir, em vez de um formulario que a
+    // API recusaria.
+    if (!pode(sessao, "pos.terminal.manage")) {
+      return (
+        <SemAcesso
+          titulo="Frente de caixa"
+          mensagem="Esta loja ainda não tem um caixa. Peça a quem administra o sistema para abrir o primeiro."
+        />
+      );
+    }
     return (
-      <SemAcesso
-        titulo="Frente de caixa"
-        mensagem="Nenhum terminal ativo nesta empresa. Quem administra o PDV pode cadastrar um em Terminais."
-      />
+      <div className="flex flex-col gap-4">
+        <h1 className="text-xl font-semibold">Frente de caixa</h1>
+        <PrimeiroCaixa acao={prepararCaixa} />
+      </div>
     );
   }
 

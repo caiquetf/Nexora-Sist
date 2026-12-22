@@ -46,6 +46,46 @@ export function FormularioDeAbertura({
 }
 
 /**
+ * O primeiro caixa, criado e aberto dali mesmo.
+ *
+ * Numa loja recem-instalada nao ha terminal, e a frente de caixa dizia so
+ * "nenhum terminal ativo" - um beco sem saida para quem so queria vender. O
+ * unico dado que a pessoa precisa dar e o mesmo de toda abertura: quanto ha na
+ * gaveta. O resto (terminal, deposito, consumidor padrao) sai do que a loja ja
+ * tem, e pode ser ajustado depois em Configuracoes → Terminais do PDV.
+ */
+export function PrimeiroCaixa({ acao }: { readonly acao: Acao }) {
+  const [estado, enviar, enviando] = useActionState(acao, ESTADO_INICIAL);
+
+  return (
+    <form
+      action={enviar}
+      className="mx-auto flex w-full max-w-lg flex-col gap-4 rounded-xl border border-border bg-surface p-6"
+    >
+      <Aviso estado={estado} />
+      <div>
+        <h2 className="text-xl font-semibold">Abrir o caixa</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Esta loja ainda não tem um caixa. Informe quanto há na gaveta e o sistema prepara o Caixa
+          1 e já abre o turno.
+        </p>
+      </div>
+      <Field
+        label="Fundo de troco"
+        name="openingAmount"
+        inputMode="decimal"
+        defaultValue="0"
+        hint="O que foi contado na gaveta agora. Zero é legítimo."
+        error={estado.campos?.openingAmount}
+      />
+      <Button type="submit" busy={enviando}>
+        Abrir o caixa
+      </Button>
+    </form>
+  );
+}
+
+/**
  * Sangria e suprimento.
  *
  * O motivo é obrigatório no formulário porque é obrigatório na API — e é

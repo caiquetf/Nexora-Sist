@@ -263,3 +263,141 @@ export async function atualizarTerminal(
   revalidatePath("/pdv/terminais");
   return { ok: true, mensagem: "Terminal atualizado." };
 }
+
+interface FilialResumo {
+  readonly id: string;
+  readonly isHeadquarters: boolean;
+  readonly isActive: boolean;
+}
+
+interface DepositoResumo {
+  readonly id: string;
+  readonly code: string;
+  readonly branchId: string;
+  readonly isActive: boolean;
+}
+
+const NOME_DO_CONSUMIDOR = "Consumidor final";
+
+/**
+ * O primeiro caixa da loja, num clique so, a partir da propria frente de caixa.
+ *
+ * Sem isto, quem clicava em "Caixa" numa instalacao nova lia "nenhum terminal
+ * ativo" e tinha de descobrir sozinho tres cadastros em tres telas: o
+ * terminal, o deposito dele e o consumidor padrao - sem o qual a primeira venda
+ * e recusada ("informe o cliente"). Aqui os tres saem com o que a loja ja tem,
+ * ou sao criados: a matriz (ou a unica filial), o primeiro deposito ativo dela
+ * (ou um "Loja") e um "Consumidor final" reaproveitado se ja existir.
+ *
+ * Sao chamadas separadas a API, e cada uma confere permissao por conta propria:
+ * esta acao nao concede nada que a pessoa nao pudesse fazer tela a tela. E e
+ * seguro repetir depois de uma falha no meio - terminal, deposito e
+ * consumidor que ja existem sao reaproveitados, e nao duplicados.
+ */
+export async function prepararCaixa(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const [terminais, filiais, depositos, preferencias] = await Promise.all([
+    chamarApi<readonly { id: string; code: string; isActive: boolean }[]>("/pos/terminals"),
+    chamarApi<readonly FilialResumo[]>("/companies/current/branches"),
+    chamarApi<readonly DepositoResumo[]>("/inventory/warehouses"),
+    chamarApi<{ defaultCustomerId: string | null }>("/pos/settings"),
+  ]);
+  if (!terminais.ok) return falha(terminais.error);
+  if (!filiais.ok) return falha(filiais.error);
+  if (!depositos.ok) return falha(depositos.error);
+  if (!preferencias.ok) return falha(preferencias.error);
+
+  // 1. O terminal: o que ja existe (ativo), ou um novo na matriz.
+  let terminalId = terminais.data.find((t) => t.isActive)?.id ?? null;
+  if (!terminalId) {
+    const ativas = filiais.data.filter((f) => f.isActive);
+    const filial = ativas.find((f) => f.isHeadquarters) ?? ativas[0];
+    if (!filial) {
+      return falhaLocal(
+        "Nenhuma filial ativa nesta empresa. Cadastre uma em Configurações → Empresa.",
+      );
+    }
+    // O deposito de onde a mercadoria do balcao sai. Uma instalacao nova nao
+    // tem nenhum - e terminal sem deposito cadastra e nao vende -, entao cria
+    // o "Loja" da matriz. Desativado nao conta: reativar um deposito antigo e
+    // decisao de quem conhece o estoque, e nao desta tela.
+    let depositoId = depositos.data.find((d) => d.isActive && d.branchId === filial.id)?.id ?? null;
+    if (!depositoId) {
+      const codigos = new Set(depositos.data.map((d) => d.code.toUpperCase()));
+      let codigo = "LOJA";
+      for (let i = 2; codigos.has(codigo); i += 1) codigo = `LOJA-${i}`;
+      const criado = await chamarApi<{ id: string }>("/inventory/warehouses", {
+        method: "POST",
+        body: { branchId: filial.id, code: codigo, name: "Loja" },
+      });
+      if (!criado.ok) return falha(criado.error);
+      depositoId = criado.data.id;
+    }
+    // O codigo e unico por filial, e um terminal desativado continua com o
+    // dele: escolhe o primeiro CXnn que ninguem usa, em vez de tentar e errar.
+    const usados = new Set(terminais.data.map((t) => t.code.toUpperCase()));
+    let n = 1;
+    while (usados.has(`CX${String(n).padStart(2, "0")}`)) n += 1;
+    const criado = await chamarApi<{ id: string }>("/pos/terminals", {
+      method: "POST",
+      body: {
+        branchId: filial.id,
+        code: `CX${String(n).padStart(2, "0")}`,
+        name: `Caixa ${n}`,
+        warehouseId: depositoId,
+      },
+    });
+    if (!criado.ok) return falha(criado.error);
+    terminalId = criado.data.id;
+  }
+
+  // 2. O consumidor padrao, sem o qual a primeira venda sem cliente e recusada.
+  if (!preferencias.data.defaultCustomerId) {
+    const achados = await chamarApi<{ items: readonly { id: string; legalName: string }[] }>(
+      `/registry/partners?role=customer&pageSize=50&q=${encodeURIComponent(NOME_DO_CONSUMIDOR)}`,
+    );
+    if (!achados.ok) return falha(achados.error);
+    let consumidor =
+      achados.data.items.find((p) => p.legalName.toLowerCase() === NOME_DO_CONSUMIDOR.toLowerCase())
+        ?.id ?? null;
+    if (!consumidor) {
+      const criado = await chamarApi<{ id: string }>("/registry/partners", {
+        method: "POST",
+        body: {
+          roles: ["customer"],
+          personType: "individual",
+          legalName: NOME_DO_CONSUMIDOR,
+          icmsTaxpayer: "not_contributor",
+          isActive: true,
+          addresses: [],
+          contacts: [],
+        },
+      });
+      if (!criado.ok) return falha(criado.error);
+      consumidor = criado.data.id;
+    }
+    const definido = await chamarApi("/pos/settings", {
+      method: "PUT",
+      body: { defaultCustomerId: consumidor },
+    });
+    if (!definido.ok) return falha(definido.error);
+  }
+
+  // 3. Abre o turno com o fundo de troco informado.
+  const aberto = await chamarApi<{ id: string }>("/pos/sessions", {
+    method: "POST",
+    body: { terminalId, openingAmount: texto(dados, "openingAmount") || "0", notes: "" },
+  });
+  if (!aberto.ok) return falha(aberto.error);
+
+  revalidatePath("/pdv");
+  revalidatePath("/pdv/terminais");
+  revalidatePath("/pdv/caixas");
+  redirect(`/pdv?terminal=${terminalId}`);
+}
+
+function falhaLocal(mensagem: string): EstadoDeFormulario {
+  return { ok: false, mensagem, traceId: TRACE_LOCAL };
+}
