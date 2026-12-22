@@ -118,7 +118,7 @@ export function FormularioDeMovimento({
     >
       <Aviso estado={estado} />
       <input type="hidden" name="sessionId" value={sessionId} />
-      {naJanela ? null : <h2 className="text-lg">Movimentar a gaveta</h2>}
+      {naJanela ? null : <h2 className="text-lg">Movimentações do caixa</h2>}
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Tipo" required error={estado.campos?.kind}>
           {(controle) => (

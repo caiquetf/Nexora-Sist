@@ -401,3 +401,64 @@ export async function prepararCaixa(
 function falhaLocal(mensagem: string): EstadoDeFormulario {
   return { ok: false, mensagem, traceId: TRACE_LOCAL };
 }
+
+/** Uma venda em espera, como a API devolve. */
+export interface VendaEmEspera {
+  readonly id: string;
+  readonly label: string | null;
+  readonly customerId: string | null;
+  readonly customerName: string | null;
+  readonly items: readonly { readonly codigo: string; readonly quantity: string }[];
+  readonly createdAt: string;
+}
+
+export async function listarEmEspera(
+  terminalId: string,
+): Promise<{ ok: true; vendas: readonly VendaEmEspera[] } | { ok: false; mensagem: string }> {
+  const resposta = await chamarApi<VendaEmEspera[]>(`/pos/terminals/${terminalId}/held-sales`);
+  if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
+  return { ok: true, vendas: resposta.data };
+}
+
+/**
+ * Coloca a venda da tela em espera.
+ *
+ * Vao so os CODIGOS e as quantidades, como no fechamento do cupom: o preco e
+ * resolvido de novo ao retomar, e um preco guardado seria um preco que ninguem
+ * aprovou se o cadastro mudasse enquanto o cliente buscava a vela.
+ */
+export async function guardarEmEspera(
+  terminalId: string,
+  venda: {
+    readonly label?: string;
+    readonly customerId?: string;
+    readonly customerName?: string;
+    readonly items: readonly { codigo: string; quantity: string }[];
+  },
+): Promise<{ ok: true } | { ok: false; mensagem: string }> {
+  if (venda.items.length === 0) {
+    return { ok: false, mensagem: "Não há o que guardar: a venda está vazia." };
+  }
+  const resposta = await chamarApi(`/pos/terminals/${terminalId}/held-sales`, {
+    method: "POST",
+    body: {
+      items: venda.items,
+      ...(venda.label?.trim() ? { label: venda.label.trim() } : {}),
+      ...(venda.customerId ? { customerId: venda.customerId } : {}),
+      ...(venda.customerId && venda.customerName ? { customerName: venda.customerName } : {}),
+    },
+  });
+  if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
+  return { ok: true };
+}
+
+/** Retomar tira a venda da lista: dois caixas nao levam a mesma para a tela. */
+export async function retomarEmEspera(
+  id: string,
+): Promise<{ ok: true; venda: VendaEmEspera } | { ok: false; mensagem: string }> {
+  const resposta = await chamarApi<VendaEmEspera>(`/pos/held-sales/${id}/resume`, {
+    method: "POST",
+  });
+  if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
+  return { ok: true, venda: resposta.data };
+}

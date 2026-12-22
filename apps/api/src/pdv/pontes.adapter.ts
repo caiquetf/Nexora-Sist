@@ -3,7 +3,7 @@ import { Global, Inject, Injectable, Module } from "@nestjs/common";
 import { withTenantTransaction, type Database } from "@nexora/core";
 import { warehouses } from "@nexora/module-inventory";
 import { partners, products, units } from "@nexora/module-registry";
-import { SalesModule, VendasService } from "@nexora/module-sales";
+import { SalesModule, VendasService, orders } from "@nexora/module-sales";
 import {
   CATALOGO_DO_BALCAO,
   ESTOQUE_DO_BALCAO,
@@ -17,7 +17,7 @@ import {
   type VendaDoBalcao,
   type VendasDoBalcao,
 } from "@nexora/module-pos";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 /**
  * As pontes do PDV com Cadastros e Vendas.
@@ -147,7 +147,10 @@ export class EstoqueDoInventoryParaBalcao implements EstoqueDoBalcao {
 
 @Injectable()
 export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
-  constructor(private readonly vendas: VendasService) {}
+  constructor(
+    private readonly vendas: VendasService,
+    @Inject(DATABASE) private readonly db: Database,
+  ) {}
 
   async venderNoBalcao(
     ator: { companyId: string; userId: string },
@@ -194,6 +197,51 @@ export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
         total: i.total,
       })),
     };
+  }
+
+  /**
+   * Leitura direta, e nao `listar` de Vendas: a lista de Vendas pagina e
+   * filtra por outros criterios, e uma janela fixa aqui faria a venda 26 do
+   * turno sumir do monitor (CLAUDE.md, defeito 3). Aqui a consulta e pelos ids
+   * exatos que o turno tem.
+   */
+  async resumos(ator: { companyId: string; userId: string }, saleIds: readonly string[]) {
+    const mapa = new Map<
+      string,
+      { numero: string; total: string; cliente: string; status: string }
+    >();
+    if (saleIds.length === 0) return mapa;
+    const linhas = await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      (tx) =>
+        tx
+          .select({
+            id: orders.id,
+            orderNumber: orders.orderNumber,
+            quoteNumber: orders.quoteNumber,
+            total: orders.total,
+            status: orders.status,
+            legalName: partners.legalName,
+            tradeName: partners.tradeName,
+          })
+          .from(orders)
+          .leftJoin(
+            partners,
+            and(eq(partners.companyId, orders.companyId), eq(partners.id, orders.customerId)),
+          )
+          .where(and(eq(orders.companyId, ator.companyId), inArray(orders.id, [...saleIds]))),
+      ator.userId,
+    );
+    for (const l of linhas) {
+      mapa.set(l.id, {
+        numero: l.orderNumber ?? l.quoteNumber ?? l.id,
+        total: l.total,
+        cliente: l.tradeName || l.legalName || "(cliente removido)",
+        status: l.status,
+      });
+    }
+    return mapa;
   }
 }
 

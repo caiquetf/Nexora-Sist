@@ -38,6 +38,9 @@ const { Balcao } = await import("./balcao");
 const { FormularioDeFechamento } = await import("./gaveta");
 const { fecharCupom, definirConsumidorPadrao, prepararCaixa } = await import("./acoes");
 import { descontoDaLinhaEmCentavos, type ProdutoNoBalcao, type SessaoDetalhe } from "./tipos";
+import type { VendaEmEspera } from "./acoes";
+import type { AcoesDeEspera, GuardarEmEspera } from "./espera";
+import { MonitorDoTurno } from "./monitor";
 
 const AGUA: ProdutoNoBalcao = {
   id: "01a0-agua",
@@ -460,7 +463,7 @@ describe("as teclas e as janelas do caixa", () => {
   it("F9 abre a gaveta, F10 o fechamento, e o Esc fecha a janela", async () => {
     const usuario = montarCaixa();
     await usuario.keyboard("{F9}");
-    expect(screen.getByRole("dialog", { name: "Movimentar a gaveta" })).toHaveTextContent(
+    expect(screen.getByRole("dialog", { name: "Movimentações do caixa" })).toHaveTextContent(
       "formulario da gaveta",
     );
     // Com uma janela aberta, as teclas param: F10 nao empilha outra por cima.
@@ -486,7 +489,7 @@ describe("as teclas e as janelas do caixa", () => {
         fecharCupom={vi.fn()}
       />,
     );
-    expect(screen.queryByRole("button", { name: /Gaveta/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Movimentações/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Fechar caixa/ })).toBeNull();
   });
 });
@@ -860,5 +863,258 @@ describe("abrir o primeiro caixa pela frente de caixa", () => {
     const resposta = await prepararCaixa({ ok: false }, formulario("0"));
     expect(resposta).toMatchObject({ ok: false });
     expect(chamadas("POST", "/pos/sessions")).toHaveLength(0);
+  });
+});
+
+describe("vendas em espera no caixa", () => {
+  afterEach(cleanup);
+
+  function esperaDublê(inicial: VendaEmEspera[] = []) {
+    const guardadas = [...inicial];
+    return {
+      guardadas,
+      acoes: {
+        terminalId: "01a0-terminal",
+        listar: vi.fn(async () => ({ ok: true as const, vendas: [...guardadas] })),
+        guardar: vi.fn(async (_t: string, venda: Parameters<GuardarEmEspera>[1]) => {
+          guardadas.push({
+            id: `espera-${guardadas.length + 1}`,
+            label: venda.label ?? null,
+            customerId: venda.customerId ?? null,
+            customerName: venda.customerName ?? null,
+            items: venda.items,
+            createdAt: "2026-12-22T15:00:00.000Z",
+          });
+          return { ok: true as const };
+        }),
+        retomar: vi.fn(async (id: string) => {
+          const i = guardadas.findIndex((v) => v.id === id);
+          if (i < 0)
+            return { ok: false as const, mensagem: "Esta venda em espera não existe mais." };
+          const [venda] = guardadas.splice(i, 1);
+          return { ok: true as const, venda: venda! };
+        }),
+      },
+    };
+  }
+
+  function montar(acoes: AcoesDeEspera, produtos: readonly ProdutoNoBalcao[] = [AGUA, BANANA]) {
+    const usuario = userEvent.setup();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê(produtos)}
+        fecharCupom={vi.fn()}
+        espera={acoes}
+      />,
+    );
+    return usuario;
+  }
+
+  it("F4 pede confirmação, guarda só código e quantidade, e libera o caixa", async () => {
+    const { acoes } = esperaDublê();
+    const usuario = montar(acoes);
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeVisible());
+
+    await usuario.keyboard("{F4}");
+    const janela = screen.getByRole("dialog", { name: "Colocar em espera" });
+    expect(janela).toHaveTextContent("Deseja realmente colocar esta venda em espera?");
+    await usuario.type(within(janela).getByLabelText(/Nome para lembrar/), "senhora da vela");
+    await usuario.click(within(janela).getByRole("button", { name: "Colocar em espera" }));
+
+    await waitFor(() => expect(screen.getByText("Nenhum item nesta venda.")).toBeVisible());
+    expect(acoes.guardar).toHaveBeenCalledWith("01a0-terminal", {
+      items: [{ codigo: "AGUA-500", quantity: "1" }],
+      label: "senhora da vela",
+    });
+    expect(screen.getByRole("button", { name: /Em espera \(1\)/ })).toBeVisible();
+  });
+
+  it("voltar da confirmação mantém a venda na tela", async () => {
+    const { acoes } = esperaDublê();
+    const usuario = montar(acoes);
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeVisible());
+    await usuario.keyboard("{F4}");
+    await usuario.click(screen.getByRole("button", { name: "Voltar para a venda" }));
+    expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeVisible();
+    expect(acoes.guardar).not.toHaveBeenCalled();
+  });
+
+  it("sem item, F4 não abre nada", async () => {
+    const { acoes } = esperaDublê();
+    const usuario = montar(acoes);
+    await usuario.keyboard("{F4}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("F6 lista e retoma: os itens voltam com o preço de agora e saem da lista", async () => {
+    const { acoes, guardadas } = esperaDublê([
+      {
+        id: "espera-1",
+        label: "senhora da vela",
+        customerId: null,
+        customerName: null,
+        items: [
+          { codigo: "AGUA-500", quantity: "3" },
+          { codigo: "KG-BANANA", quantity: "0.5" },
+        ],
+        createdAt: "2026-12-22T15:00:00.000Z",
+      },
+    ]);
+    const usuario = montar(acoes);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Em espera \(1\)/ })).toBeVisible(),
+    );
+
+    await usuario.keyboard("{F6}");
+    const janela = await screen.findByRole("dialog", { name: "Vendas em espera" });
+    await usuario.click(
+      await within(janela).findByRole("button", { name: "Retomar senhora da vela" }),
+    );
+
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Água 500ml")).toHaveValue("3"));
+    expect(screen.getByLabelText("Quantidade de Banana")).toHaveValue("0.5");
+    // 3 x 3,50 + 0,5 x 6,00 = 13,50
+    expect(screen.getByLabelText("Total da compra")).toHaveTextContent("13,50");
+    expect(guardadas).toHaveLength(0);
+  });
+
+  it("o produto que saiu do cadastro não volta, e a tela diz qual", async () => {
+    const { acoes } = esperaDublê([
+      {
+        id: "espera-1",
+        label: null,
+        customerId: null,
+        customerName: null,
+        items: [
+          { codigo: "AGUA-500", quantity: "1" },
+          { codigo: "SUMIU-1", quantity: "1" },
+        ],
+        createdAt: "2026-12-22T15:00:00.000Z",
+      },
+    ]);
+    const usuario = montar(acoes);
+    await usuario.keyboard("{F6}");
+    const janela = await screen.findByRole("dialog", { name: "Vendas em espera" });
+    await usuario.click(
+      await within(janela).findByRole("button", { name: "Retomar Venda sem nome" }),
+    );
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeVisible());
+    expect(screen.getByRole("alert")).toHaveTextContent("SUMIU-1");
+  });
+
+  it("com venda na tela, não deixa retomar outra por cima", async () => {
+    const { acoes } = esperaDublê([
+      {
+        id: "espera-1",
+        label: "outra",
+        customerId: null,
+        customerName: null,
+        items: [{ codigo: "KG-BANANA", quantity: "1" }],
+        createdAt: "2026-12-22T15:00:00.000Z",
+      },
+    ]);
+    const usuario = montar(acoes);
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeVisible());
+    await usuario.keyboard("{F6}");
+    const janela = await screen.findByRole("dialog", { name: "Vendas em espera" });
+    expect(janela).toHaveTextContent("Há uma venda na tela");
+    expect(await within(janela).findByRole("button", { name: "Retomar outra" })).toBeDisabled();
+  });
+
+  it("sem as ações de espera, os botões não aparecem", () => {
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([AGUA])}
+        fecharCupom={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /espera/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Monitor/ })).toBeNull();
+  });
+});
+
+describe("o monitor do turno", () => {
+  afterEach(cleanup);
+
+  it("soma cada forma líquida do troco e lista cada venda uma vez", () => {
+    render(
+      <MonitorDoTurno
+        sessao={sessao({
+          conferencia: { ...sessao().conferencia, sangrias: "20.000000", esperado: "110.000000" },
+        })}
+        terminal="Caixa 1"
+        moeda="BRL"
+        vendas={[
+          {
+            saleId: "v1",
+            numero: "PED-1",
+            total: "30.000000",
+            cliente: "Consumidor final",
+            status: "fulfilled",
+            occurredAt: "2026-12-22T13:00:00.000Z",
+            // Deu 50 em dinheiro numa compra de 30: na gaveta ficaram 30.
+            formas: [{ method: "cash", amount: "50.000000", changeAmount: "20.000000" }],
+          },
+          {
+            saleId: "v2",
+            numero: "PED-2",
+            total: "15.000000",
+            cliente: "Maria",
+            status: "fulfilled",
+            occurredAt: "2026-12-22T14:00:00.000Z",
+            formas: [
+              { method: "pix", amount: "10.000000", changeAmount: "0.000000" },
+              { method: "debit", amount: "5.000000", changeAmount: "0.000000" },
+            ],
+          },
+          {
+            saleId: "v3",
+            numero: null,
+            total: null,
+            cliente: null,
+            status: null,
+            occurredAt: "2026-12-22T15:00:00.000Z",
+            formas: [{ method: "pix", amount: "2.000000", changeAmount: "0.000000" }],
+          },
+        ]}
+      />,
+    );
+    const entradas = screen.getByRole("region", { name: "Entradas por forma de pagamento" });
+    expect(entradas).toHaveTextContent(/Dinheiro\s*R\$\s*30,00/);
+    expect(entradas).toHaveTextContent(/Pix\s*R\$\s*12,00/);
+    expect(entradas).toHaveTextContent(/Cartão de débito\s*R\$\s*5,00/);
+    expect(entradas).toHaveTextContent(/Total vendido\s*R\$\s*47,00/);
+
+    const lista = screen.getByRole("region", { name: "Vendas do caixa" });
+    expect(within(lista).getAllByRole("row")).toHaveLength(4);
+    expect(lista).toHaveTextContent("Pix + Cartão de débito");
+    expect(lista).toHaveTextContent("(sem número)");
+
+    expect(screen.getByRole("region", { name: "Gaveta" })).toHaveTextContent(/R\$\s*110,00/);
+    expect(screen.getByText("Troco inicial").nextSibling).toHaveTextContent(/R\$\s*100,00/);
+  });
+
+  it("F8 abre o monitor no caixa", async () => {
+    const usuario = userEvent.setup();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([AGUA])}
+        fecharCupom={vi.fn()}
+        monitor={<p>conteudo do monitor</p>}
+      />,
+    );
+    await usuario.keyboard("{F8}");
+    expect(screen.getByRole("dialog", { name: "Monitor de vendas" })).toHaveTextContent(
+      "conteudo do monitor",
+    );
   });
 });

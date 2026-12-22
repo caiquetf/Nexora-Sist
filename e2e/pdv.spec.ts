@@ -98,6 +98,20 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
   // Duas garrafas: 2 x 3,50 = 7,00.
   await page.getByLabel(`Quantidade de Água mineral ${marca}`).fill("2");
 
+  // EM ESPERA: o cliente lembrou da vela. F4 guarda a venda e libera o caixa;
+  // F6 lista e retoma, com os itens e as quantidades de volta.
+  await page.keyboard.press("F4");
+  const guardar = page.getByRole("dialog", { name: "Colocar em espera" });
+  await guardar.getByLabel(/Nome para lembrar/).fill("cliente da vela");
+  await guardar.getByRole("button", { name: "Colocar em espera" }).click();
+  await expect(page.getByText("Nenhum item nesta venda.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Em espera \(1\)/ })).toBeVisible();
+
+  await page.keyboard.press("F6");
+  const lista = page.getByRole("dialog", { name: "Vendas em espera" });
+  await lista.getByRole("button", { name: "Retomar cliente da vela" }).click();
+  await expect(page.getByLabel(`Quantidade de Água mineral ${marca}`)).toHaveValue("2");
+
   // COBRAR em dinheiro, com troco.
   // F2 abre o Receber com o total ja na primeira forma; o cliente deu 10.
   await page.keyboard.press("F2");
@@ -114,6 +128,15 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
   await expect(cupom).toContainText("R$ 3,00");
   await expect(cupom).toContainText("R$ 7,00");
 
+  // MONITOR (F8): a venda aparece uma vez, e o dinheiro entra LIQUIDO do troco.
+  await page.keyboard.press("F8");
+  const monitor = page.getByRole("dialog", { name: "Monitor de vendas" });
+  await expect(monitor.getByRole("region", { name: "Vendas do caixa" })).toContainText(/PED/);
+  await expect(
+    monitor.getByRole("region", { name: "Entradas por forma de pagamento" }),
+  ).toContainText(/Dinheiro\s*R\$\s*7,00/);
+  await page.keyboard.press("Escape");
+
   // A mercadoria SAIU do deposito: 50 - 2 = 48.
   expect(await saldoNaLista(page, sku)).toContain("48");
 
@@ -121,7 +144,7 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
   await page.goto("/pdv");
   // A gaveta abre numa janela (F9): nao divide a tela com a venda.
   await page.keyboard.press("F9");
-  const gaveta = page.getByRole("dialog", { name: "Movimentar a gaveta" });
+  const gaveta = page.getByRole("dialog", { name: "Movimentações do caixa" });
   await gaveta.getByLabel(/^Tipo/).selectOption("withdrawal");
   await gaveta.getByLabel(/^Valor/).fill("50.00");
   await gaveta.getByLabel(/^Motivo/).fill("Envio ao cofre");

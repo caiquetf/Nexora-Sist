@@ -1,4 +1,4 @@
-import { boolean, index, pgTable, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { boolean, index, jsonb, pgTable, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import {
   auditColumns,
   branches,
@@ -143,3 +143,32 @@ export const payments = pgTable(
 
 /** Reexportado para o teste de isolamento montar cenario com filial. */
 export { branches };
+
+/** Um item da venda em espera: o codigo bipado e a quantidade, sem preco. */
+export interface ItemEmEspera {
+  readonly codigo: string;
+  readonly quantity: string;
+}
+
+/**
+ * A venda em espera: o que estava na tela quando o cliente foi buscar algo.
+ *
+ * Nao e venda - nao baixa estoque nem guarda preco (ver a migration 0004). Fica
+ * por terminal, e nao por turno, para sobreviver a troca de operador.
+ */
+export const heldSales = pgTable(
+  "pos_held_sales",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    terminalId: idRef("terminal_id").notNull(),
+    label: text("label"),
+    customerId: idRef("customer_id"),
+    customerName: text("customer_name"),
+    items: jsonb("items").$type<ItemEmEspera[]>().notNull(),
+    ...auditColumns,
+  },
+  (t) => [index("ix_pos_held_sales_terminal").on(t.companyId, t.terminalId, t.createdAt)],
+);

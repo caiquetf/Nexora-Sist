@@ -54,6 +54,26 @@ export interface Ator {
   readonly userAgent?: string;
 }
 
+export interface FormaDaVendaDoTurno {
+  readonly method: FormaDePagamento;
+  readonly amount: string;
+  readonly changeAmount: string;
+}
+
+/**
+ * Uma venda do turno. Numero, total, cliente e situacao vem de Vendas e sao
+ * `null` quando o documento nao voltou - a tela diz isso, sem inventar.
+ */
+export interface VendaDoTurno {
+  readonly saleId: string;
+  readonly numero: string | null;
+  readonly total: string | null;
+  readonly cliente: string | null;
+  readonly status: string | null;
+  readonly occurredAt: Date;
+  readonly formas: readonly FormaDaVendaDoTurno[];
+}
+
 export interface ItemDaVendaRapida {
   /** O codigo BIPADO: codigo de barras ou SKU. */
   readonly codigo: string;
@@ -695,6 +715,57 @@ export class CaixaService {
     );
 
     return dados;
+  }
+
+  /**
+   * As vendas do turno, uma por linha, para o monitor do caixa.
+   *
+   * Os pagamentos sao do PDV e saem daqui; numero, total e cliente sao do
+   * documento de Vendas e vem pela porta - DEPOIS da transacao, nunca dentro
+   * dela (CLAUDE.md, defeito 2): a porta abre a propria transacao, e chama-la
+   * com esta aberta seguraria duas conexoes do pool por requisicao.
+   */
+  async vendasDoTurno(ator: Ator, sessionId: string): Promise<readonly VendaDoTurno[]> {
+    const linhas = await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        await this.exigirSessao(tx, ator, sessionId, false);
+        return tx
+          .select()
+          .from(payments)
+          .where(and(eq(payments.companyId, ator.companyId), eq(payments.sessionId, sessionId)))
+          .orderBy(payments.occurredAt, payments.id);
+      },
+      ator.userId,
+    );
+
+    // Uma venda paga em duas formas tem duas linhas de pagamento, e e UMA
+    // venda: agrupar aqui e o que impede o monitor de conta-la duas vezes.
+    const porVenda = new Map<string, { quando: Date; formas: FormaDaVendaDoTurno[] }>();
+    for (const p of linhas) {
+      const atual = porVenda.get(p.saleId) ?? { quando: p.occurredAt, formas: [] };
+      atual.formas.push({
+        method: p.method as FormaDePagamento,
+        amount: p.amount,
+        changeAmount: p.changeAmount,
+      });
+      porVenda.set(p.saleId, atual);
+    }
+
+    const resumos = await this.vendas.resumos(ator, [...porVenda.keys()]);
+    return [...porVenda.entries()].map(([saleId, v]) => {
+      const r = resumos.get(saleId);
+      return {
+        saleId,
+        numero: r?.numero ?? null,
+        total: r?.total ?? null,
+        cliente: r?.cliente ?? null,
+        status: r?.status ?? null,
+        occurredAt: v.quando,
+        formas: v.formas,
+      };
+    });
   }
 
   /**

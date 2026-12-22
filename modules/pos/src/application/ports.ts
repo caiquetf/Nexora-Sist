@@ -138,6 +138,26 @@ export interface VendasDoBalcao {
       readonly total: string;
     }[];
   } | null>;
+
+  /**
+   * Numero, total, cliente e situacao de varias vendas, numa ida so.
+   *
+   * Para o monitor do caixa, que lista o turno inteiro: `detalhe` venda a
+   * venda seriam cem idas ao banco num sabado movimentado. A venda que nao
+   * voltar (removida, de outra empresa) simplesmente nao aparece no mapa - e a
+   * tela diz isso, em vez de inventar um numero.
+   */
+  resumos(
+    ator: { companyId: string; userId: string },
+    saleIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ResumoDaVendaDoBalcao>>;
+}
+
+export interface ResumoDaVendaDoBalcao {
+  readonly numero: string;
+  readonly total: string;
+  readonly cliente: string;
+  readonly status: string;
 }
 
 /**

@@ -19,6 +19,8 @@ import {
   type ClienteIdentificado,
   type ConsultarCartao,
 } from "./cliente";
+import { ConfirmarEspera, ListaDeEspera, type AcoesDeEspera } from "./espera";
+import type { VendaEmEspera } from "./acoes";
 
 type Consulta = (
   codigo: string,
@@ -92,6 +94,8 @@ export function Balcao({
   consultarCartao,
   gaveta,
   fechamento,
+  espera,
+  monitor,
 }: {
   readonly sessionId: string;
   readonly moeda: string;
@@ -106,6 +110,10 @@ export function Balcao({
   readonly gaveta?: ReactNode;
   /** Fechamento do turno: abre numa janela (F10). Ausente, sem permissao. */
   readonly fechamento?: ReactNode;
+  /** Vendas em espera (F4 guarda, F6 lista). Ausente, o caixa nao oferece. */
+  readonly espera?: AcoesDeEspera;
+  /** O monitor do turno (F8). Ausente, sem permissao de ver o turno. */
+  readonly monitor?: ReactNode;
 }) {
   const [comDesconto, setComDesconto] = useState(false);
   const [cliente, setCliente] = useState<ClienteIdentificado | null>(null);
@@ -116,7 +124,12 @@ export function Balcao({
   const [cupom, setCupom] = useState<CupomRegistrado | null>(null);
   const [ocupado, iniciar] = useTransition();
   const campoDoCodigo = useRef<HTMLInputElement>(null);
-  const [janela, setJanela] = useState<null | "receber" | "cancelar" | "gaveta" | "fechar">(null);
+  const [janela, setJanela] = useState<
+    null | "receber" | "cancelar" | "gaveta" | "fechar" | "guardar" | "espera" | "monitor"
+  >(null);
+  const [emEspera, setEmEspera] = useState<readonly VendaEmEspera[]>([]);
+  const [carregandoEspera, setCarregandoEspera] = useState(false);
+  const [erroDaEspera, setErroDaEspera] = useState<string | null>(null);
   const [chaveDoUltimo, setChaveDoUltimo] = useState<string | null>(null);
 
   // `|| 0` na quantidade, como na linha: "1,5" digitado com vírgula vira `NaN`,
@@ -186,6 +199,106 @@ export function Balcao({
     setJanela("receber");
   }
 
+  // A lista e lida ao abrir a tela e depois de cada guardar/retomar: o contador
+  // no botao e o que lembra o operador de que ha cliente esperando.
+  const listarEspera = espera?.listar;
+  const terminalDaEspera = espera?.terminalId;
+  const recarregarEspera = useRef<() => Promise<void>>(async () => undefined);
+  recarregarEspera.current = async () => {
+    if (!listarEspera || !terminalDaEspera) return;
+    const r = await listarEspera(terminalDaEspera);
+    if (r.ok) {
+      setEmEspera(r.vendas);
+      setErroDaEspera(null);
+    } else {
+      setErroDaEspera(r.mensagem);
+    }
+  };
+  useEffect(() => {
+    void recarregarEspera.current();
+  }, [terminalDaEspera]);
+
+  function abrirListaDeEspera(): void {
+    setJanela("espera");
+    setCarregandoEspera(true);
+    void recarregarEspera.current().finally(() => setCarregandoEspera(false));
+  }
+
+  function colocarEmEspera(rotulo: string): void {
+    if (!espera || linhas.length === 0) return;
+    iniciar(async () => {
+      const r = await espera.guardar(espera.terminalId, {
+        items: linhas.map((l) => ({ codigo: l.codigo, quantity: l.quantity })),
+        ...(rotulo.trim() ? { label: rotulo.trim() } : {}),
+        ...(cliente ? { customerId: cliente.id, customerName: cliente.nome } : {}),
+      });
+      if (!r.ok) {
+        setJanela(null);
+        setEstado({ ok: false, mensagem: r.mensagem, traceId: TRACE_LOCAL });
+        return;
+      }
+      cancelarVenda();
+      setEstado({ ok: true, mensagem: "Venda colocada em espera. O caixa está livre." });
+      await recarregarEspera.current();
+      campoDoCodigo.current?.focus();
+    });
+  }
+
+  /**
+   * Retomar: a API devolve os CODIGOS, e cada um e resolvido de novo no
+   * catalogo, como numa bipada - com o preco de agora. O que nao voltar
+   * (produto removido, sem preco) e dito pelo nome do codigo, e o resto entra:
+   * perder a venda inteira por um item seria pior do que rebipar um.
+   */
+  function retomar(venda: VendaEmEspera): void {
+    if (!espera || linhas.length > 0) return;
+    iniciar(async () => {
+      const r = await espera.retomar(venda.id);
+      if (!r.ok) {
+        setErroDaEspera(r.mensagem);
+        await recarregarEspera.current();
+        return;
+      }
+      const novas: LinhaDoCupom[] = [];
+      const perdidos: string[] = [];
+      for (const item of r.venda.items) {
+        const achado = await consultarProduto(item.codigo);
+        if (!achado.ok || !achado.produto.salePrice) {
+          perdidos.push(item.codigo);
+          continue;
+        }
+        novas.push({
+          chave: proximaChave(),
+          codigo: item.codigo,
+          produto: achado.produto,
+          quantity: item.quantity,
+        });
+      }
+      if (r.venda.customerId) {
+        const cartao = consultarCartao ? await consultarCartao(r.venda.customerId) : null;
+        setCliente({
+          id: r.venda.customerId,
+          nome: r.venda.customerName ?? "Cliente",
+          cartao: cartao?.ok ? cartao.cartao : null,
+        });
+      }
+      setLinhas(novas);
+      setChaveDoUltimo(novas[novas.length - 1]?.chave ?? null);
+      setJanela(null);
+      setEstado(
+        perdidos.length > 0
+          ? {
+              ok: false,
+              mensagem: `Venda retomada, mas ${perdidos.length === 1 ? "o código" : "os códigos"} ${perdidos.join(", ")} não ${perdidos.length === 1 ? "voltou" : "voltaram"}: o produto saiu do cadastro ou está sem preço. Bipe de novo se for o caso.`,
+              traceId: TRACE_LOCAL,
+            }
+          : { ok: true, mensagem: "Venda retomada." },
+      );
+      await recarregarEspera.current();
+      campoDoCodigo.current?.focus();
+    });
+  }
+
   function cancelarVenda(): void {
     setLinhas([]);
     setPagamentos([]);
@@ -206,6 +319,9 @@ export function Balcao({
     const acoes: Record<string, (() => void) | undefined> = {
       F2: linhas.length > 0 ? abrirReceber : undefined,
       F3: linhas.length > 0 ? () => setJanela("cancelar") : undefined,
+      F4: espera && linhas.length > 0 ? () => setJanela("guardar") : undefined,
+      F6: espera ? abrirListaDeEspera : undefined,
+      F8: monitor ? () => setJanela("monitor") : undefined,
       F9: gaveta ? () => setJanela("gaveta") : undefined,
       F10: fechamento ? () => setJanela("fechar") : undefined,
     };
@@ -317,6 +433,37 @@ export function Balcao({
         >
           Cancelar venda <Tecla>F3</Tecla>
         </Button>
+        {espera ? (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setJanela("guardar")}
+              disabled={linhas.length === 0}
+              aria-keyshortcuts="F4"
+            >
+              Colocar em espera <Tecla>F4</Tecla>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={abrirListaDeEspera}
+              aria-keyshortcuts="F6"
+            >
+              Em espera{emEspera.length > 0 ? ` (${emEspera.length})` : ""} <Tecla>F6</Tecla>
+            </Button>
+          </>
+        ) : null}
+        {monitor ? (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setJanela("monitor")}
+            aria-keyshortcuts="F8"
+          >
+            Monitor de vendas <Tecla>F8</Tecla>
+          </Button>
+        ) : null}
         {gaveta ? (
           <Button
             type="button"
@@ -324,7 +471,7 @@ export function Balcao({
             onClick={() => setJanela("gaveta")}
             aria-keyshortcuts="F9"
           >
-            Gaveta <Tecla>F9</Tecla>
+            Movimentações <Tecla>F9</Tecla>
           </Button>
         ) : null}
         {fechamento ? (
@@ -708,9 +855,55 @@ export function Balcao({
         </div>
       </Janela>
 
+      {espera ? (
+        <>
+          <Janela
+            titulo="Colocar em espera"
+            aberta={janela === "guardar"}
+            aoFechar={() => setJanela(null)}
+          >
+            <ConfirmarEspera
+              itens={linhas.length}
+              cliente={cliente?.nome ?? null}
+              ocupado={ocupado}
+              aoConfirmar={colocarEmEspera}
+              aoVoltar={() => setJanela(null)}
+            />
+          </Janela>
+          <Janela
+            titulo="Vendas em espera"
+            aberta={janela === "espera"}
+            aoFechar={() => setJanela(null)}
+            largura="max-w-2xl"
+          >
+            <ListaDeEspera
+              vendas={emEspera}
+              carregando={carregandoEspera}
+              mensagem={erroDaEspera}
+              bloqueio={
+                linhas.length > 0
+                  ? "Há uma venda na tela. Finalize ou coloque em espera antes de retomar outra."
+                  : null
+              }
+              ocupado={ocupado}
+              aoRetomar={retomar}
+            />
+          </Janela>
+        </>
+      ) : null}
+      {monitor ? (
+        <Janela
+          titulo="Monitor de vendas"
+          aberta={janela === "monitor"}
+          aoFechar={() => setJanela(null)}
+          largura="max-w-4xl"
+        >
+          {monitor}
+        </Janela>
+      ) : null}
       {gaveta ? (
         <Janela
-          titulo="Movimentar a gaveta"
+          titulo="Movimentações do caixa"
           aberta={janela === "gaveta"}
           aoFechar={() => setJanela(null)}
         >

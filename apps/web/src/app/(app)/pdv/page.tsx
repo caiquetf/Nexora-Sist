@@ -10,9 +10,13 @@ import {
   consultarProduto,
   fecharCaixa,
   fecharCupom,
+  guardarEmEspera,
+  listarEmEspera,
   movimentarCaixa,
   prepararCaixa,
+  retomarEmEspera,
 } from "./acoes";
+import { MonitorDoTurno } from "./monitor";
 import { Balcao } from "./balcao";
 import { buscarClientes, cartaoDoCliente } from "../vendas/fidelidade/acoes";
 import {
@@ -22,7 +26,7 @@ import {
   PrimeiroCaixa,
 } from "./gaveta";
 import { mensagemDeRecusa } from "./recusa";
-import { dinheiro, type SessaoDetalhe, type TerminalResumo } from "./tipos";
+import { dinheiro, type SessaoDetalhe, type TerminalResumo, type VendaDoTurno } from "./tipos";
 
 export const metadata: Metadata = { title: "Frente de caixa · NEXORA" };
 
@@ -113,6 +117,23 @@ export default async function PdvPage({
         naJanela={podeVender}
       />
     ) : null;
+  // O monitor le as vendas do turno a cada render da tela - que ja acontece a
+  // cada venda, pela revalidacao. Sao poucas linhas por turno numa loja, e
+  // buscar so ao abrir a janela poria uma espera onde o operador quer olhar.
+  const vendasDoTurno =
+    aberta?.ok && pode(sessao, "pos.session.view")
+      ? await chamarApi<VendaDoTurno[]>(`/pos/sessions/${aberta.data.id}/sales`)
+      : null;
+  const monitor =
+    aberta?.ok && vendasDoTurno ? (
+      <MonitorDoTurno
+        sessao={aberta.data}
+        terminal={terminal?.name ?? ""}
+        vendas={vendasDoTurno.ok ? vendasDoTurno.data : []}
+        moeda={moeda}
+        erro={vendasDoTurno.ok ? null : vendasDoTurno.error.message}
+      />
+    ) : null;
   const fechamento =
     aberta?.ok && pode(sessao, "pos.session.close") ? (
       <FormularioDeFechamento
@@ -194,6 +215,13 @@ export default async function PdvPage({
               consultarCartao={cartaoDoCliente}
               {...(gaveta ? { gaveta } : {})}
               {...(fechamento ? { fechamento } : {})}
+              {...(monitor ? { monitor } : {})}
+              espera={{
+                terminalId: terminal.id,
+                listar: listarEmEspera,
+                guardar: guardarEmEspera,
+                retomar: retomarEmEspera,
+              }}
             />
           ) : (
             <>

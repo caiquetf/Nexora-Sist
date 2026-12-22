@@ -166,3 +166,18 @@ export function quantidadeLegivel(valor: string): string {
   const limpo = valor.replace(/0+$/, "").replace(/\.$/, "");
   return limpo === "" ? "0" : limpo;
 }
+
+/** Uma venda do turno, para o monitor. Numero e total `null`: Vendas nao devolveu. */
+export interface VendaDoTurno {
+  readonly saleId: string;
+  readonly numero: string | null;
+  readonly total: string | null;
+  readonly cliente: string | null;
+  readonly status: string | null;
+  readonly occurredAt: string;
+  readonly formas: readonly {
+    readonly method: string;
+    readonly amount: string;
+    readonly changeAmount: string;
+  }[];
+}

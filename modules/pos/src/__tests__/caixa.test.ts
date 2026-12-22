@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { branches, companies, settings, type Database } from "@nexora/core";
+import { EsperaService } from "../application/espera.service.js";
 import { CaixaService, type Ator } from "../application/caixa.service.js";
 import { PreferenciasDoBalcaoService } from "../application/preferencias.service.js";
 import type {
@@ -139,6 +140,25 @@ describe("o turno de caixa", () => {
           total: venda.total,
         })),
       };
+    }
+
+    async resumos(_ator: { companyId: string; userId: string }, saleIds: readonly string[]) {
+      const mapa = new Map<
+        string,
+        { numero: string; total: string; cliente: string; status: string }
+      >();
+      for (const id of saleIds) {
+        const venda = this.vendidas.find((v) => v.id === id);
+        if (venda) {
+          mapa.set(id, {
+            numero: venda.numero,
+            total: venda.total,
+            cliente: "Consumidor",
+            status: "fulfilled",
+          });
+        }
+      }
+      return mapa;
     }
   }
 
@@ -880,5 +900,125 @@ describe("o turno de caixa", () => {
     await expect(
       admin.execute(sql`DELETE FROM pos_payments WHERE session_id = ${sessao.id}`),
     ).rejects.toThrow();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Monitor do turno
+  // ---------------------------------------------------------------------------
+
+  it("o monitor lista cada venda do turno UMA vez, mesmo paga em duas formas", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "50" });
+    await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "2" }],
+      payments: [
+        { method: "pix", amount: "5" },
+        { method: "cash", amount: "10" },
+      ],
+    });
+    await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "1" }],
+      payments: [{ method: "debit", amount: "3.50" }],
+    });
+
+    const lista = await servico.vendasDoTurno(ator, sessao.id);
+    expect(lista).toHaveLength(2);
+    expect(lista[0]!.numero).toBe("PED-1");
+    expect(lista[0]!.total).toBe("7.00");
+    expect(lista[0]!.formas.map((f) => f.method).sort()).toEqual(["cash", "pix"]);
+    expect(lista[1]!.formas).toEqual([
+      expect.objectContaining({ method: "debit", amount: "3.500000" }),
+    ]);
+  });
+
+  it("a venda que Vendas não devolve aparece sem número, e não com um número inventado", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "1" }],
+      payments: [{ method: "pix", amount: "3.50" }],
+    });
+    vendas.vendidas = [];
+
+    const [linha] = await servico.vendasDoTurno(ator, sessao.id);
+    expect(linha!.numero).toBeNull();
+    expect(linha!.total).toBeNull();
+  });
+
+  it("o monitor de um turno de outra empresa é recusado", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await expect(
+      servico.vendasDoTurno({ companyId: uuidv7(), userId: ator.userId }, sessao.id),
+    ).rejects.toThrow(/não encontrado/);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Vendas em espera
+  // ---------------------------------------------------------------------------
+
+  it("guarda a venda em espera e a lista no mesmo caixa, a mais antiga primeiro", async () => {
+    const espera = new EsperaService(db);
+    await espera.guardar(ator, terminal, {
+      items: [{ codigo: "7891000100103", quantity: "2" }],
+    });
+    await espera.guardar(ator, terminal, {
+      label: "Senhora da vela",
+      customerId: cliente,
+      customerName: "Consumidor",
+      items: [{ codigo: "KG-BANANA", quantity: "0.5" }],
+    });
+
+    const lista = await espera.listar(ator, terminal);
+    expect(lista.map((v) => v.label)).toEqual([null, "Senhora da vela"]);
+    expect(lista[1]!.items).toEqual([{ codigo: "KG-BANANA", quantity: "0.5" }]);
+    expect(lista[1]!.customerName).toBe("Consumidor");
+  });
+
+  it("a venda em espera sobrevive ao fechamento do turno", async () => {
+    const espera = new EsperaService(db);
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await espera.guardar(ator, terminal, { items: [{ codigo: "7891000100103", quantity: "1" }] });
+    await servico.fechar(ator, sessao.id, { countedAmount: "0" });
+
+    expect(await espera.listar(ator, terminal)).toHaveLength(1);
+  });
+
+  it("retomar devolve a venda e a tira da lista", async () => {
+    const espera = new EsperaService(db);
+    const guardada = await espera.guardar(ator, terminal, {
+      items: [{ codigo: "7891000100103", quantity: "3" }],
+    });
+
+    const retomada = await espera.retomar(ator, guardada.id);
+    expect(retomada.items).toEqual([{ codigo: "7891000100103", quantity: "3" }]);
+    expect(await espera.listar(ator, terminal)).toHaveLength(0);
+  });
+
+  it("dois caixas retomando a mesma venda ao mesmo tempo: só um a leva", async () => {
+    const espera = new EsperaService(db);
+    const guardada = await espera.guardar(ator, terminal, {
+      items: [{ codigo: "7891000100103", quantity: "1" }],
+    });
+
+    const resultados = await Promise.allSettled([
+      espera.retomar(ator, guardada.id),
+      espera.retomar(ator, guardada.id),
+    ]);
+    expect(resultados.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const recusa = resultados.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(String(recusa.reason)).toMatch(/não existe mais/);
+  });
+
+  it("a venda em espera de outra empresa não aparece, não se guarda e não se retoma", async () => {
+    const espera = new EsperaService(db);
+    const guardada = await espera.guardar(ator, terminal, {
+      items: [{ codigo: "7891000100103", quantity: "1" }],
+    });
+    const intruso = { companyId: uuidv7(), userId: ator.userId };
+
+    await expect(espera.listar(intruso, terminal)).rejects.toThrow(/Terminal não encontrado/);
+    await expect(
+      espera.guardar(intruso, terminal, { items: [{ codigo: "X", quantity: "1" }] }),
+    ).rejects.toThrow(/Terminal não encontrado/);
+    await expect(espera.retomar(intruso, guardada.id)).rejects.toThrow(/não existe mais/);
+    expect(await espera.listar(ator, terminal)).toHaveLength(1);
   });
 });

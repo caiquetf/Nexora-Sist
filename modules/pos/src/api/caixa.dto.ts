@@ -173,3 +173,26 @@ export const updateTerminalSchema = z.object({
   isActive: z.boolean().optional(),
 });
 export type UpdateTerminalInput = z.infer<typeof updateTerminalSchema>;
+
+/**
+ * Guardar a venda da tela em espera.
+ *
+ * So codigo e quantidade: preco e total ficam de fora de proposito - ao
+ * retomar, cada codigo e resolvido de novo no catalogo, e um preco guardado
+ * aqui seria um preco que ninguem aprovou se o cadastro mudasse no meio do dia.
+ */
+export const holdSaleSchema = z.object({
+  label: z.string().trim().max(80).optional(),
+  customerId: z.uuid().optional(),
+  customerName: z.string().trim().max(200).optional(),
+  items: z
+    .array(
+      z.object({
+        codigo: z.string().trim().min(1, "bipe ou digite o código").max(60),
+        quantity: quantidade,
+      }),
+    )
+    .min(1, "não há o que guardar: a venda está vazia")
+    .max(500),
+});
+export type HoldSaleInput = z.infer<typeof holdSaleSchema>;

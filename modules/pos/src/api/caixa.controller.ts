@@ -19,10 +19,12 @@ import {
 } from "@nestjs/common";
 import type { Request } from "express";
 import { CaixaService, type Ator } from "../application/caixa.service.js";
+import { EsperaService } from "../application/espera.service.js";
 import {
   cashMovementSchema,
   closeSessionSchema,
   createTerminalSchema,
+  holdSaleSchema,
   listSessionsSchema,
   lookupProductSchema,
   openSessionSchema,
@@ -32,6 +34,7 @@ import {
   type CashMovementInput,
   type CloseSessionInput,
   type CreateTerminalInput,
+  type HoldSaleInput,
   type ListSessionsQuery,
   type LookupProductQuery,
   type OpenSessionInput,
@@ -51,7 +54,10 @@ import {
 @Controller("pos")
 @RequiresModule("pos")
 export class CaixaController {
-  constructor(private readonly caixa: CaixaService) {}
+  constructor(
+    private readonly caixa: CaixaService,
+    private readonly espera: EsperaService,
+  ) {}
 
   // ---------------------------------------------------------------------------
   // Preferencias
@@ -234,6 +240,51 @@ export class CaixaController {
     @Req() req: Request,
   ) {
     return this.caixa.fechar(this.ator(ctx, req), sessionId, corpo);
+  }
+
+  /**
+   * As vendas do turno, para o monitor do caixa.
+   *
+   * Mesma permissao de ver a ficha do turno: e a mesma informacao, venda a
+   * venda em vez de somada.
+   */
+  @Get("sessions/:sessionId/sales")
+  @RequiresPermission("pos.session.view")
+  vendasDoTurno(@Ctx() ctx: RequestContext, @Param("sessionId", ParseUUIDPipe) sessionId: string) {
+    return this.caixa.vendasDoTurno(this.ator(ctx), sessionId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Vendas em espera
+  // ---------------------------------------------------------------------------
+  //
+  // A permissao e a de vender: guardar e retomar sao parte de atender o
+  // cliente, e quem bipa precisa fazer os dois sem chamar ninguem.
+
+  @Get("terminals/:terminalId/held-sales")
+  @RequiresPermission("pos.sale.register")
+  listarEmEspera(
+    @Ctx() ctx: RequestContext,
+    @Param("terminalId", ParseUUIDPipe) terminalId: string,
+  ) {
+    return this.espera.listar(this.ator(ctx), terminalId);
+  }
+
+  @Post("terminals/:terminalId/held-sales")
+  @RequiresPermission("pos.sale.register")
+  guardarEmEspera(
+    @Ctx() ctx: RequestContext,
+    @Param("terminalId", ParseUUIDPipe) terminalId: string,
+    @Body(new ZodValidationPipe(holdSaleSchema)) corpo: HoldSaleInput,
+  ) {
+    return this.espera.guardar(this.ator(ctx), terminalId, corpo);
+  }
+
+  /** Retomar apaga a venda em espera e a devolve para a tela, numa operacao so. */
+  @Post("held-sales/:id/resume")
+  @RequiresPermission("pos.sale.register")
+  retomarEmEspera(@Ctx() ctx: RequestContext, @Param("id", ParseUUIDPipe) id: string) {
+    return this.espera.retomar(this.ator(ctx), id);
   }
 
   /** O escopo vem do TOKEN, nunca do corpo nem da query. */
