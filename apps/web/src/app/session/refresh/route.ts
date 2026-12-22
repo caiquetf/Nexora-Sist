@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import type { NextResponse } from "next/server";
 import { apiFetch } from "../../../lib/api";
+import { redirecionarPara } from "../../../lib/redirecionar";
 import {
   caminhoInterno,
   ehSeguro,
@@ -30,7 +31,7 @@ export async function GET(request: Request): Promise<NextResponse> {
   const refresh = await lerRefresh();
   if (!refresh) {
     await limparSessao();
-    return NextResponse.redirect(new URL("/entrar", url.origin));
+    return redirecionarPara("/entrar");
   }
 
   const resultado = await apiFetch<SessionTokens>("/auth/refresh", {
@@ -43,9 +44,9 @@ export async function GET(request: Request): Promise<NextResponse> {
     // revogada por deteccao de reuso. Limpar aqui evita a pessoa ficar num laco
     // de redirecionamento com um cookie que nao vale mais.
     await limparSessao();
-    return NextResponse.redirect(new URL("/entrar", url.origin));
+    return redirecionarPara("/entrar");
   }
 
   await gravarSessao(resultado.data, ehSeguro(request));
-  return NextResponse.redirect(new URL(destino, url.origin));
+  return redirecionarPara(destino);
 }

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { redirecionarNoPortao } from "./lib/redirecionar";
 import { ACCESS_COOKIE, REFRESH_COOKIE } from "./lib/session";
 
 /**
@@ -28,15 +29,14 @@ export function middleware(request: NextRequest): NextResponse {
   // presenca do de renovacao e o sinal de que a sessao continua viva e so
   // precisa de um par novo.
   if (renovacao) {
-    const destino = new URL("/session/refresh", url.origin);
-    destino.searchParams.set("next", `${url.pathname}${url.search}`);
-    return NextResponse.redirect(destino);
+    const destino = new URLSearchParams({ next: `${url.pathname}${url.search}` });
+    return redirecionarNoPortao(request, `/session/refresh?${destino.toString()}`);
   }
 
-  const entrada = new URL("/entrar", url.origin);
   // Guarda para onde a pessoa ia, para leva-la ate la depois de entrar.
-  if (url.pathname !== "/") entrada.searchParams.set("next", `${url.pathname}${url.search}`);
-  return NextResponse.redirect(entrada);
+  if (url.pathname === "/") return redirecionarNoPortao(request, "/entrar");
+  const entrada = new URLSearchParams({ next: `${url.pathname}${url.search}` });
+  return redirecionarNoPortao(request, `/entrar?${entrada.toString()}`);
 }
 
 /**
@@ -50,6 +50,6 @@ export function middleware(request: NextRequest): NextResponse {
  */
 export const config = {
   matcher: [
-    "/((?!entrar|instalacao|session|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|woff2)$).*)",
+    "/((?!entrar|instalacao|session|_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|woff2)$).*)",
   ],
 };

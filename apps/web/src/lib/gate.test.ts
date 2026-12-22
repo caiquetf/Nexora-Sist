@@ -53,10 +53,15 @@ const respostaApi = (status: number, corpo: unknown) =>
   });
 
 /** Requisicao com o mínimo que o middleware le: caminho, origem e cookies. */
-function pedido(caminho: string, cookies: Record<string, string> = {}) {
+function pedido(
+  caminho: string,
+  cookies: Record<string, string> = {},
+  cabecalhos: Record<string, string> = {},
+) {
   const url = new URL(caminho, "https://erp.exemplo.com.br");
   return {
     nextUrl: url,
+    headers: new Headers(cabecalhos),
     cookies: {
       get: (nome: string) => {
         const value = cookies[nome];
@@ -75,23 +80,48 @@ describe("portao de autenticacao", () => {
 
   it("manda renovar preservando o caminho e a query", () => {
     const resposta = middleware(pedido("/usuarios?pagina=3", { [REFRESH_COOKIE]: "ref" }));
-    const destino = new URL(resposta.headers.get("location") ?? "");
+    const destino = new URL(resposta.headers.get("location") ?? "", "https://qualquer.base");
     expect(destino.pathname).toBe("/session/refresh");
     // Perder a tela em que a pessoa estava a cada renovacao e o defeito que
     // justifica o portao viver no middleware.
     expect(destino.searchParams.get("next")).toBe("/usuarios?pagina=3");
   });
 
+  it("por tras do Tailscale, o destino usa o host do navegador, e nao localhost", () => {
+    // O Next escuta em 127.0.0.1 e monta `nextUrl` com localhost: a URL dele
+    // mandava o celular para ele mesmo.
+    const tailscale = {
+      host: "loja.tail1234.ts.net",
+      "x-forwarded-proto": "https",
+      "x-forwarded-host": "loja.tail1234.ts.net",
+    };
+    const casos: Record<string, string>[] = [{}, { [REFRESH_COOKIE]: "ref" }];
+    for (const cookies of casos) {
+      const local = middleware(pedido("/pdv", cookies, tailscale)).headers.get("location") ?? "";
+      expect(new URL(local).origin).toBe("https://loja.tail1234.ts.net");
+    }
+    // Na janela do notebook, o host e 127.0.0.1 e o protocolo, http.
+    const janela = middleware(pedido("/pdv", {}, { host: "127.0.0.1:43100" }));
+    expect(new URL(janela.headers.get("location") ?? "").origin).toBe("https://127.0.0.1:43100");
+  });
+
+  it("host fora do formato não vira destino: cai na origem do servidor", () => {
+    const resposta = middleware(pedido("/pdv", {}, { host: "evil.com/@x" }));
+    expect(new URL(resposta.headers.get("location") ?? "").origin).toBe(
+      "https://erp.exemplo.com.br",
+    );
+  });
+
   it("manda entrar quando não ha nem cookie de renovacao", () => {
     const resposta = middleware(pedido("/usuarios", {}));
-    const destino = new URL(resposta.headers.get("location") ?? "");
+    const destino = new URL(resposta.headers.get("location") ?? "", "https://qualquer.base");
     expect(destino.pathname).toBe("/entrar");
     expect(destino.searchParams.get("next")).toBe("/usuarios");
   });
 
   it("não carrega um `next` inutil quando o destino era a raiz", () => {
     const resposta = middleware(pedido("/", {}));
-    const destino = new URL(resposta.headers.get("location") ?? "");
+    const destino = new URL(resposta.headers.get("location") ?? "", "https://qualquer.base");
     expect(destino.pathname).toBe("/entrar");
     expect(destino.searchParams.get("next")).toBeNull();
   });
@@ -106,6 +136,10 @@ describe("portao de autenticacao", () => {
     expect(alcance.test("/session/refresh")).toBe(false);
     expect(alcance.test("/_next/static/chunk.js")).toBe(false);
     expect(alcance.test("/fonts/jetbrains-mono-latin.woff2")).toBe(false);
+    // O celular le o manifesto antes de haver sessao: sem isto, o "Adicionar a
+    // tela inicial" recebia o redirecionamento para a entrada, e nao o icone.
+    expect(alcance.test("/manifest.webmanifest")).toBe(false);
+    expect(alcance.test("/icones/icone-192.png")).toBe(false);
     expect(alcance.test("/usuarios")).toBe(true);
   });
 });

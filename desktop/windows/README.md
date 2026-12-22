@@ -181,11 +181,47 @@ dar o poder de emitir licença.
 Logs: `C:\ProgramData\Nexora\logs` (instalação e serviços) e
 `C:\ProgramData\Nexora\banco\log` (PostgreSQL).
 
+## 5.1 O celular, pelo Tailscale
+
+Os serviços continuam escutando **só em 127.0.0.1**. O celular entra pelo
+[Tailscale](https://tailscale.com): uma rede particular entre os aparelhos da
+mesma conta, cifrada de ponta a ponta (WireGuard), com o `tailscale serve`
+terminando HTTPS com certificado válido de `*.ts.net` e repassando para
+`http://127.0.0.1:43100`. O notebook não abre porta nenhuma no Wi-Fi da loja, e
+o celular funciona dentro e fora dela.
+
+No notebook, uma vez (o Tailscale guarda a configuração e volta sozinho depois
+de reiniciar):
+
+```powershell
+winget install --id Tailscale.Tailscale -e
+tailscale up --unattended
+tailscale serve --bg http://127.0.0.1:43100
+tailscale serve status
+```
+
+`--unattended` mantém a rede de pé sem ninguém logado no Windows. O primeiro
+`serve` pede para ligar HTTPS na conta (um link, um clique). O endereço do
+celular é o que o `serve status` mostra: `https://<computador>.<rede>.ts.net`.
+
+No celular: instalar o app Tailscale, entrar com a mesma conta, abrir o
+endereço e usar "Adicionar à tela inicial" — o manifesto
+(`apps/web/src/app/manifest.ts`) faz o NEXORA abrir como aplicativo. Não há
+service worker de propósito: tela guardada no aparelho mostraria estoque e
+caixa de ontem como se fossem de agora.
+
+Duas coisas que o proxy exigiu das telas, ambas cobertas por teste:
+
+- **Redirecionamento do portão de login pelo `Host` do navegador.** O Next,
+  escutando em 127.0.0.1, monta `nextUrl` com `localhost`; a URL dele escapava
+  para o navegador e mandava o celular para ele mesmo
+  (`apps/web/src/lib/redirecionar.ts`). As rotas de sessão respondem com
+  `Location` relativo.
+- **Server Actions conferem a origem** contra o `X-Forwarded-Host`, que o
+  `tailscale serve` publica; nada a configurar, e uma origem alheia é recusada.
+
 ## 6. O que ainda não existe
 
-- **Acesso pelo celular.** Só o próprio computador acessa. Abrir para a rede
-  exige TLS antes: sem ele, a senha e a sessão passariam em claro no Wi-Fi
-  (`SECURITY.md` §5).
 - **Backup na nuvem.** O backup é diário, cifrado e local, ao meio-dia (o
   notebook pode estar desligado de madrugada). Cópia para fora da máquina é a
   próxima etapa.

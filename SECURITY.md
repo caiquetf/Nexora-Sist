@@ -161,6 +161,11 @@ Celerp (`CELERP_ANALYSIS.md` §3.10):
    discordando, nenhum reclamando. `--sem-tls` continua existindo para quem já
    tem um proxy terminando TLS na frente, e diz o que se perde.
 
+   **No instalador Windows** não há Nginx: os serviços escutam só em
+   127.0.0.1 e o celular entra pelo Tailscale, com o `tailscale serve`
+   terminando TLS com certificado válido e o túnel WireGuard cifrando o resto
+   (`desktop/windows/README.md` §5.1). Nada é publicado no Wi-Fi da loja.
+
 4. **Banco não exposto.** Senha forte gerada na instalação, nunca padrão.
 5. **Contêiner sem root**, sistema de arquivos somente leitura onde possível,
    `no-new-privileges`.

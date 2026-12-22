@@ -181,7 +181,7 @@ describe("GET /session/refresh", () => {
 
     const resposta = await GET(pedir("/usuarios?pagina=2"));
     expect(resposta.status).toBe(307);
-    expect(resposta.headers.get("location")).toBe("https://erp.empresa.com.br/usuarios?pagina=2");
+    expect(resposta.headers.get("location")).toBe("/usuarios?pagina=2");
     expect(pote.gravados.get("nx_at")?.value).toBe("token-novo");
   });
 
@@ -191,13 +191,13 @@ describe("GET /session/refresh", () => {
     respostaApi(200, TOKENS);
 
     const resposta = await GET(pedir("https://malicioso.com/roubo"));
-    expect(resposta.headers.get("location")).toBe("https://erp.empresa.com.br/");
+    expect(resposta.headers.get("location")).toBe("/");
   });
 
   it("sem cookie de renovacao, manda para a entrada", async () => {
     const { GET } = await import("./refresh/route");
     const resposta = await GET(pedir("/usuarios"));
-    expect(resposta.headers.get("location")).toBe("https://erp.empresa.com.br/entrar");
+    expect(resposta.headers.get("location")).toBe("/entrar");
     expect(buscar).not.toHaveBeenCalled();
   });
 
@@ -214,7 +214,7 @@ describe("GET /session/refresh", () => {
     });
 
     const resposta = await GET(pedir("/usuarios"));
-    expect(resposta.headers.get("location")).toBe("https://erp.empresa.com.br/entrar");
+    expect(resposta.headers.get("location")).toBe("/entrar");
     expect(pote.gravados.get("nx_rt")?.options.apagado).toBe(true);
   });
 });
