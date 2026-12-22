@@ -7,8 +7,10 @@ import {
   descontoDaLinhaEmCentavos,
   dinheiro,
   quantidadeLegivel,
+  FORMAS_COMUNS,
   FORMAS_EM_ESPECIE,
   ROTULO_DA_FORMA,
+  type ContaDoCliente,
   type DescontoDePagamento,
   type ProdutoNoBalcao,
 } from "./tipos";
@@ -21,6 +23,8 @@ import {
 } from "./cliente";
 import { ConfirmarEspera, ListaDeEspera, type AcoesDeEspera } from "./espera";
 import type { VendaEmEspera } from "./acoes";
+import { JanelaDeTroca, creditoEmCentavos, type DevolvidoNaTela } from "./troca";
+import { ReceberCrediarioNoCaixa, saldoLegivel, type AcoesDaConta } from "./conta";
 
 type Consulta = (
   codigo: string,
@@ -34,6 +38,15 @@ type Fechar = (
     readonly paymentDiscount?: boolean;
     readonly customerId?: string;
     readonly useLoyaltyReward?: boolean;
+    readonly exchange?: {
+      readonly returned: readonly {
+        codigo: string;
+        quantity: string;
+        unitValue: string;
+        defective: boolean;
+      }[];
+      readonly notes?: string;
+    };
   },
 ) => Promise<{ ok: true; cupom: CupomRegistrado } | EstadoDeFormulario>;
 
@@ -96,6 +109,7 @@ export function Balcao({
   fechamento,
   espera,
   monitor,
+  conta,
 }: {
   readonly sessionId: string;
   readonly moeda: string;
@@ -114,6 +128,8 @@ export function Balcao({
   readonly espera?: AcoesDeEspera;
   /** O monitor do turno (F8). Ausente, sem permissao de ver o turno. */
   readonly monitor?: ReactNode;
+  /** Troca (F7), credito na loja e crediario. Ausente, o caixa nao oferece. */
+  readonly conta?: AcoesDaConta;
 }) {
   const [comDesconto, setComDesconto] = useState(false);
   const [cliente, setCliente] = useState<ClienteIdentificado | null>(null);
@@ -125,8 +141,20 @@ export function Balcao({
   const [ocupado, iniciar] = useTransition();
   const campoDoCodigo = useRef<HTMLInputElement>(null);
   const [janela, setJanela] = useState<
-    null | "receber" | "cancelar" | "gaveta" | "fechar" | "guardar" | "espera" | "monitor"
+    | null
+    | "receber"
+    | "cancelar"
+    | "gaveta"
+    | "fechar"
+    | "guardar"
+    | "espera"
+    | "monitor"
+    | "troca"
+    | "crediario"
   >(null);
+  const [devolvidos, setDevolvidos] = useState<readonly DevolvidoNaTela[]>([]);
+  const [notasDaTroca, setNotasDaTroca] = useState("");
+  const [contaDoCliente, setContaDoCliente] = useState<ContaDoCliente | null>(null);
   const [emEspera, setEmEspera] = useState<readonly VendaEmEspera[]>([]);
   const [carregandoEspera, setCarregandoEspera] = useState(false);
   const [erroDaEspera, setErroDaEspera] = useState<string | null>(null);
@@ -174,27 +202,58 @@ export function Balcao({
   const formasDaRegra = descontoDePagamento
     ? descontoDePagamento.formas.map((f) => ROTULO_DA_FORMA[f] ?? f).join(" ou ")
     : "";
+  // O credito da troca paga primeiro, ate o total, como no servidor; o que
+  // sobra vira credito na loja do cliente.
+  const creditoDaTroca = creditoEmCentavos(devolvidos);
+  const abatidoDaTroca = Math.min(creditoDaTroca, Math.max(total, 0));
+  const aPagar = total - abatidoDaTroca;
   const pago = pagamentos.reduce((soma, p) => soma + centavos(p.amount), 0);
   const emDinheiro = pagamentos
     .filter((p) => FORMAS_EM_ESPECIE.includes(p.method))
     .reduce((soma, p) => soma + centavos(p.amount), 0);
-  const falta = Math.max(0, total - pago);
+  const falta = Math.max(0, aPagar - pago);
   // O troco só sai do dinheiro: cartão e pix não devolvem troco, e aceitá-lo
   // aqui produziria uma sangria silenciosa que não aparece em movimento nenhum.
-  const troco = Math.max(0, Math.min(pago - total, emDinheiro));
+  const troco = Math.max(0, Math.min(pago - aPagar, emDinheiro));
+
+  // Credito na loja e crediario so aparecem como forma quando o cliente os
+  // tem: oferecer sem saldo seria oferecer uma recusa. A forma ja escolhida
+  // fica na lista de todo jeito - um select sem o valor atual aparece vazio.
+  const formasOferecidas = [
+    ...FORMAS_COMUNS,
+    ...(contaDoCliente && Number(contaDoCliente.creditoDisponivel) > 0 ? ["store_credit"] : []),
+    ...(contaDoCliente && Number(contaDoCliente.crediarioDisponivel) > 0 ? ["account"] : []),
+  ];
+
+  // A conta e lida ao identificar o cliente: e ela que diz se ha credito.
+  const consultarConta = conta?.consultar;
+  const idDoCliente = cliente?.id ?? null;
+  useEffect(() => {
+    if (!idDoCliente || !consultarConta) {
+      setContaDoCliente(null);
+      return;
+    }
+    let vivo = true;
+    void consultarConta(idDoCliente).then((r) => {
+      if (vivo) setContaDoCliente(r.ok ? r.conta : null);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [idDoCliente, consultarConta]);
 
   // O ultimo bipado, para a faixa grande; removido, vale o ultimo da lista.
   const ultimo = linhas.find((l) => l.chave === chaveDoUltimo) ?? linhas[linhas.length - 1];
 
   function abrirReceber(): void {
     if (linhas.length === 0) return;
-    // A primeira forma ja vem com o total: no balcao o caso comum e uma forma
-    // so, e o operador so confirma. Total zero (o premio cobriu tudo) nao pede
-    // forma nenhuma.
+    // A primeira forma ja vem com o que falta: no balcao o caso comum e uma
+    // forma so, e o operador so confirma. Nada a pagar (o premio ou a troca
+    // cobriram tudo) nao pede forma nenhuma.
     setPagamentos((atual) =>
-      atual.length > 0 || total <= 0
+      atual.length > 0 || aPagar <= 0
         ? atual
-        : [{ chave: proximaChave(), method: "cash", amount: deCentavos(total) }],
+        : [{ chave: proximaChave(), method: "cash", amount: deCentavos(aPagar) }],
     );
     setJanela("receber");
   }
@@ -306,8 +365,49 @@ export function Balcao({
     setCliente(null);
     setUsarPremio(false);
     setChaveDoUltimo(null);
+    setDevolvidos([]);
+    setNotasDaTroca("");
     setEstado({ ok: false });
     setJanela(null);
+  }
+
+  function escolherCliente(escolhido: ClienteIdentificado | null): void {
+    setCliente(escolhido);
+    setUsarPremio(false);
+    setPagamentos([]);
+  }
+
+  function itensDevolvidos() {
+    return devolvidos.map((d) => ({
+      codigo: d.codigo,
+      quantity: d.quantity,
+      unitValue: d.unitValue,
+      defective: d.defective,
+    }));
+  }
+
+  /** A troca sem nada levado: tudo o que voltou vira credito na loja. */
+  function guardarCredito(): void {
+    if (!conta || !cliente || devolvidos.length === 0) return;
+    const nome = cliente.nome;
+    iniciar(async () => {
+      const r = await conta.devolverParaCredito(sessionId, {
+        customerId: cliente.id,
+        returned: itensDevolvidos(),
+        ...(notasDaTroca.trim() ? { notes: notasDaTroca.trim() } : {}),
+      });
+      if (!r.ok) {
+        setEstado({ ok: false, mensagem: r.mensagem, traceId: r.traceId ?? TRACE_LOCAL });
+        setJanela(null);
+        return;
+      }
+      cancelarVenda();
+      setEstado({
+        ok: true,
+        mensagem: `Troca registrada: ${dinheiro(r.credito, moeda)} de crédito na loja para ${nome}. Saldo agora: ${dinheiro(r.saldo, moeda)}.`,
+      });
+      campoDoCodigo.current?.focus();
+    });
   }
 
   // As teclas de funcao valem na tela inteira, e nao so no campo do codigo: o
@@ -319,15 +419,20 @@ export function Balcao({
     const acoes: Record<string, (() => void) | undefined> = {
       F2: linhas.length > 0 ? abrirReceber : undefined,
       F3: linhas.length > 0 ? () => setJanela("cancelar") : undefined,
-      F4: espera && linhas.length > 0 ? () => setJanela("guardar") : undefined,
+      // A troca nao vai para a espera: a devolucao so existe na tela.
+      F4:
+        espera && linhas.length > 0 && devolvidos.length === 0
+          ? () => setJanela("guardar")
+          : undefined,
       F6: espera ? abrirListaDeEspera : undefined,
+      F7: conta ? () => setJanela("troca") : undefined,
       F8: monitor ? () => setJanela("monitor") : undefined,
       F9: gaveta ? () => setJanela("gaveta") : undefined,
       F10: fechamento ? () => setJanela("fechar") : undefined,
     };
     const acao = acoes[e.key];
     if (!acao) return;
-    // O navegador usa F3 (buscar) e F10 (menu): sem isto, as duas abririam junto.
+    // O navegador usa F3 (buscar), F7 (cursor) e F10 (menu): sem isto, abririam junto.
     e.preventDefault();
     acao();
   };
@@ -394,6 +499,14 @@ export function Balcao({
         ...(comDesconto ? { paymentDiscount: true } : {}),
         ...(cliente ? { customerId: cliente.id } : {}),
         ...(premio > 0 ? { useLoyaltyReward: true } : {}),
+        ...(devolvidos.length > 0
+          ? {
+              exchange: {
+                returned: itensDevolvidos(),
+                ...(notasDaTroca.trim() ? { notes: notasDaTroca.trim() } : {}),
+              },
+            }
+          : {}),
       });
       if (!("cupom" in resposta)) {
         setEstado(resposta);
@@ -407,7 +520,16 @@ export function Balcao({
       setComDesconto(false);
       setCliente(null);
       setUsarPremio(false);
-      setEstado({ ok: true, mensagem: `Venda ${resposta.cupom.numero} registrada.` });
+      setDevolvidos([]);
+      setNotasDaTroca("");
+      const sobra = resposta.cupom.troca ? Number(resposta.cupom.troca.sobra) : 0;
+      setEstado({
+        ok: true,
+        mensagem:
+          sobra > 0
+            ? `Venda ${resposta.cupom.numero} registrada. Sobraram ${dinheiro(resposta.cupom.troca!.sobra, moeda)} da troca como crédito na loja.`
+            : `Venda ${resposta.cupom.numero} registrada.`,
+      });
     });
   }
 
@@ -439,7 +561,7 @@ export function Balcao({
               type="button"
               variant="secondary"
               onClick={() => setJanela("guardar")}
-              disabled={linhas.length === 0}
+              disabled={linhas.length === 0 || devolvidos.length > 0}
               aria-keyshortcuts="F4"
             >
               Colocar em espera <Tecla>F4</Tecla>
@@ -453,6 +575,21 @@ export function Balcao({
               Em espera{emEspera.length > 0 ? ` (${emEspera.length})` : ""} <Tecla>F6</Tecla>
             </Button>
           </>
+        ) : null}
+        {conta ? (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setJanela("troca")}
+            aria-keyshortcuts="F7"
+          >
+            {devolvidos.length > 0 ? `Troca (${devolvidos.length})` : "Troca"} <Tecla>F7</Tecla>
+          </Button>
+        ) : null}
+        {conta?.receber && buscarClientes ? (
+          <Button type="button" variant="secondary" onClick={() => setJanela("crediario")}>
+            Receber crediário
+          </Button>
         ) : null}
         {monitor ? (
           <Button
@@ -517,6 +654,12 @@ export function Balcao({
           <p className="text-3xl font-bold tabular-nums lg:text-4xl" aria-label="Total da compra">
             {dinheiro(deCentavos(total), moeda)}
           </p>
+          {creditoDaTroca > 0 ? (
+            <p className="text-sm opacity-90" aria-label="Crédito da troca na faixa">
+              Troca: − {dinheiro(deCentavos(abatidoDaTroca), moeda)} · a pagar{" "}
+              {dinheiro(deCentavos(aPagar), moeda)}
+            </p>
+          ) : null}
         </div>
       </section>
 
@@ -639,7 +782,7 @@ export function Balcao({
                     method: "cash",
                     // O que ainda falta: no balcão o caso comum é uma forma só,
                     // e redigitar o total é atrito puro.
-                    amount: atual.length === 0 ? deCentavos(total) : deCentavos(falta),
+                    amount: atual.length === 0 ? deCentavos(aPagar) : deCentavos(falta),
                   },
                 ])
               }
@@ -651,15 +794,24 @@ export function Balcao({
             {buscarClientes && consultarCartao ? (
               <ClienteDoCupom
                 cliente={cliente}
-                aoEscolher={(escolhido) => {
-                  setCliente(escolhido);
-                  setUsarPremio(false);
-                  setPagamentos([]);
-                }}
+                aoEscolher={escolherCliente}
                 buscarClientes={buscarClientes}
                 consultarCartao={consultarCartao}
                 aoErrar={setEstado}
               />
+            ) : null}
+
+            {/* Saldo zero com crediario liberado tambem aparece: e o caso de quem
+                vai comprar na caderneta pela primeira vez. */}
+            {contaDoCliente &&
+            (Number(contaDoCliente.saldo) !== 0 ||
+              Number(contaDoCliente.crediarioDisponivel) > 0) ? (
+              <p className="border-b border-border p-3 text-sm" role="status">
+                {contaDoCliente.nome}: {saldoLegivel(contaDoCliente, moeda)}.
+                {Number(contaDoCliente.crediarioDisponivel) > 0
+                  ? ` Cabe ${dinheiro(contaDoCliente.crediarioDisponivel, moeda)} no crediário.`
+                  : ""}
+              </p>
             ) : null}
 
             {cartao?.premioDisponivel ? (
@@ -720,7 +872,9 @@ export function Balcao({
             ) : null}
 
             {pagamentos.length === 0 ? (
-              <p className="p-4 text-sm text-text-muted">Informe como o cliente pagou.</p>
+              <p className="p-4 text-sm text-text-muted">
+                {aPagar <= 0 ? "Nada a pagar." : "Informe como o cliente pagou."}
+              </p>
             ) : (
               <ul className="divide-y divide-border">
                 {pagamentos.map((pagamento) => (
@@ -738,9 +892,12 @@ export function Balcao({
                         }
                         className="min-h-11 w-full min-w-0 rounded-md border border-border-control bg-surface px-3 sm:w-56"
                       >
-                        {Object.entries(ROTULO_DA_FORMA).map(([valor, rotulo]) => (
+                        {(formasOferecidas.includes(pagamento.method)
+                          ? formasOferecidas
+                          : [...formasOferecidas, pagamento.method]
+                        ).map((valor) => (
                           <option key={valor} value={valor}>
-                            {rotulo}
+                            {ROTULO_DA_FORMA[valor] ?? valor}
                           </option>
                         ))}
                       </select>
@@ -793,9 +950,19 @@ export function Balcao({
                   </dd>
                 </div>
               ) : null}
+              {abatidoDaTroca > 0 ? (
+                <div>
+                  <dt className="text-sm text-text-muted">Crédito da troca</dt>
+                  <dd className="text-2xl" aria-label="Crédito da troca">
+                    − {dinheiro(deCentavos(abatidoDaTroca), moeda)}
+                  </dd>
+                </div>
+              ) : null}
               <div>
-                <dt className="text-sm text-text-muted">Total</dt>
-                <dd className="text-2xl">{dinheiro(deCentavos(total), moeda)}</dd>
+                <dt className="text-sm text-text-muted">
+                  {abatidoDaTroca > 0 ? "A pagar" : "Total"}
+                </dt>
+                <dd className="text-2xl">{dinheiro(deCentavos(aPagar), moeda)}</dd>
               </div>
               <div>
                 <dt className="text-sm text-text-muted">{falta > 0 ? "Falta" : "Troco"}</dt>
@@ -820,11 +987,11 @@ export function Balcao({
             <Button
               type="button"
               onClick={finalizar}
-              // Sem forma de pagamento so quando o premio cobre a compra inteira.
+              // Sem forma de pagamento so quando o premio ou a troca cobrem tudo.
               disabled={
                 ocupado ||
                 linhas.length === 0 ||
-                (pagamentos.length === 0 && total > 0) ||
+                (pagamentos.length === 0 && aPagar > 0) ||
                 falta > 0
               }
             >
@@ -890,6 +1057,75 @@ export function Balcao({
             />
           </Janela>
         </>
+      ) : null}
+      {conta ? (
+        <Janela
+          titulo="Troca de mercadoria"
+          aberta={janela === "troca"}
+          aoFechar={() => setJanela(null)}
+          largura="max-w-3xl"
+        >
+          <JanelaDeTroca
+            cliente={
+              buscarClientes && consultarCartao ? (
+                <ClienteDoCupom
+                  cliente={cliente}
+                  aoEscolher={escolherCliente}
+                  buscarClientes={buscarClientes}
+                  consultarCartao={consultarCartao}
+                  aoErrar={setEstado}
+                />
+              ) : (
+                <p className="p-3 text-sm text-text-muted">
+                  Sem acesso ao cadastro de clientes: a troca só abate numa venda.
+                </p>
+              )
+            }
+            devolvidos={devolvidos}
+            aoMudarDevolvidos={(mudar) => setDevolvidos((atual) => mudar(atual))}
+            notas={notasDaTroca}
+            aoMudarNotas={setNotasDaTroca}
+            levados={linhas.map((l) => ({
+              chave: l.chave,
+              nome: l.produto.name,
+              quantity: l.quantity,
+              unitCode: l.produto.unitCode,
+            }))}
+            totalLevadoEmCentavos={total}
+            consultarProduto={consultarProduto}
+            aoBiparLevado={bipar}
+            aoReceber={abrirReceber}
+            aoGuardarCredito={guardarCredito}
+            aoDesfazer={() => {
+              setDevolvidos([]);
+              setNotasDaTroca("");
+              setJanela(null);
+            }}
+            temCliente={cliente !== null}
+            ocupado={ocupado}
+            moeda={moeda}
+          />
+        </Janela>
+      ) : null}
+      {conta?.receber && buscarClientes ? (
+        <Janela
+          titulo="Receber crediário"
+          aberta={janela === "crediario"}
+          aoFechar={() => setJanela(null)}
+          largura="max-w-xl"
+        >
+          <ReceberCrediarioNoCaixa
+            sessionId={sessionId}
+            moeda={moeda}
+            buscarClientes={buscarClientes}
+            consultar={conta.consultar}
+            receber={conta.receber}
+            aoConcluir={(mensagem) => {
+              setJanela(null);
+              setEstado({ ok: true, mensagem });
+            }}
+          />
+        </Janela>
       ) : null}
       {monitor ? (
         <Janela
@@ -985,6 +1221,12 @@ function Cupom({
           <div>
             <dt className="text-sm text-text-muted">Desconto de pagamento</dt>
             <dd className="text-xl">− {dinheiro(cupom.descontoDePagamento, moeda)}</dd>
+          </div>
+        ) : null}
+        {cupom.troca ? (
+          <div>
+            <dt className="text-sm text-text-muted">Crédito da troca</dt>
+            <dd className="text-xl">− {dinheiro(cupom.troca.aplicado, moeda)}</dd>
           </div>
         ) : null}
         <div>

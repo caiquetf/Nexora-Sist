@@ -351,3 +351,116 @@ test("cartao fidelidade: a compra da selo ao cliente, e o premio sai numa compra
   await page.getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByRole("status")).toContainText("Regra do cartão gravada");
 });
+
+test("troca e conta do cliente: o que voltou vira crédito, o crédito paga, e o crediário recebe", async ({
+  page,
+}) => {
+  const marca = Date.now().toString().slice(-6);
+  const sku = `TRC${marca}`;
+  const cliente = `Cliente Troca ${marca}`;
+  const produto = `Vela branca ${marca}`;
+
+  await entrar(page);
+  await garantirUnidade(page);
+  await garantirDeposito(page);
+  await criarConsumidor(page, `Consumidor Trc ${marca}`);
+  await criarConsumidor(page, cliente);
+  await criarProdutoComSaldo(page, sku, produto);
+
+  await page.goto("/pdv/terminais");
+  const terminal = page.locator("form").filter({ hasText: "Cadastrar terminal" });
+  await terminal.getByLabel(/^Código/).fill(`TR${marca}`);
+  await terminal.getByLabel(/^Nome/).fill(`Caixa Troca ${marca}`);
+  await terminal.getByLabel(/^Depósito/).selectOption({ index: 1 });
+  await terminal.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(terminal.getByRole("status")).toContainText("Terminal cadastrado");
+  const preferencia = page.locator("form").filter({ hasText: "Consumidor padrão" });
+  await preferencia.getByLabel(/^Cliente/).selectOption({ label: `Consumidor Trc ${marca}` });
+  await preferencia.getByRole("button", { name: "Salvar" }).click();
+  await expect(preferencia.getByRole("status")).toContainText("Consumidor padrão definido");
+
+  await page.goto("/pdv");
+  await page.getByRole("link", { name: new RegExp(`Caixa Troca ${marca}`) }).click();
+  await page.getByLabel(/Fundo de troco/).fill("0");
+  await page.getByRole("button", { name: "Abrir caixa" }).click();
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`Caixa Troca ${marca}`) }),
+  ).toBeVisible();
+
+  async function identificar(): Promise<void> {
+    await page.getByLabel("Cliente (cartão fidelidade)").fill(cliente);
+    await page.getByLabel("Cliente (cartão fidelidade)").press("Enter");
+    await page.getByRole("button", { name: cliente }).click();
+  }
+
+  // TROCA SEM LEVAR NADA (F7): o cliente devolve duas velas (2 x 3,50) e o
+  // valor vira credito na loja dele.
+  await page.keyboard.press("F7");
+  const troca = page.getByRole("dialog", { name: "Troca de mercadoria" });
+  await identificar();
+  await troca.getByLabel("Código do produto devolvido").fill(sku);
+  await troca.getByLabel("Código do produto devolvido").press("Enter");
+  await troca.getByLabel(`Quantidade devolvida de ${produto}`).fill("2");
+  await expect(troca.getByLabel("Resumo da troca")).toContainText("R$ 7,00");
+  await troca.getByRole("button", { name: "Guardar como crédito na loja" }).click();
+  await expect(page.getByRole("status")).toContainText("R$ 7,00 de crédito na loja");
+
+  // O CREDITO PAGA: tres velas (10,50), 7,00 no credito e 3,50 em dinheiro.
+  await page.getByLabel(/Código de barras/).fill(sku);
+  await page.getByLabel(/Código de barras/).press("Enter");
+  await page.getByLabel(`Quantidade de ${produto}`).fill("3");
+  await page.keyboard.press("F2");
+  const receber = page.getByRole("dialog", { name: "Receber" });
+  await identificar();
+  await expect(receber).toContainText("R$ 7,00 de crédito na loja");
+  await receber.getByRole("button", { name: "Adicionar forma" }).click();
+  await receber.getByLabel("Forma de pagamento").selectOption("store_credit");
+  await receber.getByLabel("Valor pago").fill("7.00");
+  await receber.getByRole("button", { name: "Adicionar forma" }).click();
+  await expect(receber.getByLabel("Valor pago").nth(1)).toHaveValue("3.50");
+  await receber.getByRole("button", { name: "Finalizar venda" }).click();
+  await expect(page.getByRole("region", { name: /^Venda PED/ })).toContainText("R$ 10,50");
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // LIBERAR O CREDIARIO: quem administra define o limite na conta do cliente.
+  await page.goto("/pdv/contas");
+  await page.getByRole("link", { name: cliente }).click();
+  await expect(page.getByText("sem crédito e sem dívida")).toBeVisible();
+  await page.getByLabel("Pode dever até (R$)").fill("20");
+  await page.getByRole("button", { name: "Salvar limite" }).click();
+  await expect(page.getByRole("status")).toContainText("Limite do crediário salvo");
+
+  // COMPRA NO CREDIARIO: duas velas (7,00) na caderneta.
+  await page.goto("/pdv");
+  await page.getByRole("link", { name: new RegExp(`Caixa Troca ${marca}`) }).click();
+  await page.getByLabel(/Código de barras/).fill(sku);
+  await page.getByLabel(/Código de barras/).press("Enter");
+  await page.getByLabel(`Quantidade de ${produto}`).fill("2");
+  await page.keyboard.press("F2");
+  await identificar();
+  await expect(receber).toContainText("Cabe R$ 20,00 no crediário");
+  await receber.getByRole("button", { name: "Adicionar forma" }).click();
+  await receber.getByLabel("Forma de pagamento").selectOption("account");
+  await receber.getByRole("button", { name: "Finalizar venda" }).click();
+  await expect(page.getByRole("region", { name: /^Venda PED/ })).toContainText("R$ 7,00");
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // RECEBER O CREDIARIO em dinheiro: entra na gaveta.
+  await page.getByRole("button", { name: "Receber crediário" }).click();
+  const crediario = page.getByRole("dialog", { name: "Receber crediário" });
+  await crediario.getByLabel(/Nome, CPF ou telefone/).fill(cliente);
+  await crediario.getByRole("button", { name: "Buscar" }).click();
+  await crediario.getByRole("button", { name: cliente }).click();
+  await expect(crediario).toContainText("deve R$ 7,00 no crediário");
+  await expect(crediario.getByLabel("Valor recebido")).toHaveValue("7.00");
+  await crediario.getByRole("button", { name: "Receber" }).click();
+  await expect(page.getByRole("status")).toContainText("sem crédito e sem dívida");
+
+  // A GAVETA conta os 3,50 da venda e os 7,00 do crediario.
+  await page.keyboard.press("F10");
+  await expect(page.getByRole("dialog", { name: "Fechar o caixa" })).toContainText("R$ 10,50");
+  await page.keyboard.press("Escape");
+
+  // O ESTOQUE: 50 + 2 (voltaram na troca) - 3 - 2 = 47.
+  expect(await saldoNaLista(page, sku)).toContain("47");
+});

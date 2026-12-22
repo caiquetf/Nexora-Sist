@@ -43,7 +43,13 @@ const {
   guardarEmEspera,
   listarEmEspera,
   retomarEmEspera,
+  consultarConta,
+  devolverParaCredito,
+  receberCrediario,
+  definirLimiteDaConta,
+  acertarConta,
 } = await import("./acoes");
+const { ReceberCrediarioNoCaixa, saldoLegivel } = await import("./conta");
 import { descontoDaLinhaEmCentavos, type ProdutoNoBalcao, type SessaoDetalhe } from "./tipos";
 import type { VendaEmEspera } from "./acoes";
 import type { AcoesDeEspera, GuardarEmEspera } from "./espera";
@@ -1194,5 +1200,355 @@ describe("as acoes da venda em espera", () => {
 
     chamarApi.mockResolvedValueOnce(recusa);
     expect(await retomarEmEspera("e1")).toMatchObject({ ok: false });
+  });
+});
+
+describe("a troca no caixa (F7)", () => {
+  afterEach(cleanup);
+
+  const VELA: ProdutoNoBalcao = {
+    id: "01a0-vela",
+    sku: "VELA-7",
+    name: "Vela 7 dias",
+    unitCode: "UN",
+    casasDaUnidade: 0,
+    salePrice: "10.00",
+  };
+  const IMAGEM: ProdutoNoBalcao = {
+    id: "01a0-imagem",
+    sku: "IMG-30",
+    name: "Imagem 30cm",
+    unitCode: "UN",
+    casasDaUnidade: 0,
+    salePrice: "50.00",
+  };
+  const buscar = vi.fn(async () => ({
+    ok: true as const,
+    clientes: [{ id: "01a0-maria", nome: "Maria", documento: null }],
+  }));
+  const cartao = vi.fn(async () => ({ ok: false as const, mensagem: "sem programa" }));
+
+  function contaCom(saldo: string, limite = "0") {
+    const cabe = Math.max(Number(saldo) + Number(limite), 0);
+    return {
+      customerId: "01a0-maria",
+      nome: "Maria",
+      saldo,
+      limite,
+      creditoDisponivel: Number(saldo) > 0 ? saldo : "0",
+      crediarioDisponivel: Number(limite) > 0 ? String(Math.min(cabe, Number(limite))) : "0",
+    };
+  }
+
+  function montar(opcoes: {
+    fechar?: ReturnType<typeof vi.fn>;
+    devolver?: ReturnType<typeof vi.fn>;
+    conta?: ReturnType<typeof contaCom>;
+  }) {
+    const usuario = userEvent.setup();
+    const devolver = opcoes.devolver ?? vi.fn();
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([VELA, IMAGEM])}
+        fecharCupom={opcoes.fechar ?? vi.fn()}
+        buscarClientes={buscar}
+        consultarCartao={cartao}
+        conta={{
+          consultar: vi.fn(async () => ({
+            ok: true as const,
+            conta: opcoes.conta ?? contaCom("0"),
+          })),
+          devolverParaCredito: devolver,
+        }}
+      />,
+    );
+    return { usuario, devolver };
+  }
+
+  async function identificarMaria(usuario: ReturnType<typeof userEvent.setup>) {
+    await usuario.type(screen.getByLabelText(/Cliente \(cartão fidelidade\)/), "Maria{Enter}");
+    await usuario.click(await screen.findByRole("button", { name: /Maria/ }));
+  }
+
+  it("F7 abre a troca; o devolvido vale o preço de agora e vira crédito", async () => {
+    const { usuario } = montar({});
+    await usuario.keyboard("{F7}");
+    const janela = screen.getByRole("dialog", { name: "Troca de mercadoria" });
+    await usuario.type(
+      within(janela).getByLabelText("Código do produto devolvido"),
+      "VELA-7{Enter}",
+    );
+    await within(janela).findByText("Vela 7 dias");
+    const resumo = within(janela).getByLabelText("Resumo da troca");
+    expect(resumo).toHaveTextContent(/Crédito \(voltou\)R\$\s?10,00/);
+    expect(resumo).toHaveTextContent(/\(crédito\)/);
+    // Sem cliente e sem nada levado, nao ha onde guardar o credito.
+    expect(within(janela).getByRole("button", { name: /Guardar como crédito/ })).toBeDisabled();
+  });
+
+  it("levando mais: o crédito abate no Receber, e a troca vai junto do cupom", async () => {
+    const fechar = vi.fn(async () => ({ ok: false, mensagem: "x" }) as const);
+    const { usuario } = montar({ fechar });
+    await usuario.keyboard("{F7}");
+    const janela = screen.getByRole("dialog", { name: "Troca de mercadoria" });
+    await usuario.type(
+      within(janela).getByLabelText("Código do produto devolvido"),
+      "VELA-7{Enter}",
+    );
+    await within(janela).findByText("Vela 7 dias");
+    await usuario.click(within(janela).getByRole("tab", { name: /Produtos levados/ }));
+    await usuario.type(
+      within(janela).getByLabelText("Código do produto que o cliente leva"),
+      "IMG-30{Enter}",
+    );
+    await within(janela).findByText("Imagem 30cm");
+    expect(within(janela).getByLabelText("Resumo da troca")).toHaveTextContent(/40,00 \(a pagar\)/);
+    await usuario.click(within(janela).getByRole("button", { name: "Receber a troca" }));
+
+    const receber = screen.getByRole("dialog", { name: "Receber" });
+    expect(within(receber).getByLabelText("Crédito da troca")).toHaveTextContent("10,00");
+    // A forma ja vem com o que falta, e nao com o total.
+    expect(within(receber).getByLabelText("Valor pago")).toHaveValue("40.00");
+    await usuario.click(within(receber).getByRole("button", { name: /Finalizar venda/ }));
+    expect(fechar).toHaveBeenCalledWith(
+      "01a0-sessao",
+      expect.objectContaining({
+        items: [{ codigo: "IMG-30", quantity: "1" }],
+        payments: [{ method: "cash", amount: "40.00" }],
+        exchange: {
+          returned: [{ codigo: "VELA-7", quantity: "1", unitValue: "10.00", defective: false }],
+        },
+      }),
+    );
+  });
+
+  it("sem levar nada: guarda o crédito na loja do cliente", async () => {
+    const devolver = vi.fn(async () => ({ ok: true as const, credito: "8.00", saldo: "8.00" }));
+    const { usuario } = montar({ devolver });
+    await usuario.keyboard("{F7}");
+    const janela = screen.getByRole("dialog", { name: "Troca de mercadoria" });
+    await identificarMaria(usuario);
+    await usuario.type(
+      within(janela).getByLabelText("Código do produto devolvido"),
+      "VELA-7{Enter}",
+    );
+    await within(janela).findByText("Vela 7 dias");
+    const valor = within(janela).getByLabelText("Valor pago por Vela 7 dias");
+    await usuario.clear(valor);
+    await usuario.type(valor, "8,00");
+    await usuario.click(within(janela).getByLabelText("Com defeito"));
+    await usuario.click(within(janela).getByRole("tab", { name: "Observação" }));
+    await usuario.type(within(janela).getByLabelText(/Observação da troca/), "trincada");
+    await usuario.click(within(janela).getByRole("button", { name: /Guardar como crédito/ }));
+    expect(devolver).toHaveBeenCalledWith("01a0-sessao", {
+      customerId: "01a0-maria",
+      returned: [{ codigo: "VELA-7", quantity: "1", unitValue: "8.00", defective: true }],
+      notes: "trincada",
+    });
+    expect(await screen.findByText(/R\$\s?8,00 de crédito na loja para Maria/)).toBeInTheDocument();
+  });
+
+  it("a recusa ao guardar o crédito aparece, e a troca fica na tela", async () => {
+    const devolver = vi.fn(async () => ({ ok: false as const, mensagem: "caixa fechado" }));
+    const { usuario } = montar({ devolver });
+    await usuario.keyboard("{F7}");
+    const janela = screen.getByRole("dialog", { name: "Troca de mercadoria" });
+    await identificarMaria(usuario);
+    await usuario.type(
+      within(janela).getByLabelText("Código do produto devolvido"),
+      "VELA-7{Enter}",
+    );
+    await within(janela).findByText("Vela 7 dias");
+    await usuario.click(within(janela).getByRole("button", { name: /Guardar como crédito/ }));
+    expect(await screen.findByText("caixa fechado")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Troca \(1\)/ })).toBeInTheDocument();
+  });
+
+  it("produto desconhecido ou sem preço não entra na devolução", async () => {
+    const { usuario } = montar({});
+    await usuario.keyboard("{F7}");
+    const janela = screen.getByRole("dialog", { name: "Troca de mercadoria" });
+    await usuario.type(within(janela).getByLabelText("Código do produto devolvido"), "NADA{Enter}");
+    expect(await within(janela).findByRole("alert")).toHaveTextContent(/Nenhum produto/);
+    await usuario.click(within(janela).getByRole("button", { name: "Desfazer a troca" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("com crédito e crediário, o Receber oferece as duas formas", async () => {
+    const { usuario } = montar({ conta: contaCom("5", "100") });
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "IMG-30{Enter}");
+    await screen.findByLabelText("Quantidade de Imagem 30cm");
+    await usuario.click(screen.getByRole("button", { name: /Receber/ }));
+    await identificarMaria(usuario);
+    expect(await screen.findByText(/Maria: R\$\s?5,00 de crédito na loja/)).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: /Adicionar forma/ }));
+    const opcoes = within(screen.getByLabelText("Forma de pagamento")).getAllByRole("option");
+    expect(opcoes.map((o) => o.textContent)).toEqual(
+      expect.arrayContaining(["Crédito na loja", "Crediário"]),
+    );
+  });
+
+  it("sem cliente, crédito na loja e crediário não aparecem", async () => {
+    const { usuario } = montar({ conta: contaCom("5", "100") });
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "IMG-30{Enter}");
+    await screen.findByLabelText("Quantidade de Imagem 30cm");
+    await usuario.click(screen.getByRole("button", { name: /Receber/ }));
+    const opcoes = within(screen.getByLabelText("Forma de pagamento")).getAllByRole("option");
+    expect(opcoes.map((o) => o.textContent)).not.toContain("Crédito na loja");
+    expect(opcoes.map((o) => o.textContent)).not.toContain("Crediário");
+  });
+});
+
+describe("receber o crediário no caixa", () => {
+  afterEach(cleanup);
+
+  it("acha o cliente, sugere a dívida e recebe", async () => {
+    const usuario = userEvent.setup();
+    const receber = vi.fn(async () => ({
+      ok: true as const,
+      conta: {
+        customerId: "c1",
+        nome: "Maria",
+        saldo: "-5.00",
+        limite: "100",
+        creditoDisponivel: "0",
+        crediarioDisponivel: "95",
+      },
+    }));
+    const concluir = vi.fn();
+    render(
+      <ReceberCrediarioNoCaixa
+        sessionId="s1"
+        moeda="BRL"
+        buscarClientes={async () => ({
+          ok: true,
+          clientes: [{ id: "c1", nome: "Maria", documento: null }],
+        })}
+        consultar={async () => ({
+          ok: true,
+          conta: {
+            customerId: "c1",
+            nome: "Maria",
+            saldo: "-25.00",
+            limite: "100",
+            creditoDisponivel: "0",
+            crediarioDisponivel: "75",
+          },
+        })}
+        receber={receber}
+        aoConcluir={concluir}
+      />,
+    );
+    await usuario.type(screen.getByLabelText(/Nome, CPF ou telefone/), "Mar{Enter}");
+    await usuario.click(await screen.findByRole("button", { name: "Maria" }));
+    expect(await screen.findByText(/deve R\$\s?25,00 no crediário/)).toBeInTheDocument();
+    const valor = screen.getByLabelText("Valor recebido");
+    expect(valor).toHaveValue("25.00");
+    await usuario.clear(valor);
+    await usuario.type(valor, "20");
+    await usuario.selectOptions(screen.getByLabelText("Forma"), "pix");
+    await usuario.click(screen.getByRole("button", { name: "Receber" }));
+    expect(receber).toHaveBeenCalledWith("s1", { customerId: "c1", amount: "20", method: "pix" });
+    expect(concluir).toHaveBeenCalledWith(expect.stringMatching(/deve R\$\s?5,00/));
+  });
+
+  it("cliente sem dívida: não oferece receber; recusa da API aparece", async () => {
+    const usuario = userEvent.setup();
+    render(
+      <ReceberCrediarioNoCaixa
+        sessionId="s1"
+        moeda="BRL"
+        buscarClientes={async () => ({ ok: false, mensagem: "sem acesso ao cadastro" })}
+        consultar={async () => ({ ok: false, mensagem: "x" })}
+        receber={vi.fn()}
+        aoConcluir={vi.fn()}
+      />,
+    );
+    await usuario.type(screen.getByLabelText(/Nome, CPF ou telefone/), "Mar{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("sem acesso ao cadastro");
+  });
+
+  it("o saldo vira frase, sem sinal solto", () => {
+    const base = {
+      customerId: "c",
+      nome: "M",
+      limite: "0",
+      creditoDisponivel: "0",
+      crediarioDisponivel: "0",
+    };
+    expect(saldoLegivel({ ...base, saldo: "0" }, "BRL")).toBe("sem crédito e sem dívida");
+    expect(saldoLegivel({ ...base, saldo: "-3" }, "BRL")).toMatch(/^deve R\$\s?3,00 no crediário$/);
+    expect(saldoLegivel({ ...base, saldo: "3" }, "BRL")).toMatch(/de crédito na loja$/);
+  });
+});
+
+describe("as acoes da conta do cliente", () => {
+  afterEach(() => chamarApi.mockReset());
+  const recusa = {
+    ok: false,
+    error: { code: "BAD_REQUEST", message: "recusado", details: [] },
+  };
+
+  it("consulta, devolve para crédito e recebe crediário pelas rotas do PDV", async () => {
+    chamarApi.mockResolvedValueOnce({ ok: true, data: { saldo: "1" } });
+    expect(await consultarConta("c1")).toEqual({ ok: true, conta: { saldo: "1" } });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/accounts/c1");
+    chamarApi.mockResolvedValueOnce(recusa);
+    expect(await consultarConta("c1")).toEqual({ ok: false, mensagem: "recusado" });
+
+    chamarApi.mockResolvedValueOnce({ ok: true, data: { credito: "8", saldo: "8" } });
+    const item = { codigo: "V", quantity: "1", unitValue: "8", defective: false };
+    expect(
+      await devolverParaCredito("s1", { customerId: "c1", returned: [item], notes: "  " }),
+    ).toEqual({ ok: true, credito: "8", saldo: "8" });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/sessions/s1/exchanges", {
+      method: "POST",
+      body: { customerId: "c1", returned: [item] },
+    });
+    chamarApi.mockResolvedValueOnce(recusa);
+    expect(await devolverParaCredito("s1", { customerId: "c1", returned: [item] })).toEqual({
+      ok: false,
+      mensagem: "recusado",
+    });
+
+    chamarApi.mockResolvedValueOnce({ ok: true, data: { saldo: "0" } });
+    const r = { customerId: "c1", amount: "5", method: "cash" };
+    expect(await receberCrediario("s1", r)).toEqual({ ok: true, conta: { saldo: "0" } });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/sessions/s1/account-receipts", {
+      method: "POST",
+      body: r,
+    });
+    chamarApi.mockResolvedValueOnce(recusa);
+    expect(await receberCrediario("s1", r)).toEqual({ ok: false, mensagem: "recusado" });
+  });
+
+  it("limite e acerto: vírgula vira ponto, e dívida vai com sinal de menos", async () => {
+    chamarApi.mockResolvedValue({ ok: true, data: {} });
+    const limite = new FormData();
+    limite.set("customerId", "c1");
+    limite.set("creditLimit", "150,50");
+    expect(await definirLimiteDaConta({ ok: false }, limite)).toMatchObject({ ok: true });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/accounts/c1/limit", {
+      method: "PUT",
+      body: { creditLimit: "150.50" },
+    });
+
+    const acerto = new FormData();
+    acerto.set("customerId", "c1");
+    acerto.set("sentido", "divida");
+    acerto.set("amount", "30,00");
+    acerto.set("reason", "caderno");
+    expect(await acertarConta({ ok: false }, acerto)).toMatchObject({ ok: true });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/accounts/c1/adjustments", {
+      method: "POST",
+      body: { amount: "-30.00", reason: "caderno" },
+    });
+
+    chamarApi.mockResolvedValue(recusa);
+    expect(await definirLimiteDaConta({ ok: false }, limite)).toMatchObject({ ok: false });
+    acerto.set("sentido", "credito");
+    expect(await acertarConta({ ok: false }, acerto)).toMatchObject({ ok: false });
   });
 });

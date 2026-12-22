@@ -15,13 +15,15 @@ para procurar botão com o mouse.
 | F3    | Cancelar a venda  | quem vende            |
 | F4    | Colocar em espera | quem vende            |
 | F6    | Vendas em espera  | quem vende            |
+| F7    | Troca             | quem registra troca   |
 | F8    | Monitor de vendas | quem vê o turno       |
 | F9    | Movimentações     | suprimento ou sangria |
 | F10   | Fechar o caixa    | quem fecha o turno    |
 
 F5 ficou de fora de propósito: é o "recarregar" do navegador, e um F5 que
 escapasse do caixa (com uma janela aberta, por exemplo) apagaria a venda da
-tela. F7 está reservada para a troca.
+tela. O botão "Receber crediário" não tem tecla: é raro, e F11/F12 são do
+navegador.
 
 ## Venda em espera não é venda
 
@@ -54,3 +56,54 @@ sangrias, o esperado na gaveta e cada venda do turno.
   idas ao banco num sábado.
 - O esperado na gaveta é o da conferência que a API apura; a soma por forma é só
   exibição.
+
+## A troca (F7)
+
+Como no sistema que a loja já usava: cliente em cima, três abas — **produtos
+devolvidos**, **produtos levados**, **observação** — e, embaixo, crédito contra
+débito.
+
+- **O que o cliente leva é a própria venda da tela.** A aba "levados" bipa no
+  cupom. Ao receber, a troca é uma venda comum com o crédito do que voltou
+  abatido: o servidor grava uma linha de pagamento `exchange` com esse valor, e
+  é por ela que o monitor e a conferência distinguem o que foi pago com a peça
+  devolvida do que foi pago com dinheiro novo.
+- **O valor devolvido nunca passa do preço de agora.** Abaixo, sim (o cliente
+  pode ter pago com desconto). Acima seria o jeito mais simples de tirar
+  dinheiro do caixa sem sangria.
+- **Sobrou crédito, vira crédito na loja — e crédito precisa de dono.** Sem
+  cliente identificado (ou com o consumidor padrão, que é de todo cliente
+  anônimo), a troca é recusada **antes** de a venda existir.
+- **Sem nada levado**, a troca vai direto para o crédito do cliente
+  (`POST /pos/sessions/:id/exchanges`).
+- **O que voltou volta ao estoque, menos o que veio com defeito.** A entrada é
+  feita pela porta do Estoque (origem `exchange`) **depois** da transação, e a
+  falha dela só vai para o log: o cliente já devolveu a peça e o crédito já foi
+  dado. A entrada não muda o custo médio.
+
+## Crédito na loja e crediário: uma conta só
+
+O cliente tem **uma** conta por empresa (`pos_customer_accounts`): saldo
+positivo é crédito na loja, negativo é dívida no crediário. Na loja, os dois
+nascem do mesmo lugar — quem troca por algo mais barato fica com crédito, e os
+poucos clientes de confiança compram na caderneta.
+
+- **O saldo é do gatilho**, recalculado do zero a cada lançamento
+  (`pos_account_entries`, append-only). A aplicação nunca o escreve: um
+  `UPDATE` direto no saldo é descartado pelo gatilho.
+- **O banco recusa o estado proibido**, com a conta travada: crédito usado além
+  do saldo, crediário além do limite, sinal trocado no lançamento. A conferência
+  da aplicação existe para a recusa ser uma frase — e acontecer antes de a venda
+  existir; a do banco, para a corrida entre dois caixas.
+- **Crediário só com limite liberado** por quem administra (Contas de clientes).
+  Limite zero desliga; a dívida que já existe continua devida.
+- **Receber o crediário em dinheiro grava também um suprimento** na gaveta, com
+  o nome do cliente no motivo. Sem ele, a conferência acusaria sobra exatamente
+  do valor recebido. Pix e cartão não passam pela gaveta. Receber acima da
+  dívida é recusado: crédito na loja só nasce de troca ou de acerto.
+- **Acerto manual** (para passar a caderneta de papel, ou corrigir engano) exige
+  motivo, e não apaga nada: um erro se corrige com um acerto ao contrário, e os
+  dois ficam no extrato.
+- **Limitação conhecida:** a venda no crediário baixa o título no Financeiro
+  como paga. A dívida vive na conta do cliente no PDV, e não como título a
+  receber. Levar o crediário para o Financeiro é uma etapa própria.

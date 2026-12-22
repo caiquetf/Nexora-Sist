@@ -1,11 +1,13 @@
 import { and, eq, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { branches, companies, settings, type Database } from "@nexora/core";
+import { branches, companies, settings, withTenantTransaction, type Database } from "@nexora/core";
 import { EsperaService } from "../application/espera.service.js";
+import { ContaService } from "../application/conta.service.js";
 import { CaixaService, type Ator } from "../application/caixa.service.js";
 import { PreferenciasDoBalcaoService } from "../application/preferencias.service.js";
 import type {
+  OrcamentoParaOBalcao,
   CatalogoDoBalcao,
   EstoqueDoBalcao,
   FinanceiroDoBalcao,
@@ -35,6 +37,9 @@ describe("o turno de caixa", () => {
   let admin: Database;
   let db: Database;
   let servico: CaixaService;
+  let conta: ContaService;
+  /** Um cliente identificado (nao o consumidor padrao), para credito e crediario. */
+  let maria: string;
   let vendas: VendasDublê;
   let financeiro: FinanceiroDublê;
   let ator: Ator;
@@ -51,13 +56,24 @@ describe("o turno de caixa", () => {
       return CATALOGO.get(codigo.trim().toUpperCase()) ?? null;
     },
     async cliente(_companyId, partnerId) {
-      return partnerId === cliente ? { id: cliente, name: "Consumidor" } : null;
+      if (partnerId === cliente) return { id: cliente, name: "Consumidor" };
+      if (partnerId === maria) return { id: maria, name: "Maria" };
+      return null;
     },
   };
 
+  /** O que voltou ao estoque pelas trocas, para o teste conferir. */
+  let devolvidos: { exchangeId: string; productId: string; quantity: string }[] = [];
+  let estoqueFora = false;
   const estoque: EstoqueDoBalcao = {
     async depositoAtivo(_companyId, warehouseId) {
       return warehouseId === deposito;
+    },
+    async devolver(_ator, devolucao) {
+      if (estoqueFora) throw new Error("estoque fora do ar");
+      for (const i of devolucao.itens) {
+        devolvidos.push({ exchangeId: devolucao.exchangeId, ...i });
+      }
     },
   };
 
@@ -160,6 +176,39 @@ describe("o turno de caixa", () => {
       }
       return mapa;
     }
+
+    /** Os orcamentos que o dublê conhece, por id. */
+    orcamentos = new Map<string, OrcamentoParaOBalcao>();
+    encerrados: { id: string; numero: string }[] = [];
+    falharAoEncerrar = false;
+
+    async orcamentosAbertos() {
+      const itens = [...this.orcamentos.values()]
+        .filter((o) => o.status === "quote")
+        .map((o) => ({
+          id: o.id,
+          numero: o.numero,
+          cliente: o.cliente,
+          total: "0",
+          emitidoEm: new Date(),
+        }));
+      return { itens, total: itens.length };
+    }
+
+    async orcamento(_ator: { companyId: string; userId: string }, id: string) {
+      return this.orcamentos.get(id) ?? null;
+    }
+
+    async encerrarOrcamento(
+      _ator: { companyId: string; userId: string },
+      id: string,
+      numero: string,
+    ) {
+      if (this.falharAoEncerrar) throw new Error("vendas fora do ar");
+      this.encerrados.push({ id, numero });
+      const o = this.orcamentos.get(id);
+      if (o) this.orcamentos.set(id, { ...o, status: "cancelled" });
+    }
   }
 
   class FinanceiroDublê implements FinanceiroDoBalcao {
@@ -187,14 +236,11 @@ describe("o turno de caixa", () => {
     await limparTudo(admin);
     vendas = new VendasDublê();
     financeiro = new FinanceiroDublê();
-    servico = new CaixaService(
-      db,
-      catalogo,
-      estoque,
-      vendas,
-      financeiro,
-      new PreferenciasDoBalcaoService(db),
-    );
+    devolvidos = [];
+    estoqueFora = false;
+    const preferencias = new PreferenciasDoBalcaoService(db);
+    conta = new ContaService(db, catalogo, estoque, preferencias);
+    servico = new CaixaService(db, catalogo, estoque, vendas, financeiro, preferencias, conta);
 
     const [empresa] = await admin
       .insert(companies)
@@ -236,6 +282,12 @@ describe("o turno de caixa", () => {
 
     await servico.definirPreferencias(ator, cliente);
 
+    maria = uuidv7();
+    await admin.execute(sql`
+      INSERT INTO registry_partners (id, company_id, roles, person_type, legal_name)
+      VALUES (${maria}, ${empresa!.id}, ARRAY['customer']::text[], 'individual', 'Maria')
+    `);
+
     CATALOGO.clear();
     CATALOGO.set("7891000100103", {
       id: uuidv7(),
@@ -253,6 +305,19 @@ describe("o turno de caixa", () => {
       casasDaUnidade: 3,
       salePrice: "6.00",
     });
+    // As trocas gravam o produto com chave estrangeira real para o cadastro:
+    // os dois que o teste devolve existem em `registry_products`.
+    const unidade = uuidv7();
+    await admin.execute(sql`
+      INSERT INTO registry_units (id, company_id, code, name, decimals)
+      VALUES (${unidade}, ${empresa!.id}, 'UN', 'Unidade', 0)
+    `);
+    for (const p of [CATALOGO.get("7891000100103")!, CATALOGO.get("KG-BANANA")!]) {
+      await admin.execute(sql`
+        INSERT INTO registry_products (id, company_id, sku, name, unit_id, sale_price)
+        VALUES (${p.id}, ${empresa!.id}, ${p.sku}, ${p.name}, ${unidade}, ${p.salePrice})
+      `);
+    }
     CATALOGO.set("SEM-PRECO", {
       id: uuidv7(),
       sku: "SEM-PRECO",
@@ -1020,5 +1085,329 @@ describe("o turno de caixa", () => {
     ).rejects.toThrow(/Terminal não encontrado/);
     await expect(espera.retomar(intruso, guardada.id)).rejects.toThrow(/não existe mais/);
     expect(await espera.listar(ator, terminal)).toHaveLength(1);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Troca e conta do cliente
+  // ---------------------------------------------------------------------------
+
+  async function saldoDe(customerId: string): Promise<string> {
+    return (await conta.consultar(ator, customerId)).saldo;
+  }
+
+  it("troca sem levar nada: o que voltou vira crédito na loja e volta ao estoque", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    const banana = CATALOGO.get("KG-BANANA")!;
+    const r = await conta.devolverParaCredito(ator, sessao.id, {
+      customerId: maria,
+      returned: [{ codigo: "KG-BANANA", quantity: "1", unitValue: "6.00" }],
+    });
+    expect(r.credito).toBe("6.000000");
+    expect(await saldoDe(maria)).toBe("6.000000");
+    expect(devolvidos).toEqual([{ exchangeId: r.exchangeId, productId: banana.id, quantity: "1" }]);
+  });
+
+  it("o consumidor padrão não guarda crédito: o crédito precisa de dono", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await expect(
+      conta.devolverParaCredito(ator, sessao.id, {
+        customerId: cliente,
+        returned: [{ codigo: "KG-BANANA", quantity: "1", unitValue: "6.00" }],
+      }),
+    ).rejects.toThrow(/consumidor padrão do balcão não tem conta/);
+  });
+
+  it("recusa devolver por mais do que o preço de agora; abaixo, aceita", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await expect(
+      conta.devolverParaCredito(ator, sessao.id, {
+        customerId: maria,
+        returned: [{ codigo: "KG-BANANA", quantity: "1", unitValue: "6.01" }],
+      }),
+    ).rejects.toThrow(/passa do preço de agora/);
+    expect(await saldoDe(maria)).toBe("0.000000");
+
+    await conta.devolverParaCredito(ator, sessao.id, {
+      customerId: maria,
+      returned: [{ codigo: "KG-BANANA", quantity: "1", unitValue: "5.40" }],
+    });
+    expect(await saldoDe(maria)).toBe("5.400000");
+  });
+
+  it("o que voltou com defeito dá crédito e NÃO volta ao estoque", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await conta.devolverParaCredito(ator, sessao.id, {
+      customerId: maria,
+      returned: [{ codigo: "KG-BANANA", quantity: "1", unitValue: "6.00", defective: true }],
+    });
+    expect(await saldoDe(maria)).toBe("6.000000");
+    expect(devolvidos).toEqual([]);
+  });
+
+  it("o estoque fora do ar não desfaz a troca: o crédito já foi dado", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    estoqueFora = true;
+    await conta.devolverParaCredito(ator, sessao.id, {
+      customerId: maria,
+      returned: [{ codigo: "KG-BANANA", quantity: "1", unitValue: "6.00" }],
+    });
+    expect(await saldoDe(maria)).toBe("6.000000");
+  });
+
+  it("troca levando MAIS: o crédito paga parte da venda e o cliente paga a diferença", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    // Devolve uma banana (6,00) e leva tres aguas (10,50): paga 4,50 no Pix.
+    const cupom = await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "3" }],
+      payments: [{ method: "pix", amount: "4.50" }],
+      exchange: { returned: [{ codigo: "KG-BANANA", quantity: "1", unitValue: "6.00" }] },
+    });
+    expect(cupom.troca).toEqual({ credito: "6.000000", aplicado: "6.000000", sobra: "0.000000" });
+    const linhas = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.company_id', ${ator.companyId}, true)`);
+      return tx
+        .select({ method: payments.method, amount: payments.amount })
+        .from(payments)
+        .where(eq(payments.saleId, cupom.saleId));
+    });
+    expect(linhas.map((l) => `${l.method}:${l.amount}`).sort()).toEqual([
+      "exchange:6.000000",
+      "pix:4.500000",
+    ]);
+    expect(devolvidos).toHaveLength(1);
+  });
+
+  it("troca levando MENOS: o que sobra vira crédito; sem cliente, recusa ANTES de vender", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    const troca = { returned: [{ codigo: "KG-BANANA", quantity: "1", unitValue: "6.00" }] };
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [],
+        exchange: troca,
+      }),
+    ).rejects.toThrow(/identifique o cliente/);
+    expect(vendas.vendidas).toHaveLength(0);
+
+    const cupom = await servico.vender(ator, sessao.id, {
+      customerId: maria,
+      items: [{ codigo: "7891000100103", quantity: "1" }],
+      payments: [],
+      exchange: troca,
+    });
+    expect(cupom.troca).toEqual({ credito: "6.000000", aplicado: "3.500000", sobra: "2.500000" });
+    expect(await saldoDe(maria)).toBe("2.500000");
+  });
+
+  it("o crédito na loja paga uma compra, e não se usa o que não tem", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await conta.acertar(ator, maria, { amount: "2.50", reason: "credito de troca antiga" });
+
+    await expect(
+      servico.vender(ator, sessao.id, {
+        customerId: maria,
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [{ method: "store_credit", amount: "3.50" }],
+      }),
+    ).rejects.toThrow(/tem 2.500000 de crédito na loja/);
+    expect(vendas.vendidas).toHaveLength(0);
+
+    await servico.vender(ator, sessao.id, {
+      customerId: maria,
+      items: [{ codigo: "7891000100103", quantity: "1" }],
+      payments: [
+        { method: "store_credit", amount: "2.50" },
+        { method: "cash", amount: "1.00" },
+      ],
+    });
+    expect(await saldoDe(maria)).toBe("0.000000");
+  });
+
+  it("crédito e crediário exigem o cliente identificado", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await expect(
+      servico.vender(ator, sessao.id, {
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [{ method: "account", amount: "3.50" }],
+      }),
+    ).rejects.toThrow(/identifique o cliente/);
+  });
+
+  it("crediário: só com limite liberado, e nunca acima dele", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    const fiado = (valor: string, qtd: string) =>
+      servico.vender(ator, sessao.id, {
+        customerId: maria,
+        items: [{ codigo: "7891000100103", quantity: qtd }],
+        payments: [{ method: "account", amount: valor }],
+      });
+
+    await expect(fiado("3.50", "1")).rejects.toThrow(/não tem crediário liberado/);
+    await conta.definirLimite(ator, maria, "10");
+    await fiado("7.00", "2");
+    expect(await saldoDe(maria)).toBe("-7.000000");
+    await expect(fiado("7.00", "2")).rejects.toThrow(/comporta mais 3.000000/);
+    expect(vendas.vendidas).toHaveLength(1);
+  });
+
+  it("receber o crediário em dinheiro põe o valor na gaveta, e só até a dívida", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await conta.acertar(ator, maria, { amount: "-7", reason: "caderno de papel" });
+
+    const depois = await conta.receber(ator, sessao.id, {
+      customerId: maria,
+      amount: "5",
+      method: "cash",
+    });
+    expect(depois.saldo).toBe("-2.000000");
+    const detalhe = await servico.detalhe(ator, sessao.id);
+    expect(detalhe.conferencia.esperado).toBe("5.000000");
+
+    await expect(
+      conta.receber(ator, sessao.id, { customerId: maria, amount: "3", method: "pix" }),
+    ).rejects.toThrow(/receba no máximo esse valor/);
+
+    await conta.receber(ator, sessao.id, { customerId: maria, amount: "2", method: "pix" });
+    // Pix nao passa pela gaveta.
+    expect((await servico.detalhe(ator, sessao.id)).conferencia.esperado).toBe("5.000000");
+    expect(await saldoDe(maria)).toBe("0.000000");
+  });
+
+  it("o acerto manual registra a dívida antiga acima do limite, com motivo", async () => {
+    await conta.acertar(ator, maria, { amount: "-50", reason: "caderno de papel" });
+    expect(await saldoDe(maria)).toBe("-50.000000");
+    const extrato = await conta.extrato(ator, maria);
+    expect(extrato).toEqual([
+      expect.objectContaining({ kind: "adjust", amount: "-50.000000", reason: "caderno de papel" }),
+    ]);
+  });
+
+  it("dois caixas usando o mesmo crédito ao mesmo tempo: só um passa", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await conta.acertar(ator, maria, { amount: "3.50", reason: "credito" });
+    const usar = () =>
+      servico.vender(ator, sessao.id, {
+        customerId: maria,
+        items: [{ codigo: "7891000100103", quantity: "1" }],
+        payments: [{ method: "store_credit", amount: "3.50" }],
+      });
+    const resultados = await Promise.allSettled([usar(), usar()]);
+    expect(resultados.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await saldoDe(maria)).toBe("0.000000");
+  });
+
+  it("o BANCO recusa o estado proibido mesmo por SQL cru", async () => {
+    await conta.definirLimite(ator, maria, "10");
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    await servico.vender(ator, sessao.id, {
+      items: [{ codigo: "7891000100103", quantity: "1" }],
+      payments: [{ method: "pix", amount: "3.50" }],
+    });
+    const venda = vendas.vendidas[0]!.id;
+    const lancar = (kind: string, valor: string) =>
+      admin.execute(sql`
+        INSERT INTO pos_account_entries (id, company_id, customer_id, kind, amount, sale_id)
+        VALUES (${uuidv7()}, ${ator.companyId}, ${maria}, ${kind}, ${valor}, ${venda})
+      `);
+
+    // Usar credito que nao existe.
+    await expect(lancar("store_credit_used", "-1")).rejects.toThrow();
+    // Passar do limite do crediario.
+    await expect(lancar("account_sale", "-10.01")).rejects.toThrow();
+    // Sinal trocado: credito de troca negativo nao vira debito calado.
+    await expect(lancar("receipt", "-5")).rejects.toThrow();
+    // Dentro do limite passa; e o saldo e o que o GATILHO soma.
+    await lancar("account_sale", "-10");
+    // A aplicacao escrevendo o saldo a mao: o gatilho joga fora e recalcula.
+    await admin.execute(sql`
+      UPDATE pos_customer_accounts SET balance = 999 WHERE customer_id = ${maria}
+    `);
+    expect(await saldoDe(maria)).toBe("-10.000000");
+    // Lancamento nao se edita nem se apaga.
+    await expect(
+      admin.execute(sql`UPDATE pos_account_entries SET amount = -1 WHERE customer_id = ${maria}`),
+    ).rejects.toThrow();
+    await expect(
+      admin.execute(sql`DELETE FROM pos_account_entries WHERE customer_id = ${maria}`),
+    ).rejects.toThrow();
+  });
+
+  it("a conta de um cliente não aparece para outra empresa", async () => {
+    await conta.acertar(ator, maria, { amount: "5", reason: "credito" });
+    const outra = uuidv7();
+    await admin.execute(sql`
+      INSERT INTO companies (id, legal_name, document) VALUES (${outra}, 'Globex', '22222222000122')
+    `);
+    const linhas = await withTenantTransaction(db, outra, (tx) =>
+      tx.execute(sql`SELECT count(*)::int AS n FROM pos_customer_accounts`),
+    );
+    expect((linhas.rows[0] as { n: number }).n).toBe(0);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Orcamento puxado no caixa
+  // ---------------------------------------------------------------------------
+
+  function orcamentoDeTeste(status = "quote"): OrcamentoParaOBalcao {
+    return {
+      id: uuidv7(),
+      numero: "ORC-7",
+      status,
+      customerId: maria,
+      cliente: "Maria",
+      discount: "0",
+      itens: [{ codigo: "7891000100103", description: "Água 500ml", quantity: "2", discount: "0" }],
+    };
+  }
+
+  it("puxar lista só os abertos; o convertido é recusado com o motivo", async () => {
+    const aberto = orcamentoDeTeste();
+    const fechado = orcamentoDeTeste("cancelled");
+    vendas.orcamentos.set(aberto.id, aberto);
+    vendas.orcamentos.set(fechado.id, fechado);
+    const lista = await servico.orcamentosAbertos(ator);
+    expect(lista.itens.map((o) => o.id)).toEqual([aberto.id]);
+    expect((await servico.orcamentoParaPuxar(ator, aberto.id)).itens).toHaveLength(1);
+    await expect(servico.orcamentoParaPuxar(ator, fechado.id)).rejects.toThrow(
+      /não está mais em aberto/,
+    );
+    await expect(servico.orcamentoParaPuxar(ator, uuidv7())).rejects.toThrow(/não encontrado/);
+  });
+
+  it("vender o orçamento puxado encerra o orçamento com o número da venda", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    const orc = orcamentoDeTeste();
+    vendas.orcamentos.set(orc.id, orc);
+    const cupom = await servico.vender(ator, sessao.id, {
+      customerId: maria,
+      quoteId: orc.id,
+      items: [{ codigo: "7891000100103", quantity: "2" }],
+      payments: [{ method: "pix", amount: "7.00" }],
+    });
+    expect(vendas.encerrados).toEqual([{ id: orc.id, numero: cupom.numero }]);
+
+    // O mesmo orcamento de novo (outro caixa, outro clique): recusado ANTES.
+    await expect(
+      servico.vender(ator, sessao.id, {
+        customerId: maria,
+        quoteId: orc.id,
+        items: [{ codigo: "7891000100103", quantity: "2" }],
+        payments: [{ method: "pix", amount: "7.00" }],
+      }),
+    ).rejects.toThrow(/não está mais em aberto/);
+    expect(vendas.vendidas).toHaveLength(1);
+  });
+
+  it("falhar ao encerrar o orçamento não desfaz a venda", async () => {
+    const sessao = await servico.abrir(ator, { terminalId: terminal, openingAmount: "0" });
+    const orc = orcamentoDeTeste();
+    vendas.orcamentos.set(orc.id, orc);
+    vendas.falharAoEncerrar = true;
+    const cupom = await servico.vender(ator, sessao.id, {
+      quoteId: orc.id,
+      items: [{ codigo: "7891000100103", quantity: "1" }],
+      payments: [{ method: "pix", amount: "3.50" }],
+    });
+    expect(cupom.numero).toBe("PED-1");
   });
 });

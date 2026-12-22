@@ -63,6 +63,27 @@ export default defineModule({
       floor: "manager",
     },
     {
+      // A troca devolve mercadoria ao estoque e gera credito: e atendimento de
+      // balcao, como vender, e quem opera o caixa faz sem chamar ninguem. O
+      // controle esta no valor - nunca acima do preco de agora - e na trilha.
+      key: "pos.exchange.register",
+      label: "Fazer troca no caixa",
+      default: ["operator", "manager", "admin", "owner"],
+    },
+    {
+      key: "pos.account.receive",
+      label: "Receber crediário no caixa",
+      default: ["operator", "manager", "admin", "owner"],
+    },
+    {
+      // Liberar crediario e acertar saldo e decidir quem pode levar sem pagar:
+      // nao e tarefa de balcao.
+      key: "pos.account.manage",
+      label: "Liberar crediário e acertar conta de cliente",
+      default: ["admin", "owner"],
+      floor: "manager",
+    },
+    {
       key: "pos.terminal.manage",
       label: "Cadastrar e configurar terminais",
       default: ["admin", "owner"],
@@ -87,6 +108,14 @@ export default defineModule({
         label: "Caixas e conferências",
         order: 71,
         permission: "pos.session.view",
+      },
+      {
+        group: "PDV",
+        key: "contas",
+        href: "/pdv/contas",
+        label: "Contas de clientes",
+        order: 73,
+        permission: "pos.account.manage",
       },
       {
         group: "PDV",

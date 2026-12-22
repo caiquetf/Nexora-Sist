@@ -7,13 +7,16 @@ import { SemAcesso } from "../../../shell/sem-acesso";
 import { Badge } from "../../../ui";
 import {
   abrirCaixa,
+  consultarConta,
   consultarProduto,
+  devolverParaCredito,
   fecharCaixa,
   fecharCupom,
   guardarEmEspera,
   listarEmEspera,
   movimentarCaixa,
   prepararCaixa,
+  receberCrediario,
   retomarEmEspera,
 } from "./acoes";
 import { MonitorDoTurno } from "./monitor";
@@ -108,6 +111,7 @@ export default async function PdvPage({
   // (F9, F10) quando alguem pede. Juntos na mesma tela, eram metade do que o
   // operador via enquanto bipava - e nada disso e usado a cada venda.
   const podeVender = pode(sessao, "pos.sale.register");
+  const podeReceberCrediario = pode(sessao, "pos.account.receive");
   const gaveta =
     aberta?.ok && (pode(sessao, "pos.cash.supply") || pode(sessao, "pos.cash.withdraw")) ? (
       <FormularioDeMovimento
@@ -216,6 +220,11 @@ export default async function PdvPage({
               {...(gaveta ? { gaveta } : {})}
               {...(fechamento ? { fechamento } : {})}
               {...(monitor ? { monitor } : {})}
+              conta={{
+                consultar: consultarConta,
+                devolverParaCredito,
+                ...(podeReceberCrediario ? { receber: receberCrediario } : {}),
+              }}
               espera={{
                 terminalId: terminal.id,
                 listar: listarEmEspera,

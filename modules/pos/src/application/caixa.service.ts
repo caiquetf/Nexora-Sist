@@ -34,8 +34,10 @@ import {
   type FormaDePagamento,
   type TipoDeMovimento,
 } from "../domain/caixa.js";
+import { cabeNaUnidade } from "../domain/quantidade.js";
 import { cashMovements, payments, sessions, terminals } from "../schema/pos.js";
 import { PreferenciasDoBalcaoService } from "./preferencias.service.js";
+import { ContaService, traduzirRecusaDoBanco } from "./conta.service.js";
 import {
   CATALOGO_DO_BALCAO,
   ESTOQUE_DO_BALCAO,
@@ -96,6 +98,18 @@ export interface EntradaDeVendaRapida {
   readonly useLoyaltyReward?: boolean;
   readonly items: readonly ItemDaVendaRapida[];
   readonly payments: readonly PagamentoDaVenda[];
+  /** A troca que esta venda completa: o que voltou paga parte do que vai. */
+  readonly exchange?: {
+    readonly returned: readonly {
+      codigo: string;
+      quantity: string;
+      unitValue: string;
+      defective?: boolean;
+    }[];
+    readonly notes?: string | null;
+  };
+  /** O orcamento puxado para esta venda. */
+  readonly quoteId?: string;
 }
 
 export interface SessaoResumo {
@@ -156,6 +170,8 @@ export interface CupomDaVenda {
     readonly total: string;
   }[];
   readonly pagamentos: readonly { readonly method: FormaDePagamento; readonly amount: string }[];
+  /** A troca desta venda: quanto voltou, quanto pagou da venda e quanto sobrou de credito. */
+  readonly troca?: { readonly credito: string; readonly aplicado: string; readonly sobra: string };
 }
 
 /**
@@ -182,6 +198,7 @@ export class CaixaService {
     @Inject(VENDAS_DO_BALCAO) private readonly vendas: VendasDoBalcao,
     @Inject(FINANCEIRO_DO_BALCAO) private readonly financeiro: FinanceiroDoBalcao,
     private readonly preferencias: PreferenciasDoBalcaoService,
+    private readonly conta: ContaService,
   ) {}
 
   /**
@@ -399,6 +416,49 @@ export class CaixaService {
       })),
     };
     const formas = entrada.payments.map((p) => ({ forma: p.method, valor: p.amount }));
+
+    // O ORCAMENTO puxado precisa estar em aberto ANTES de a venda existir: um
+    // orcamento ja convertido por outro caixa venderia a mesma proposta duas
+    // vezes.
+    if (entrada.quoteId) {
+      const orcamento = await this.vendas.orcamento(ator, entrada.quoteId);
+      if (!orcamento) throw new NotFoundException("Orçamento não encontrado nesta empresa.");
+      if (orcamento.status !== "quote") {
+        throw new BadRequestException(
+          `O orçamento ${orcamento.numero} não está mais em aberto: talvez já tenha virado venda. Nada foi registrado.`,
+        );
+      }
+    }
+
+    // A TROCA: o que voltou e apurado no catalogo, com o valor conferido contra
+    // o preco de agora, ANTES de qualquer coisa ser gravada.
+    const devolucao = entrada.exchange
+      ? await this.conta.apurarDevolucao(ator, entrada.exchange)
+      : null;
+
+    // A CONTA DO CLIENTE: credito na loja e crediario sao do cliente
+    // identificado, e conferidos antes de a venda existir.
+    const creditoUsado = somarDecimais(
+      entrada.payments.filter((p) => p.method === "store_credit").map((p) => p.amount),
+    );
+    const crediario = somarDecimais(
+      entrada.payments.filter((p) => p.method === "account").map((p) => p.amount),
+    );
+    const usaConta = paraInteiro(creditoUsado) > 0n || paraInteiro(crediario) > 0n;
+    if (usaConta) {
+      if (!entrada.customerId) {
+        throw new BadRequestException(
+          "Crédito na loja e crediário são do cliente: identifique o cliente antes de receber.",
+        );
+      }
+      await this.conta.exigirClienteDaConta(ator, entrada.customerId);
+      await this.conta.conferirLancamentosDaVenda(ator, {
+        customerId: entrada.customerId,
+        creditoUsado,
+        crediario,
+      });
+    }
+
     const comDesconto = entrada.paymentDiscount
       ? { comDesconto: true, formas: entrada.payments.map((p) => p.method) }
       : undefined;
@@ -408,19 +468,31 @@ export class CaixaService {
     // e a tela so mostra uma previa: um Pix pago pela previa, conferido so
     // depois, deixaria a venda registrada e sem pagamento.
     const previa = await this.vendas.simularBalcao(ator, pedido, comDesconto, fidelidade);
+    // O credito da troca paga primeiro, ate o total; o que sobrar vira credito
+    // na loja - e credito na loja precisa de dono.
+    const aplicadoNaPrevia = devolucao ? menorDecimal(devolucao.credito, previa.total) : "0";
+    if (devolucao && paraInteiro(devolucao.credito) > paraInteiro(aplicadoNaPrevia)) {
+      if (!entrada.customerId) {
+        throw new BadRequestException(
+          "O que voltou vale mais do que o que o cliente leva: identifique o cliente para guardar o crédito na loja. Nada foi registrado.",
+        );
+      }
+      await this.conta.exigirClienteDaConta(ator, entrada.customerId);
+    }
+    const formasComTroca = comLinhaDaTroca(formas, aplicadoNaPrevia);
     // Sem forma de pagamento so quando nao ha nada a pagar: a compra coberta
-    // inteira pelo premio do cartao.
-    if (entrada.payments.length === 0 && paraInteiro(previa.total) > 0n) {
+    // inteira pelo premio do cartao ou pelo credito da troca.
+    if (formasComTroca.length === 0 && paraInteiro(previa.total) > 0n) {
       throw new BadRequestException("Informe como o cliente pagou.");
     }
-    const faltaNaPrevia = faltaPagar(formas, previa.total);
+    const faltaNaPrevia = faltaPagar(formasComTroca, previa.total);
     if (paraInteiro(faltaNaPrevia) > 0n) {
       throw new BadRequestException(
         `O pagamento não cobre a venda: o total é ${previa.total} e faltam ${faltaNaPrevia}. Nada foi registrado.`,
       );
     }
     try {
-      trocoDe(formas, previa.total);
+      trocoDe(formasComTroca, previa.total);
     } catch (erro) {
       if (erro instanceof RangeError) {
         throw new BadRequestException(
@@ -436,10 +508,9 @@ export class CaixaService {
     // O troco e o pagamento sao conferidos contra o total REAL da venda, e nao
     // contra o que a tela calculou: os precos vem do catalogo no servidor, e um
     // total que viesse do cliente seria um desconto que ninguem aprovou.
-    const falta = faltaPagar(
-      entrada.payments.map((p) => ({ forma: p.method, valor: p.amount })),
-      venda.total,
-    );
+    const aplicado = devolucao ? menorDecimal(devolucao.credito, venda.total) : "0";
+    const formasReais = comLinhaDaTroca(formas, aplicado);
+    const falta = faltaPagar(formasReais, venda.total);
     if (paraInteiro(falta) > 0n) {
       throw new BadRequestException(
         `O pagamento não cobre a venda: faltam ${falta}. A venda ${venda.numero} foi registrada e está sem pagamento.`,
@@ -449,15 +520,10 @@ export class CaixaService {
     // cartao e pix nao devolvem troco. A venda JA EXISTE neste ponto, entao a
     // recusa precisa dizer isso: sem a traducao, a resposta seria um 500 sem
     // frase nenhuma, e o operador tentaria de novo criando a segunda venda.
-    const troco = comRecusaLegivel(
-      () =>
-        trocoDe(
-          entrada.payments.map((p) => ({ forma: p.method, valor: p.amount })),
-          venda.total,
-        ),
-      venda.numero,
-    );
+    const troco = comRecusaLegivel(() => trocoDe(formasReais, venda.total), venda.numero);
 
+    let exchangeId: string | null = null;
+    let sobra = "0.000000";
     await withTenantTransaction(
       this.db,
       ator.companyId,
@@ -483,6 +549,52 @@ export class CaixaService {
             createdBy: ator.userId,
           });
         }
+        // O credito da troca entra como uma linha de pagamento: e isso que faz
+        // o monitor e a conferencia enxergarem quanto da venda foi pago com o
+        // que voltou, e nao com dinheiro novo.
+        if (paraInteiro(aplicado) > 0n) {
+          await escopo.insertInto(payments, {
+            id: uuidv7(),
+            sessionId,
+            saleId: venda.id,
+            method: "exchange",
+            amount: paraTexto(paraInteiro(aplicado)),
+            changeAmount: "0",
+            authorization: null,
+            occurredAt: new Date(),
+            createdAt: new Date(),
+            createdBy: ator.userId,
+          });
+        }
+        if (devolucao) {
+          const troca = await this.conta.gravarTroca(tx, ator, {
+            sessionId,
+            customerId: entrada.customerId ?? null,
+            saleId: venda.id,
+            devolucao,
+            aplicado: paraTexto(paraInteiro(aplicado)),
+          });
+          exchangeId = troca.id;
+          sobra = troca.sobra;
+        }
+        if (entrada.customerId && paraInteiro(creditoUsado) > 0n) {
+          await this.conta.lancar(tx, ator, {
+            customerId: entrada.customerId,
+            kind: "store_credit_used",
+            amount: paraTexto(-paraInteiro(creditoUsado)),
+            sessionId,
+            saleId: venda.id,
+          });
+        }
+        if (entrada.customerId && paraInteiro(crediario) > 0n) {
+          await this.conta.lancar(tx, ator, {
+            customerId: entrada.customerId,
+            kind: "account_sale",
+            amount: paraTexto(-paraInteiro(crediario)),
+            sessionId,
+            saleId: venda.id,
+          });
+        }
 
         await recordAudit(tx, {
           companyId: ator.companyId,
@@ -500,7 +612,36 @@ export class CaixaService {
         });
       },
       ator.userId,
-    );
+    ).catch((erro: unknown) => {
+      // A venda JA EXISTE: a recusa precisa dizer isso, senao o operador tenta
+      // de novo e cria a segunda venda.
+      try {
+        traduzirRecusaDoBanco(erro);
+      } catch (traduzido) {
+        if (traduzido instanceof BadRequestException) {
+          throw new BadRequestException(
+            `${traduzido.message} A venda ${venda.numero} foi registrada e está sem pagamento.`,
+          );
+        }
+        throw traduzido;
+      }
+    });
+
+    if (devolucao && exchangeId) {
+      await this.conta.devolverAoEstoque(ator, terminal.warehouseId, exchangeId, devolucao);
+    }
+    // Depois da venda, e sem derruba-la: o cliente ja pagou. Se falhar, o
+    // orcamento fica em aberto e alguem o cancela a mao - o log diz qual.
+    if (entrada.quoteId) {
+      const quoteId = entrada.quoteId;
+      await this.vendas.encerrarOrcamento(ator, quoteId, venda.numero).catch((erro: unknown) => {
+        this.log.error(
+          `Venda ${venda.numero} registrada, mas o orçamento ${quoteId} não foi encerrado: ${
+            erro instanceof Error ? erro.message : String(erro)
+          }`,
+        );
+      });
+    }
 
     // A baixa do titulo, se houver Financeiro. Fora da transacao e sem derrubar
     // a venda: o cliente ja levou a mercadoria e o dinheiro ja esta na gaveta.
@@ -542,7 +683,16 @@ export class CaixaService {
       descontoDePagamento: venda.descontoDePagamento,
       premio: venda.premio,
       items: detalhe?.items ?? [],
-      pagamentos: entrada.payments.map((p) => ({ method: p.method, amount: p.amount })),
+      pagamentos: formasReais.map((p) => ({ method: p.forma, amount: p.valor })),
+      ...(devolucao
+        ? {
+            troca: {
+              credito: devolucao.credito,
+              aplicado: paraTexto(paraInteiro(aplicado)),
+              sobra,
+            },
+          }
+        : {}),
     };
   }
 
@@ -725,6 +875,26 @@ export class CaixaService {
    * dela (CLAUDE.md, defeito 2): a porta abre a propria transacao, e chama-la
    * com esta aberta seguraria duas conexoes do pool por requisicao.
    */
+  /** Os orcamentos em aberto, para o caixa puxar. */
+  async orcamentosAbertos(ator: Ator) {
+    return this.vendas.orcamentosAbertos(ator);
+  }
+
+  /**
+   * Um orcamento para puxar. So em aberto: o convertido ou cancelado nao volta
+   * para a tela, e a recusa diz por que.
+   */
+  async orcamentoParaPuxar(ator: Ator, id: string) {
+    const orcamento = await this.vendas.orcamento(ator, id);
+    if (!orcamento) throw new NotFoundException("Orçamento não encontrado nesta empresa.");
+    if (orcamento.status !== "quote") {
+      throw new BadRequestException(
+        `O orçamento ${orcamento.numero} não está mais em aberto: talvez já tenha virado venda.`,
+      );
+    }
+    return orcamento;
+  }
+
   async vendasDoTurno(ator: Ator, sessionId: string): Promise<readonly VendaDoTurno[]> {
     const linhas = await withTenantTransaction(
       this.db,
@@ -1316,21 +1486,24 @@ function comRecusaLegivel<T>(calculo: () => T, numeroDaVenda: string): T {
   }
 }
 
-/**
- * A quantidade cabe nas casas decimais da unidade?
- *
- * Peca vendida em "UN" nao tem meia peca. Conferido aqui, ANTES de a venda
- * existir: o Estoque tambem recusa, mas ai a venda ja teria sido criada e o
- * balcao ficaria com um documento sem baixa.
- */
-function cabeNaUnidade(quantidade: string, casas: number): boolean {
-  const decimais = quantidade.includes(".") ? (quantidade.split(".")[1] ?? "") : "";
-  return decimais.replace(/0+$/, "").length <= casas;
-}
-
 /** O erro do indice unico parcial de sessao aberta - e nao qualquer duplicata. */
 function violouSessaoAberta(erro: unknown): boolean {
   const causa = (erro as { cause?: { code?: string; constraint?: string } }).cause;
   const alvo = causa ?? (erro as { code?: string; constraint?: string });
   return alvo?.code === "23505" && alvo?.constraint === "uq_pos_sessao_aberta_por_terminal";
+}
+
+/** O menor de dois valores decimais, comparado em inteiro de 6 casas. */
+function menorDecimal(a: string, b: string): string {
+  return paraInteiro(a) <= paraInteiro(b) ? a : b;
+}
+
+/** As formas do operador mais a linha do credito da troca, quando ele paga algo. */
+function comLinhaDaTroca(
+  formas: readonly { forma: FormaDePagamento; valor: string }[],
+  aplicado: string,
+): readonly { forma: FormaDePagamento; valor: string }[] {
+  return paraInteiro(aplicado) > 0n
+    ? [...formas, { forma: "exchange" as const, valor: paraTexto(paraInteiro(aplicado)) }]
+    : formas;
 }

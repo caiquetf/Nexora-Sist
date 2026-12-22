@@ -55,6 +55,8 @@ export const ORIGENS_DE_MOVIMENTO = [
   "purchase",
   "transfer",
   "reversal",
+  // A mercadoria que voltou numa troca de balcao (PDV).
+  "exchange",
 ] as const;
 
 export type OrigemDeMovimento = (typeof ORIGENS_DE_MOVIMENTO)[number];

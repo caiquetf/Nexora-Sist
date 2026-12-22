@@ -172,3 +172,84 @@ export const heldSales = pgTable(
   },
   (t) => [index("ix_pos_held_sales_terminal").on(t.companyId, t.terminalId, t.createdAt)],
 );
+
+/**
+ * A conta do cliente: credito na loja (saldo positivo) e crediario (negativo).
+ *
+ * `balance` e DERIVADO e mantido pelo gatilho (migration 0005), recalculando do
+ * zero a cada lancamento: a aplicacao nunca o escreve.
+ */
+export const customerAccounts = pgTable("pos_customer_accounts", {
+  companyId: idRef("company_id")
+    .notNull()
+    .references(() => companies.id),
+  customerId: idRef("customer_id").notNull(),
+  creditLimit: money("credit_limit").notNull(),
+  balance: money("balance").notNull(),
+  ...auditColumns,
+});
+
+/** Os lancamentos da conta, com sinal. Append-only: corrige-se com outro. */
+export const accountEntries = pgTable(
+  "pos_account_entries",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    customerId: idRef("customer_id").notNull(),
+    kind: varchar("kind", { length: 20 }).notNull(),
+    amount: money("amount").notNull(),
+    method: varchar("method", { length: 12 }),
+    sessionId: idRef("session_id"),
+    saleId: idRef("sale_id"),
+    exchangeId: idRef("exchange_id"),
+    reason: text("reason"),
+    occurredAt: instant("occurred_at").notNull(),
+    createdAt: instant("created_at").notNull(),
+    createdBy: idRef("created_by"),
+  },
+  (t) => [index("ix_pos_account_entries_cliente").on(t.companyId, t.customerId, t.occurredAt)],
+);
+
+/** A troca: o que voltou e quanto valeu. O que foi levado e uma venda comum. */
+export const exchanges = pgTable(
+  "pos_exchanges",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    sessionId: idRef("session_id").notNull(),
+    customerId: idRef("customer_id"),
+    saleId: idRef("sale_id"),
+    creditTotal: money("credit_total").notNull(),
+    appliedTotal: money("applied_total").notNull(),
+    surplusTotal: money("surplus_total").notNull(),
+    notes: text("notes"),
+    occurredAt: instant("occurred_at").notNull(),
+    createdAt: instant("created_at").notNull(),
+    createdBy: idRef("created_by"),
+  },
+  (t) => [index("ix_pos_exchanges_sessao").on(t.companyId, t.sessionId, t.occurredAt)],
+);
+
+export const exchangeItems = pgTable(
+  "pos_exchange_items",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    exchangeId: idRef("exchange_id").notNull(),
+    productId: idRef("product_id").notNull(),
+    codigo: text("codigo").notNull(),
+    description: text("description").notNull(),
+    unitCode: text("unit_code").notNull(),
+    quantity: money("quantity").notNull(),
+    unitValue: money("unit_value").notNull(),
+    total: money("total").notNull(),
+    defective: boolean("defective").notNull(),
+  },
+  (t) => [index("ix_pos_exchange_items_troca").on(t.companyId, t.exchangeId)],
+);

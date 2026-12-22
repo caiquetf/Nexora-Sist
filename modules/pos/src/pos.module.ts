@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { CaixaController } from "./api/caixa.controller.js";
 import { CaixaService } from "./application/caixa.service.js";
 import { EsperaService } from "./application/espera.service.js";
+import { ContaService } from "./application/conta.service.js";
 import { PreferenciasDoBalcaoService } from "./application/preferencias.service.js";
 
 /**
@@ -14,7 +15,7 @@ import { PreferenciasDoBalcaoService } from "./application/preferencias.service.
  */
 @Module({
   controllers: [CaixaController],
-  providers: [CaixaService, PreferenciasDoBalcaoService, EsperaService],
+  providers: [CaixaService, PreferenciasDoBalcaoService, EsperaService, ContaService],
   exports: [CaixaService, PreferenciasDoBalcaoService],
 })
 export class PosModule {}

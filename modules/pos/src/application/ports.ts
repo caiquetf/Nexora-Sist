@@ -151,6 +151,58 @@ export interface VendasDoBalcao {
     ator: { companyId: string; userId: string },
     saleIds: readonly string[],
   ): Promise<ReadonlyMap<string, ResumoDaVendaDoBalcao>>;
+
+  /**
+   * Os orcamentos em aberto, os mais recentes primeiro, para o caixa puxar.
+   * `total` e quantos existem: a tela diz "os N mais recentes" quando ha mais,
+   * em vez de afirmar que o resto nao existe (CLAUDE.md, defeito 3).
+   */
+  orcamentosAbertos(ator: {
+    companyId: string;
+    userId: string;
+  }): Promise<{ readonly itens: readonly ResumoDoOrcamento[]; readonly total: number }>;
+
+  /** Um orcamento com os itens pelo CODIGO do produto; null se nao existe. */
+  orcamento(
+    ator: { companyId: string; userId: string },
+    id: string,
+  ): Promise<OrcamentoParaOBalcao | null>;
+
+  /**
+   * O orcamento virou venda no caixa: sai da lista de abertos, com o numero da
+   * venda no motivo. A venda e um documento NOVO - o do balcao, com o preco de
+   * agora -, e o orcamento fica como registro do que foi proposto.
+   */
+  encerrarOrcamento(
+    ator: { companyId: string; userId: string },
+    id: string,
+    numeroDaVenda: string,
+  ): Promise<void>;
+}
+
+export interface ResumoDoOrcamento {
+  readonly id: string;
+  readonly numero: string;
+  readonly cliente: string;
+  readonly total: string;
+  readonly emitidoEm: Date;
+}
+
+export interface OrcamentoParaOBalcao {
+  readonly id: string;
+  readonly numero: string;
+  readonly status: string;
+  readonly customerId: string;
+  readonly cliente: string;
+  /** O desconto geral do documento, fora o dos itens. */
+  readonly discount: string;
+  readonly itens: readonly {
+    /** SKU do produto; null se o produto saiu do cadastro. */
+    readonly codigo: string | null;
+    readonly description: string;
+    readonly quantity: string;
+    readonly discount: string;
+  }[];
 }
 
 export interface ResumoDaVendaDoBalcao {
@@ -191,7 +243,7 @@ export interface FinanceiroDoBalcao {
 }
 
 /**
- * O que o PDV precisa saber do ESTOQUE - e e uma coisa so.
+ * O que o PDV precisa do ESTOQUE.
  *
  * A mercadoria sai pelo modulo de Vendas, que ja confere o deposito no momento
  * da baixa. O que falta e antes: o terminal guarda de qual deposito o balcao
@@ -202,6 +254,22 @@ export interface FinanceiroDoBalcao {
  */
 export interface EstoqueDoBalcao {
   depositoAtivo(companyId: string, warehouseId: string): Promise<boolean>;
+
+  /**
+   * Devolve ao deposito o que voltou numa troca, como ENTRADA com origem
+   * `exchange` e a troca como referencia, em lote e numa transacao so.
+   *
+   * Sem custo unitario de proposito: a peca que volta nao tem custo novo, e
+   * uma entrada sem custo deixa o custo medio como estava.
+   */
+  devolver(
+    ator: { companyId: string; userId: string },
+    devolucao: {
+      readonly warehouseId: string;
+      readonly exchangeId: string;
+      readonly itens: readonly { readonly productId: string; readonly quantity: string }[];
+    },
+  ): Promise<void>;
 }
 
 export const CATALOGO_DO_BALCAO = Symbol("CATALOGO_DO_BALCAO");

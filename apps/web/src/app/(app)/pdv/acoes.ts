@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { chamarApi, falha, TRACE_LOCAL, type EstadoDeFormulario } from "../../../lib/acoes";
-import type { ProdutoNoBalcao } from "./tipos";
+import type { ContaDoCliente, ProdutoNoBalcao } from "./tipos";
 
 /**
  * O PDV: abrir o turno, movimentar a gaveta, vender e fechar.
@@ -131,6 +131,8 @@ export interface CupomRegistrado {
     readonly total: string;
   }[];
   readonly pagamentos: readonly { readonly method: string; readonly amount: string }[];
+  /** A troca deste cupom: quanto voltou, quanto pagou e quanto virou credito. */
+  readonly troca?: { readonly credito: string; readonly aplicado: string; readonly sobra: string };
 }
 
 /**
@@ -152,6 +154,11 @@ export async function fecharCupom(
     readonly paymentDiscount?: boolean;
     /** Usa o premio do cartao fidelidade (com `customerId`). */
     readonly useLoyaltyReward?: boolean;
+    /** A troca que este cupom completa: o que voltou paga parte do que vai. */
+    readonly exchange?: {
+      readonly returned: readonly ItemDevolvidoNaTela[];
+      readonly notes?: string;
+    };
   },
 ): Promise<{ ok: true; cupom: CupomRegistrado } | EstadoDeFormulario> {
   if (cupom.items.length === 0) {
@@ -159,7 +166,7 @@ export async function fecharCupom(
   }
   // Sem forma de pagamento so com o premio: e a compra que ele pode cobrir
   // inteira. Com total acima de zero, a API recusa e diz o total.
-  if (cupom.payments.length === 0 && !cupom.useLoyaltyReward) {
+  if (cupom.payments.length === 0 && !cupom.useLoyaltyReward && !cupom.exchange) {
     return { ok: false, mensagem: "Informe como o cliente pagou.", traceId: TRACE_LOCAL };
   }
 
@@ -172,6 +179,14 @@ export async function fecharCupom(
       ...(cupom.customerId ? { customerId: cupom.customerId } : {}),
       ...(cupom.paymentDiscount ? { paymentDiscount: true } : {}),
       ...(cupom.useLoyaltyReward ? { useLoyaltyReward: true } : {}),
+      ...(cupom.exchange
+        ? {
+            exchange: {
+              returned: cupom.exchange.returned,
+              ...(cupom.exchange.notes?.trim() ? { notes: cupom.exchange.notes.trim() } : {}),
+            },
+          }
+        : {}),
     },
   });
   if (!resultado.ok) return falha(resultado.error);
@@ -461,4 +476,98 @@ export async function retomarEmEspera(
   });
   if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
   return { ok: true, venda: resposta.data };
+}
+
+/** A conta do cliente, para o Receber oferecer credito e crediario. */
+export async function consultarConta(
+  customerId: string,
+): Promise<{ ok: true; conta: ContaDoCliente } | { ok: false; mensagem: string }> {
+  const resposta = await chamarApi<ContaDoCliente>(`/pos/accounts/${customerId}`);
+  if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
+  return { ok: true, conta: resposta.data };
+}
+
+/** Um item devolvido na troca, como a tela manda. */
+export interface ItemDevolvidoNaTela {
+  readonly codigo: string;
+  readonly quantity: string;
+  readonly unitValue: string;
+  readonly defective: boolean;
+}
+
+/**
+ * A troca sem nada levado: o que voltou vira credito na loja do cliente.
+ * Com algo levado, a troca vai junto do cupom (`fecharCupom` com `exchange`).
+ */
+export async function devolverParaCredito(
+  sessionId: string,
+  troca: {
+    readonly customerId: string;
+    readonly returned: readonly ItemDevolvidoNaTela[];
+    readonly notes?: string;
+  },
+): Promise<
+  { ok: true; credito: string; saldo: string } | { ok: false; mensagem: string; traceId?: string }
+> {
+  const resposta = await chamarApi<{ credito: string; saldo: string }>(
+    `/pos/sessions/${sessionId}/exchanges`,
+    {
+      method: "POST",
+      body: {
+        customerId: troca.customerId,
+        returned: troca.returned,
+        ...(troca.notes?.trim() ? { notes: troca.notes.trim() } : {}),
+      },
+    },
+  );
+  if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
+  revalidatePath("/pdv");
+  return { ok: true, credito: resposta.data.credito, saldo: resposta.data.saldo };
+}
+
+/** O cliente pagando o crediario no caixa. Em dinheiro, entra na gaveta. */
+export async function receberCrediario(
+  sessionId: string,
+  recebimento: { readonly customerId: string; readonly amount: string; readonly method: string },
+): Promise<{ ok: true; conta: ContaDoCliente } | { ok: false; mensagem: string }> {
+  const resposta = await chamarApi<ContaDoCliente>(`/pos/sessions/${sessionId}/account-receipts`, {
+    method: "POST",
+    body: recebimento,
+  });
+  if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
+  revalidatePath("/pdv");
+  revalidatePath(`/pdv/caixas/${sessionId}`);
+  return { ok: true, conta: resposta.data };
+}
+
+export async function definirLimiteDaConta(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const customerId = texto(dados, "customerId");
+  const resultado = await chamarApi(`/pos/accounts/${customerId}/limit`, {
+    method: "PUT",
+    body: { creditLimit: texto(dados, "creditLimit").replace(",", ".") || "0" },
+  });
+  if (!resultado.ok) return falha(resultado.error);
+  revalidatePath("/pdv/contas");
+  revalidatePath(`/pdv/contas/${customerId}`);
+  return { ok: true, mensagem: "Limite do crediário salvo." };
+}
+
+export async function acertarConta(
+  _anterior: EstadoDeFormulario,
+  dados: FormData,
+): Promise<EstadoDeFormulario> {
+  const customerId = texto(dados, "customerId");
+  const sentido = texto(dados, "sentido");
+  const valor = texto(dados, "amount").replace(",", ".");
+  const resultado = await chamarApi(`/pos/accounts/${customerId}/adjustments`, {
+    method: "POST",
+    body: { amount: sentido === "divida" ? `-${valor}` : valor, reason: texto(dados, "reason") },
+  });
+  if (!resultado.ok) return falha(resultado.error);
+  revalidatePath("/pdv/contas");
+  revalidatePath(`/pdv/contas/${customerId}`);
+  return { ok: true, mensagem: "Acerto registrado." };
 }

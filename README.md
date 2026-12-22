@@ -76,8 +76,10 @@ abaixo:
   O PDV **não guarda venda própria**: a venda de balcão é uma venda, criada no
   módulo de Vendas por porta — e o troco sai da gaveta sem ser sangria, que é a
   linha que faz o turno fechar. Venda em espera (o cliente foi buscar o que
-  esqueceu e o caixa atende o próximo) e monitor do turno com o que entrou por
-  forma de pagamento — `modules/pos/README.md` tem as teclas e as regras.
+  esqueceu e o caixa atende o próximo), monitor do turno com o que entrou por
+  forma de pagamento, troca no caixa (o que voltou abate a venda ou vira
+  crédito na loja) e conta do cliente com crédito e crediário de limite
+  liberado — `modules/pos/README.md` tem as teclas e as regras.
 
 - **Central de Licenças (`central`)** — para quem **vende** o NEXORA, e
   licenciada só ao fabricante: clientes, planos (módulos, limites, prazo e

@@ -1,7 +1,7 @@
 import { DATABASE } from "@nexora/api-kit";
-import { Global, Inject, Injectable, Module } from "@nestjs/common";
+import { Global, Inject, Injectable, Module, NotFoundException } from "@nestjs/common";
 import { withTenantTransaction, type Database } from "@nexora/core";
-import { warehouses } from "@nexora/module-inventory";
+import { InventoryModule, MovimentosService, warehouses } from "@nexora/module-inventory";
 import { partners, products, units } from "@nexora/module-registry";
 import { SalesModule, VendasService, orders } from "@nexora/module-sales";
 import {
@@ -11,6 +11,8 @@ import {
   type CatalogoDoBalcao,
   type EstoqueDoBalcao,
   type FidelidadeNoBalcao,
+  type OrcamentoParaOBalcao,
+  type ResumoDoOrcamento,
   type PagamentoComDesconto,
   type PedidoDoBalcao,
   type ProdutoNoBalcao,
@@ -125,7 +127,33 @@ export class CatalogoDoRegistryParaBalcao implements CatalogoDoBalcao {
 
 @Injectable()
 export class EstoqueDoInventoryParaBalcao implements EstoqueDoBalcao {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly movimentos: MovimentosService,
+  ) {}
+
+  /** Pelo servico de movimentos, e nao por INSERT direto: o lote confere unidade e deposito. */
+  async devolver(
+    ator: { companyId: string; userId: string },
+    devolucao: {
+      readonly warehouseId: string;
+      readonly exchangeId: string;
+      readonly itens: readonly { readonly productId: string; readonly quantity: string }[];
+    },
+  ): Promise<void> {
+    if (devolucao.itens.length === 0) return;
+    await this.movimentos.registrarLote(
+      ator,
+      devolucao.itens.map((i) => ({
+        warehouseId: devolucao.warehouseId,
+        productId: i.productId,
+        kind: "in" as const,
+        quantity: i.quantity,
+        notes: "Devolvido numa troca no caixa",
+      })),
+      { origin: "exchange", referenceId: devolucao.exchangeId },
+    );
+  }
 
   async depositoAtivo(companyId: string, warehouseId: string): Promise<boolean> {
     return withTenantTransaction(this.db, companyId, async (tx) => {
@@ -243,6 +271,84 @@ export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
     }
     return mapa;
   }
+
+  async orcamentosAbertos(ator: {
+    companyId: string;
+    userId: string;
+  }): Promise<{ itens: ResumoDoOrcamento[]; total: number }> {
+    const pagina = await this.vendas.listar(ator, { status: "quote", pageSize: 50 });
+    return {
+      total: pagina.total,
+      itens: pagina.items.map((v) => ({
+        id: v.id,
+        numero: v.quoteNumber ?? v.id,
+        cliente: v.customerName,
+        total: v.total,
+        emitidoEm: v.issuedAt,
+      })),
+    };
+  }
+
+  async orcamento(
+    ator: { companyId: string; userId: string },
+    id: string,
+  ): Promise<OrcamentoParaOBalcao | null> {
+    const detalhe = await this.vendas.detalhe(ator, id).catch((erro: unknown) => {
+      if (erro instanceof NotFoundException) return null;
+      throw erro;
+    });
+    if (!detalhe) return null;
+    // O SKU pelos ids EXATOS dos itens: e por ele que o caixa resolve o produto
+    // com o preco de agora, como numa bipada.
+    const ids = [...new Set(detalhe.items.map((i) => i.productId))];
+    const skus = new Map<string, string>();
+    if (ids.length > 0) {
+      const linhas = await withTenantTransaction(
+        this.db,
+        ator.companyId,
+        (tx) =>
+          tx
+            .select({ id: products.id, sku: products.sku })
+            .from(products)
+            .where(
+              and(
+                eq(products.companyId, ator.companyId),
+                inArray(products.id, ids),
+                isNull(products.deletedAt),
+              ),
+            ),
+        ator.userId,
+      );
+      for (const l of linhas) skus.set(l.id, l.sku);
+    }
+    return {
+      id: detalhe.id,
+      numero: detalhe.quoteNumber ?? detalhe.id,
+      status: detalhe.status,
+      customerId: detalhe.customerId,
+      cliente: detalhe.customerName,
+      discount: detalhe.discount,
+      itens: detalhe.items.map((i) => ({
+        codigo: skus.get(i.productId) ?? null,
+        description: i.description,
+        quantity: i.quantity,
+        discount: i.discount,
+      })),
+    };
+  }
+
+  async encerrarOrcamento(
+    ator: { companyId: string; userId: string },
+    id: string,
+    numeroDaVenda: string,
+  ): Promise<void> {
+    await this.vendas.mudarEstado(
+      ator,
+      id,
+      "cancelled",
+      `Convertido na venda ${numeroDaVenda}, no caixa.`,
+    );
+  }
 }
 
 /**
@@ -257,7 +363,7 @@ export class VendasDoModuloSalesParaBalcao implements VendasDoBalcao {
   // documento, baixar o estoque e gerar o titulo. Reimplementar a venda aqui
   // criaria um segundo caminho para vender - e o sistema inteiro existe para
   // que exista um so.
-  imports: [SalesModule],
+  imports: [SalesModule, InventoryModule],
   providers: [
     { provide: CATALOGO_DO_BALCAO, useClass: CatalogoDoRegistryParaBalcao },
     { provide: ESTOQUE_DO_BALCAO, useClass: EstoqueDoInventoryParaBalcao },

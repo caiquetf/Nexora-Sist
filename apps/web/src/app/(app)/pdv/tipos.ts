@@ -139,6 +139,42 @@ export const ROTULO_DA_FORMA: Readonly<Record<string, string>> = Object.freeze({
   pix: "Pix",
   voucher: "Vale",
   other: "Outra",
+  exchange: "Crédito da troca",
+  store_credit: "Crédito na loja",
+  account: "Crediário",
+});
+
+/**
+ * As formas que o operador escolhe sempre. Credito na loja e crediario so
+ * aparecem com cliente que os tem, e o credito da troca o servidor lanca
+ * sozinho - oferecer qualquer um dos tres sem condicao seria oferecer uma
+ * recusa.
+ */
+export const FORMAS_COMUNS: readonly string[] = Object.freeze([
+  "cash",
+  "pix",
+  "debit",
+  "credit",
+  "voucher",
+  "other",
+]);
+
+/** A conta do cliente: credito na loja (saldo positivo) e crediario (negativo). */
+export interface ContaDoCliente {
+  readonly customerId: string;
+  readonly nome: string;
+  readonly saldo: string;
+  readonly limite: string;
+  readonly creditoDisponivel: string;
+  readonly crediarioDisponivel: string;
+}
+
+export const ROTULO_DO_LANCAMENTO: Readonly<Record<string, string>> = Object.freeze({
+  exchange_credit: "Crédito de troca",
+  receipt: "Pagamento do crediário",
+  store_credit_used: "Usou crédito na loja",
+  account_sale: "Compra no crediário",
+  adjust: "Acerto manual",
 });
 
 export const ROTULO_DO_MOVIMENTO: Readonly<Record<string, string>> = Object.freeze({
@@ -180,4 +216,17 @@ export interface VendaDoTurno {
     readonly amount: string;
     readonly changeAmount: string;
   }[];
+}
+
+/**
+ * Saldo positivo e credito; negativo e divida. Em frase, sem sinal solto.
+ *
+ * Aqui, e nao no componente do caixa: a pagina da conta e do SERVIDOR, e uma
+ * funcao de arquivo "use client" chamada dali derruba a pagina inteira.
+ */
+export function saldoLegivel(conta: ContaDoCliente, moeda: string): string {
+  const saldo = Number(conta.saldo);
+  if (saldo > 0) return `${dinheiro(conta.saldo, moeda)} de crédito na loja`;
+  if (saldo < 0) return `deve ${dinheiro(String(-saldo), moeda)} no crediário`;
+  return "sem crédito e sem dívida";
 }

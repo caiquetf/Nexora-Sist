@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { ESTADOS_DA_SESSAO, FORMAS_DE_PAGAMENTO, TIPOS_DE_MOVIMENTO } from "../domain/caixa.js";
+import {
+  ESTADOS_DA_SESSAO,
+  FORMAS_DE_PAGAMENTO,
+  FORMAS_DO_OPERADOR,
+  TIPOS_DE_MOVIMENTO,
+} from "../domain/caixa.js";
 
 /**
  * O que entra pela borda HTTP no PDV.
@@ -93,13 +98,37 @@ export const itemDoCupomSchema = z.object({
 });
 export type ItemDoCupomInput = z.infer<typeof itemDoCupomSchema>;
 
+/**
+ * O pagamento que a TELA manda. `exchange` fica de fora: o credito da troca e
+ * apurado e lancado pelo servidor, e uma tela que pudesse manda-lo diria quanto
+ * credito o cliente tem.
+ */
 export const pagamentoSchema = z.object({
-  method: FORMA_DE_PAGAMENTO,
+  method: z.enum(FORMAS_DO_OPERADOR),
   amount: valorPositivo("valor"),
   /** Autorização do cartão, id do pix: o que se cita quando a operadora contesta. */
   authorization: opcional(120),
 });
 export type PagamentoInput = z.infer<typeof pagamentoSchema>;
+
+/**
+ * Um item devolvido na troca. `unitValue` e o que o cliente pagou; o servidor
+ * recusa acima do preco de agora.
+ */
+export const itemDevolvidoSchema = z.object({
+  codigo: z.string().trim().min(1, "bipe ou digite o código").max(60),
+  quantity: quantidade,
+  unitValue: valorNaoNegativo("valor pago"),
+  /** Voltou com defeito: nao volta ao estoque vendavel. */
+  defective: z.boolean().optional().default(false),
+});
+export type ItemDevolvidoInput = z.infer<typeof itemDevolvidoSchema>;
+
+export const trocaSchema = z.object({
+  returned: z.array(itemDevolvidoSchema).min(1, "informe o que o cliente devolveu").max(200),
+  notes: opcional(500),
+});
+export type TrocaInput = z.infer<typeof trocaSchema>;
 
 export const quickSaleSchema = z.object({
   /** Em branco, usa o consumidor padrão da empresa. */
@@ -117,6 +146,10 @@ export const quickSaleSchema = z.object({
   paymentDiscount: z.boolean().optional().default(false),
   /** Usa o premio do cartao fidelidade do cliente (exige `customerId`). */
   useLoyaltyReward: z.boolean().optional().default(false),
+  /** A troca que esta venda completa: o que voltou paga parte do que vai. */
+  exchange: trocaSchema.optional(),
+  /** O orcamento puxado para esta venda: encerrado depois que ela existir. */
+  quoteId: z.uuid().optional(),
 });
 export type QuickSaleInput = z.infer<typeof quickSaleSchema>;
 
@@ -196,3 +229,33 @@ export const holdSaleSchema = z.object({
     .max(500),
 });
 export type HoldSaleInput = z.infer<typeof holdSaleSchema>;
+
+/** A troca sem nada levado: o que voltou vira credito na loja do cliente. */
+export const returnOnlySchema = trocaSchema.extend({ customerId: z.uuid() });
+export type ReturnOnlyInput = z.infer<typeof returnOnlySchema>;
+
+/** O cliente pagando o crediario no caixa. */
+export const accountReceiptSchema = z.object({
+  customerId: z.uuid(),
+  amount: valorPositivo("valor"),
+  method: z.enum(["cash", "debit", "credit", "pix"]),
+});
+export type AccountReceiptInput = z.infer<typeof accountReceiptSchema>;
+
+/** Liberar (ou recolher) o crediario de um cliente. Zero e sem crediario. */
+export const accountLimitSchema = z.object({ creditLimit: valorNaoNegativo("limite") });
+export type AccountLimitInput = z.infer<typeof accountLimitSchema>;
+
+/**
+ * Acerto manual. Com sinal: negativo registra divida (o caderno de papel),
+ * positivo registra credito. Motivo obrigatorio, como na sangria.
+ */
+export const accountAdjustSchema = z.object({
+  amount: z
+    .string()
+    .trim()
+    .regex(/^-?\d+(\.\d{1,6})?$/, "valor: use ponto, e sinal de menos para dívida")
+    .refine((v) => Number.parseFloat(v) !== 0, "o acerto não pode ser zero"),
+  reason: z.string().trim().min(3, "diga o motivo do acerto").max(300),
+});
+export type AccountAdjustInput = z.infer<typeof accountAdjustSchema>;

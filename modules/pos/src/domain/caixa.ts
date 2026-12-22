@@ -53,7 +53,39 @@ export function ehEntrada(tipo: TipoDeMovimento): boolean {
  * toda sessao fechar com sobra do valor exato das vendas eletronicas - e o
  * operador procuraria por horas um dinheiro que nunca esteve ali.
  */
-export const FORMAS_DE_PAGAMENTO = ["cash", "debit", "credit", "pix", "voucher", "other"] as const;
+export const FORMAS_DE_PAGAMENTO = [
+  "cash",
+  "debit",
+  "credit",
+  "pix",
+  "voucher",
+  "other",
+  // O credito de uma troca feita agora. Quem lanca e o SERVIDOR, com o valor
+  // que ele mesmo apurou: a tela nunca manda esta forma.
+  "exchange",
+  // O credito na loja que sobrou de uma troca anterior.
+  "store_credit",
+  // O crediario: o cliente leva e paga depois.
+  "account",
+] as const;
+
+/** As formas que a tela pode mandar. `exchange` so o servidor lanca. */
+export const FORMAS_DO_OPERADOR = [
+  "cash",
+  "debit",
+  "credit",
+  "pix",
+  "voucher",
+  "other",
+  "store_credit",
+  "account",
+] as const satisfies readonly FormaDePagamento[];
+
+/** As formas que mexem na conta do cliente, e por isso exigem cliente identificado. */
+export const FORMAS_DA_CONTA: readonly FormaDePagamento[] = Object.freeze([
+  "store_credit",
+  "account",
+]);
 export type FormaDePagamento = (typeof FORMAS_DE_PAGAMENTO)[number];
 
 export function afetaGaveta(forma: FormaDePagamento): boolean {

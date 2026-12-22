@@ -20,7 +20,16 @@ import {
 import type { Request } from "express";
 import { CaixaService, type Ator } from "../application/caixa.service.js";
 import { EsperaService } from "../application/espera.service.js";
+import { ContaService } from "../application/conta.service.js";
 import {
+  accountAdjustSchema,
+  accountLimitSchema,
+  accountReceiptSchema,
+  returnOnlySchema,
+  type AccountAdjustInput,
+  type AccountLimitInput,
+  type AccountReceiptInput,
+  type ReturnOnlyInput,
   cashMovementSchema,
   closeSessionSchema,
   createTerminalSchema,
@@ -57,6 +66,7 @@ export class CaixaController {
   constructor(
     private readonly caixa: CaixaService,
     private readonly espera: EsperaService,
+    private readonly conta: ContaService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -285,6 +295,99 @@ export class CaixaController {
   @RequiresPermission("pos.sale.register")
   retomarEmEspera(@Ctx() ctx: RequestContext, @Param("id", ParseUUIDPipe) id: string) {
     return this.espera.retomar(this.ator(ctx), id);
+  }
+
+  /** Os orcamentos em aberto, para puxar no caixa. A permissao e a de vender. */
+  @Get("quotes")
+  @RequiresPermission("pos.sale.register")
+  orcamentos(@Ctx() ctx: RequestContext) {
+    return this.caixa.orcamentosAbertos(this.ator(ctx));
+  }
+
+  @Get("quotes/:quoteId")
+  @RequiresPermission("pos.sale.register")
+  orcamento(@Ctx() ctx: RequestContext, @Param("quoteId", ParseUUIDPipe) quoteId: string) {
+    return this.caixa.orcamentoParaPuxar(this.ator(ctx), quoteId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Troca e conta do cliente
+  // ---------------------------------------------------------------------------
+
+  /**
+   * A troca em que o cliente nao leva nada: o que voltou vira credito na loja.
+   * Com algo levado, a troca vai junto da venda (`exchange` em `/sales`).
+   */
+  @Post("sessions/:sessionId/exchanges")
+  @RequiresPermission("pos.exchange.register")
+  devolverParaCredito(
+    @Ctx() ctx: RequestContext,
+    @Param("sessionId", ParseUUIDPipe) sessionId: string,
+    @Body(new ZodValidationPipe(returnOnlySchema)) corpo: ReturnOnlyInput,
+    @Req() req: Request,
+  ) {
+    return this.conta.devolverParaCredito(this.ator(ctx, req), sessionId, corpo);
+  }
+
+  @Post("sessions/:sessionId/account-receipts")
+  @RequiresPermission("pos.account.receive")
+  receberCrediario(
+    @Ctx() ctx: RequestContext,
+    @Param("sessionId", ParseUUIDPipe) sessionId: string,
+    @Body(new ZodValidationPipe(accountReceiptSchema)) corpo: AccountReceiptInput,
+    @Req() req: Request,
+  ) {
+    return this.conta.receber(this.ator(ctx, req), sessionId, corpo);
+  }
+
+  /**
+   * O saldo de UM cliente, para o caixa oferecer credito e crediario. A mesma
+   * permissao de vender: o operador precisa saber se o cliente tem credito.
+   */
+  @Get("accounts/:customerId")
+  @RequiresPermission("pos.sale.register")
+  contaDoCliente(
+    @Ctx() ctx: RequestContext,
+    @Param("customerId", ParseUUIDPipe) customerId: string,
+  ) {
+    return this.conta.consultar(this.ator(ctx), customerId);
+  }
+
+  @Get("accounts")
+  @RequiresPermission("pos.account.manage")
+  listarContas(@Ctx() ctx: RequestContext) {
+    return this.conta.listar(this.ator(ctx));
+  }
+
+  @Get("accounts/:customerId/entries")
+  @RequiresPermission("pos.account.manage")
+  extratoDaConta(
+    @Ctx() ctx: RequestContext,
+    @Param("customerId", ParseUUIDPipe) customerId: string,
+  ) {
+    return this.conta.extrato(this.ator(ctx), customerId);
+  }
+
+  @Put("accounts/:customerId/limit")
+  @RequiresPermission("pos.account.manage")
+  definirLimite(
+    @Ctx() ctx: RequestContext,
+    @Param("customerId", ParseUUIDPipe) customerId: string,
+    @Body(new ZodValidationPipe(accountLimitSchema)) corpo: AccountLimitInput,
+    @Req() req: Request,
+  ) {
+    return this.conta.definirLimite(this.ator(ctx, req), customerId, corpo.creditLimit);
+  }
+
+  @Post("accounts/:customerId/adjustments")
+  @RequiresPermission("pos.account.manage")
+  acertarConta(
+    @Ctx() ctx: RequestContext,
+    @Param("customerId", ParseUUIDPipe) customerId: string,
+    @Body(new ZodValidationPipe(accountAdjustSchema)) corpo: AccountAdjustInput,
+    @Req() req: Request,
+  ) {
+    return this.conta.acertar(this.ator(ctx, req), customerId, corpo);
   }
 
   /** O escopo vem do TOKEN, nunca do corpo nem da query. */
