@@ -66,6 +66,14 @@ pessimismo: os testes de integração compartilham um banco e truncam tabelas en
 casos, então em paralelo um apaga o cenário do outro — e isso aparece como teste
 instável, nunca como erro claro.
 
+**O cache do turbo e os testes de arquitetura.** Os testes de `packages/core`
+leem arquivos de fora do pacote (`modules/`, os Dockerfiles, `scripts/`). O
+turbo, por padrão, só olha o próprio pacote para decidir se repete um teste —
+e reaproveitou o resultado guardado enquanto a Central entrava sem constar nos
+Dockerfiles, exatamente o que um daqueles testes existe para pegar.
+`packages/core/turbo.json` declara essas entradas; arquivo novo lido pelos
+testes do core entra lá também.
+
 **O instalador Windows** (`desktop/windows/`) só roda de verdade no workflow
 `instalador-windows.yml`, num runner Windows. Aqui dá para testar o configurador
 (`pnpm --filter @nexora/desktop-windows test`) e ensaiar o pacote: o build que

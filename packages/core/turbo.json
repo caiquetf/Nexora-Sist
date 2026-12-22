@@ -1,0 +1,28 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/modules/**",
+        "$TURBO_ROOT$/database/migrations/**",
+        "$TURBO_ROOT$/infrastructure/docker/**",
+        "$TURBO_ROOT$/.dockerignore",
+        "$TURBO_ROOT$/scripts/**",
+        "$TURBO_ROOT$/tools/**"
+      ]
+    },
+    "test:coverage": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/modules/**",
+        "$TURBO_ROOT$/database/migrations/**",
+        "$TURBO_ROOT$/infrastructure/docker/**",
+        "$TURBO_ROOT$/.dockerignore",
+        "$TURBO_ROOT$/scripts/**",
+        "$TURBO_ROOT$/tools/**"
+      ]
+    }
+  }
+}
