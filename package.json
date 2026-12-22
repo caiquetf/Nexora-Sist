@@ -1,6 +1,6 @@
 {
   "name": "nexora",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "NEXORA ERP - plataforma ERP modular on-premise",
   "packageManager": "pnpm@10.33.0",
