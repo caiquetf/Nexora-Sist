@@ -36,7 +36,14 @@ vi.mock("next/link", () => ({
 
 const { Balcao } = await import("./balcao");
 const { FormularioDeFechamento } = await import("./gaveta");
-const { fecharCupom, definirConsumidorPadrao, prepararCaixa } = await import("./acoes");
+const {
+  fecharCupom,
+  definirConsumidorPadrao,
+  prepararCaixa,
+  guardarEmEspera,
+  listarEmEspera,
+  retomarEmEspera,
+} = await import("./acoes");
 import { descontoDaLinhaEmCentavos, type ProdutoNoBalcao, type SessaoDetalhe } from "./tipos";
 import type { VendaEmEspera } from "./acoes";
 import type { AcoesDeEspera, GuardarEmEspera } from "./espera";
@@ -1116,5 +1123,76 @@ describe("o monitor do turno", () => {
     expect(screen.getByRole("dialog", { name: "Monitor de vendas" })).toHaveTextContent(
       "conteudo do monitor",
     );
+  });
+});
+
+describe("as acoes da venda em espera", () => {
+  afterEach(() => chamarApi.mockReset());
+
+  const recusa = {
+    ok: false,
+    error: { code: "NOT_FOUND", message: "Terminal não encontrado nesta empresa.", details: [] },
+  };
+
+  it("lista pelo terminal e repassa a recusa da API como mensagem", async () => {
+    chamarApi.mockResolvedValueOnce({ ok: true, data: [] });
+    expect(await listarEmEspera("t1")).toEqual({ ok: true, vendas: [] });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/terminals/t1/held-sales");
+
+    chamarApi.mockResolvedValueOnce(recusa);
+    expect(await listarEmEspera("t1")).toEqual({
+      ok: false,
+      mensagem: "Terminal não encontrado nesta empresa.",
+    });
+  });
+
+  it("guarda so codigo e quantidade; o nome do cliente so vai junto do cliente", async () => {
+    chamarApi.mockResolvedValue({ ok: true, data: {} });
+    await guardarEmEspera("t1", {
+      items: [{ codigo: "AGUA-500", quantity: "2" }],
+      label: "  vela  ",
+      customerName: "solto",
+    });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/terminals/t1/held-sales", {
+      method: "POST",
+      body: { items: [{ codigo: "AGUA-500", quantity: "2" }], label: "vela" },
+    });
+
+    await guardarEmEspera("t1", {
+      items: [{ codigo: "AGUA-500", quantity: "1" }],
+      customerId: "c1",
+      customerName: "Maria",
+    });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/terminals/t1/held-sales", {
+      method: "POST",
+      body: {
+        items: [{ codigo: "AGUA-500", quantity: "1" }],
+        customerId: "c1",
+        customerName: "Maria",
+      },
+    });
+  });
+
+  it("venda vazia nem chega a API; recusa da API vira mensagem", async () => {
+    expect(await guardarEmEspera("t1", { items: [] })).toEqual({
+      ok: false,
+      mensagem: "Não há o que guardar: a venda está vazia.",
+    });
+    expect(chamarApi).not.toHaveBeenCalled();
+
+    chamarApi.mockResolvedValueOnce(recusa);
+    expect(await guardarEmEspera("t1", { items: [{ codigo: "X", quantity: "1" }] })).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("retoma pelo id e devolve a venda, ou a recusa", async () => {
+    const venda = { id: "e1", items: [{ codigo: "X", quantity: "1" }] };
+    chamarApi.mockResolvedValueOnce({ ok: true, data: venda });
+    expect(await retomarEmEspera("e1")).toEqual({ ok: true, venda });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/held-sales/e1/resume", { method: "POST" });
+
+    chamarApi.mockResolvedValueOnce(recusa);
+    expect(await retomarEmEspera("e1")).toMatchObject({ ok: false });
   });
 });
