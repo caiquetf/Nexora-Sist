@@ -41,10 +41,43 @@ fn versao_e_chave() -> Option<(&'static str, &'static str)> {
 }
 
 /// Ha versao mais nova, publicada e assinada por nos?
+///
+/// A falha da consulta fica registrada. Antes ela era descartada com `.ok()`,
+/// e a primeira loja passou um dia com a 1.0.0 achando que nao havia versao
+/// nova: o TLS 1.3 falhava na rede dela, e nada em lugar nenhum dizia isso.
 fn oferta() -> Option<String> {
     let (atual, chave) = versao_e_chave()?;
-    let m = atualizador::buscar_manifesto(chave, ESPERA_DA_CONSULTA).ok()?;
-    atualizador::e_mais_nova(atual, &m.versao).then_some(m.versao)
+    match atualizador::buscar_manifesto(chave, ESPERA_DA_CONSULTA) {
+        Ok(m) => atualizador::e_mais_nova(atual, &m.versao).then_some(m.versao),
+        Err(e) => {
+            registrar_consulta(&format!("versao {atual}: consulta falhou: {e}"));
+            None
+        }
+    }
+}
+
+/// %LOCALAPPDATA%\Nexora\atualizacao.log: a janela roda como o usuario, que
+/// nao grava em ProgramData\Nexora\logs (essa e do processo elevado).
+fn registrar_consulta(texto: &str) {
+    use std::io::Write;
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else {
+        return;
+    };
+    let pasta = std::path::PathBuf::from(base).join("Nexora");
+    if std::fs::create_dir_all(&pasta).is_err() {
+        return;
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(pasta.join("atualizacao.log"))
+    {
+        let agora = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(f, "[{agora}] {texto}");
+    }
 }
 
 fn main() {

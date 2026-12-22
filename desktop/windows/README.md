@@ -131,6 +131,17 @@ Por que o processo elevado baixa de novo, em vez de receber o arquivo da
 janela: o que a janela baixa fica numa pasta que o usuário pode gravar, e
 poderia ser trocado entre a conferência e a execução como administrador.
 
+**Quando a consulta falha, fica escrito.** A janela registra a falha em
+`%LOCALAPPDATA%\Nexora\atualizacao.log` (o usuário não grava em
+`ProgramData\Nexora\logs`, que é do processo elevado). Antes ela descartava o
+erro, e a primeira loja ficou na 1.0.0 sem nenhum sinal do motivo: na rede
+dela, o TLS 1.3 com `release-assets.githubusercontent.com`, onde o GitHub
+guarda os arquivos, falha no aperto de mão pelo SChannel, e o TLS 1.2
+funciona. Desde a 1.1.1, falha de **rede** é tentada de novo limitada ao
+TLS 1.2. Erro de assinatura ou de SHA-256 nunca é repetido. Uma instalação
+anterior à 1.1.1 nessa rede não chega a ver a versão nova e precisa receber o
+instalador uma vez à mão.
+
 **Só build de lançamento se atualiza.** A versão e a chave pública entram no
 executável só numa tag `v*`; o instalador `-teste` não tem como se atualizar
 (nem virar o de produção).

@@ -175,10 +175,26 @@ pub fn conferir_conteudo(bytes: &[u8], sha256: &str) -> Result<(), Erro> {
     }
 }
 
-fn agente(tempo: Duration) -> Result<ureq::Agent, Erro> {
-    let tls = native_tls::TlsConnector::new().map_err(|e| Erro::Rede(e.to_string()))?;
+/// Como a conexao segura e montada. `Tls12` existe por um defeito real: no
+/// notebook da primeira loja, o TLS 1.3 com o servidor de arquivos do GitHub
+/// (release-assets.githubusercontent.com) falha no aperto de mao pelo SChannel,
+/// e o 1.2 funciona - provavelmente algo na rede no meio do caminho. Sem a
+/// segunda tentativa, a janela abria sem atualizar e sem dizer nada, para
+/// sempre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tls {
+    Padrao,
+    Tls12,
+}
+
+fn agente(tempo: Duration, tls: Tls) -> Result<ureq::Agent, Erro> {
+    let mut construtor = native_tls::TlsConnector::builder();
+    if tls == Tls::Tls12 {
+        construtor.max_protocol_version(Some(native_tls::Protocol::Tlsv12));
+    }
+    let conector = construtor.build().map_err(|e| Erro::Rede(e.to_string()))?;
     Ok(ureq::AgentBuilder::new()
-        .tls_connector(std::sync::Arc::new(tls))
+        .tls_connector(std::sync::Arc::new(conector))
         .timeout_connect(tempo)
         .timeout_read(Duration::from_secs(60))
         .redirects(5)
@@ -186,35 +202,56 @@ fn agente(tempo: Duration) -> Result<ureq::Agent, Erro> {
         .build())
 }
 
+/// Faz o pedido; se a REDE falhar, tenta de novo limitado ao TLS 1.2. Erro de
+/// conteudo (assinatura, SHA-256) nunca e repetido: ele nao e da conexao, e
+/// insistir so esconderia um arquivo adulterado.
+fn com_segunda_tentativa<T>(mut pedido: impl FnMut(Tls) -> Result<T, Erro>) -> Result<T, Erro> {
+    match pedido(Tls::Padrao) {
+        Err(Erro::Rede(primeiro)) => pedido(Tls::Tls12).map_err(|e| match e {
+            Erro::Rede(segundo) => {
+                Erro::Rede(format!("{primeiro}; de novo com TLS 1.2: {segundo}"))
+            }
+            outro => outro,
+        }),
+        resultado => resultado,
+    }
+}
+
 /// Busca e confere o manifesto. `espera` limita a conexao: sem internet, a
 /// janela abre normalmente em poucos segundos, em vez de ficar parada.
 pub fn buscar_manifesto(chave_publica: &str, espera: Duration) -> Result<Manifesto, Erro> {
-    let resposta = agente(espera)?
-        .get(ENDERECO_DO_MANIFESTO)
-        .call()
-        .map_err(|e| Erro::Rede(e.to_string()))?;
-    let mut texto = String::new();
-    resposta
-        .into_reader()
-        .take(64 * 1024)
-        .read_to_string(&mut texto)
-        .map_err(|e| Erro::Rede(e.to_string()))?;
+    let texto = com_segunda_tentativa(|tls| {
+        let resposta = agente(espera, tls)?
+            .get(ENDERECO_DO_MANIFESTO)
+            .call()
+            .map_err(|e| Erro::Rede(e.to_string()))?;
+        let mut texto = String::new();
+        resposta
+            .into_reader()
+            .take(64 * 1024)
+            .read_to_string(&mut texto)
+            .map_err(|e| Erro::Rede(e.to_string()))?;
+        Ok(texto)
+    })?;
     conferir_manifesto(&texto, chave_publica)
 }
 
 /// Baixa o instalador e confere o SHA-256 ANTES de devolver: o chamador so
 /// grava em disco o que ja foi conferido.
 pub fn baixar_instalador(m: &Manifesto) -> Result<Vec<u8>, Erro> {
-    let resposta = agente(Duration::from_secs(15))?
-        .get(&m.url)
-        .call()
-        .map_err(|e| Erro::Rede(e.to_string()))?;
-    let mut bytes = Vec::new();
-    resposta
-        .into_reader()
-        .take(TAMANHO_MAXIMO + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| Erro::Rede(e.to_string()))?;
+    let bytes = com_segunda_tentativa(|tls| {
+        let resposta = agente(Duration::from_secs(15), tls)?
+            .get(&m.url)
+            .call()
+            .map_err(|e| Erro::Rede(e.to_string()))?;
+        let mut bytes = Vec::new();
+        resposta
+            .into_reader()
+            .take(TAMANHO_MAXIMO + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| Erro::Rede(e.to_string()))?;
+        Ok(bytes)
+    })?;
     if bytes.len() as u64 > TAMANHO_MAXIMO {
         return Err(Erro::Conteudo("arquivo grande demais".into()));
     }
@@ -255,6 +292,38 @@ mod testes {
         // Build de teste nunca se atualiza, e versao estranha nunca e oferecida.
         assert!(!e_mais_nova("0.1.0-teste.abc1234", "9.9.9"));
         assert!(!e_mais_nova("0.1.0", "9.9.9-teste"));
+    }
+
+    #[test]
+    fn rede_falhando_tenta_de_novo_com_tls12() {
+        let mut vistos = Vec::new();
+        let r = com_segunda_tentativa(|tls| {
+            vistos.push(tls);
+            match tls {
+                Tls::Padrao => Err(Erro::Rede("handshake".into())),
+                Tls::Tls12 => Ok(7),
+            }
+        });
+        assert_eq!(r.unwrap(), 7);
+        assert_eq!(vistos, vec![Tls::Padrao, Tls::Tls12]);
+    }
+
+    #[test]
+    fn as_duas_falhas_aparecem_no_erro() {
+        let r: Result<(), _> = com_segunda_tentativa(|_| Err(Erro::Rede("caiu".into())));
+        let texto = r.unwrap_err().to_string();
+        assert!(texto.contains("caiu; de novo com TLS 1.2: caiu"), "{texto}");
+    }
+
+    #[test]
+    fn erro_de_conteudo_nao_e_repetido() {
+        let mut chamadas = 0;
+        let r: Result<(), _> = com_segunda_tentativa(|_| {
+            chamadas += 1;
+            Err(Erro::Conteudo("sha256".into()))
+        });
+        assert!(r.is_err());
+        assert_eq!(chamadas, 1);
     }
 
     #[test]
