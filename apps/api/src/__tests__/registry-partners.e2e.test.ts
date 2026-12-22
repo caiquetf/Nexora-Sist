@@ -201,6 +201,39 @@ describe("cadastro de parceiros", () => {
       expect(res.body.items).toHaveLength(1);
       expect(res.body.items[0].legalName).toBe("Moinho Fornecedor S/A");
     });
+
+    it("acha o cliente pelo telefone, com ou sem pontuação", async () => {
+      const { user, auth } = await entrar();
+      await ligarModulo(user.companyId);
+      await criar(auth, {
+        roles: ["customer"],
+        personType: "foreign",
+        legalName: "Dona Cleusa",
+        phone: "(11) 98765-4321",
+      }).expect(201);
+      await criar(auth, {
+        roles: ["customer"],
+        personType: "foreign",
+        legalName: "Seu Jorge",
+        phone: "(21) 3333-0000",
+      }).expect(201);
+
+      for (const termo of ["98765-4321", "987654321", "(11) 98765"]) {
+        const res = await request(h.app.getHttpServer())
+          .get(`${api}/registry/partners?q=${encodeURIComponent(termo)}`)
+          .set("Authorization", auth)
+          .expect(200);
+        expect(res.body.items.map((p: { legalName: string }) => p.legalName)).toEqual([
+          "Dona Cleusa",
+        ]);
+      }
+      // Poucos digitos nao viram busca por telefone: "11" acharia meio cadastro.
+      const curto = await request(h.app.getHttpServer())
+        .get(`${api}/registry/partners?q=11`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(curto.body.items).toHaveLength(0);
+    });
   });
 
   /**

@@ -22,8 +22,8 @@ para procurar botão com o mouse.
 
 F5 ficou de fora de propósito: é o "recarregar" do navegador, e um F5 que
 escapasse do caixa (com uma janela aberta, por exemplo) apagaria a venda da
-tela. O botão "Receber crediário" não tem tecla: é raro, e F11/F12 são do
-navegador.
+tela. Os botões "Receber crediário" e "Orçamentos" não têm tecla: são raros,
+e F11/F12 são do navegador.
 
 ## Venda em espera não é venda
 
@@ -107,3 +107,40 @@ poucos clientes de confiança compram na caderneta.
 - **Limitação conhecida:** a venda no crediário baixa o título no Financeiro
   como paga. A dívida vive na conta do cliente no PDV, e não como título a
   receber. Levar o crediário para o Financeiro é uma etapa própria.
+
+## Orçamento: montado no celular, puxado no caixa
+
+O orçamento é o documento de Vendas no estado `quote` — mesma numeração, mesma
+ficha. O PDV não guarda orçamento próprio; ele **lê** os abertos pela porta
+(`VendasDoBalcao.orcamentosAbertos` e `orcamento`) e **encerra** o que virou
+venda (`encerrarOrcamento`).
+
+- **Orçamento rápido** (`/vendas/orcamento-rapido`): para o cliente do
+  WhatsApp. Cliente novo entra só com nome e telefone, como pessoa física sem
+  documento; o cadastro completo fica para quando comprar. Gerado, vai direto
+  para a folha.
+- **A folha** (`/vendas/:id/imprimir`): dados da loja, itens, validade de sete
+  dias e as formas de pagamento — o valor no Pix ou no dinheiro calculado pela
+  regra da loja, arredondado contra a promessa, e marcado como estimativa,
+  porque o caixa respeita o teto de desconto de cada produto. Orçamento com
+  desconto combinado **não** mostra o desconto de pagamento: no caixa os dois
+  não somam, e a folha não promete o que o caixa nega. O PDF é o "Salvar como
+  PDF" da impressão do navegador; o botão do WhatsApp só aparece com um
+  telefone em que se confia (10 a 13 dígitos).
+- **Puxar no caixa** (botão "Orçamentos"): como retomar uma venda em espera —
+  cada código resolvido de novo no catálogo, com o preço de agora, e o que não
+  voltar é dito pelo nome. Os descontos combinados (da linha e o geral) vêm
+  junto; com eles na tela, prêmio do cartão e desconto de pagamento não são
+  oferecidos. A lista mostra os 50 mais recentes e **diz** quando há mais.
+- **A venda encerra o orçamento** (cancelado com o motivo "Convertido na venda
+  X"), **depois** da venda, fora da transação dela: a falha aqui não desfaz a
+  venda já cobrada — fica registrada no log, e o orçamento segue aberto para
+  ser encerrado à mão. Puxar um orçamento que outro caixa já converteu é
+  recusado antes de cobrar. A conferência é leitura antes da venda, e não
+  trava: dois caixas cobrando o mesmo orçamento no mesmo instante passam os
+  dois — o segundo encerramento é recusado pela máquina de estados e fica no
+  log. O orçamento não reserva estoque nem dinheiro, então o que sobra é uma
+  venda a mais, legítima, e não um saldo errado.
+- **A busca de cliente acha pelo telefone**, só por dígito dos dois lados e a
+  partir de quatro dígitos: o cadastro guarda "(11) 98765-4321" e o balcão
+  procura "987654321".

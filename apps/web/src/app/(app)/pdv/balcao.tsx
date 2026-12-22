@@ -25,6 +25,8 @@ import { ConfirmarEspera, ListaDeEspera, type AcoesDeEspera } from "./espera";
 import type { VendaEmEspera } from "./acoes";
 import { JanelaDeTroca, creditoEmCentavos, type DevolvidoNaTela } from "./troca";
 import { ReceberCrediarioNoCaixa, saldoLegivel, type AcoesDaConta } from "./conta";
+import { ListaDeOrcamentos, type AcoesDeOrcamento } from "./orcamentos";
+import type { OrcamentoNaLista } from "./acoes";
 
 type Consulta = (
   codigo: string,
@@ -38,6 +40,8 @@ type Fechar = (
     readonly paymentDiscount?: boolean;
     readonly customerId?: string;
     readonly useLoyaltyReward?: boolean;
+    readonly discount?: string;
+    readonly quoteId?: string;
     readonly exchange?: {
       readonly returned: readonly {
         codigo: string;
@@ -55,6 +59,8 @@ interface LinhaDoCupom {
   readonly codigo: string;
   readonly produto: ProdutoNoBalcao;
   readonly quantity: string;
+  /** O desconto da linha combinado no orcamento puxado, em reais. */
+  readonly desconto?: string;
 }
 
 interface LinhaDePagamento {
@@ -110,6 +116,7 @@ export function Balcao({
   espera,
   monitor,
   conta,
+  orcamentos,
 }: {
   readonly sessionId: string;
   readonly moeda: string;
@@ -130,6 +137,8 @@ export function Balcao({
   readonly monitor?: ReactNode;
   /** Troca (F7), credito na loja e crediario. Ausente, o caixa nao oferece. */
   readonly conta?: AcoesDaConta;
+  /** Puxar orcamento para o caixa. Ausente, o caixa nao oferece. */
+  readonly orcamentos?: AcoesDeOrcamento;
 }) {
   const [comDesconto, setComDesconto] = useState(false);
   const [cliente, setCliente] = useState<ClienteIdentificado | null>(null);
@@ -151,7 +160,20 @@ export function Balcao({
     | "monitor"
     | "troca"
     | "crediario"
+    | "orcamentos"
   >(null);
+  /** O orcamento na tela: a venda o encerra, e o desconto dele vem junto. */
+  const [orcamento, setOrcamento] = useState<{
+    id: string;
+    numero: string;
+    descontoGeral: string;
+  } | null>(null);
+  const [listaDeOrcamentos, setListaDeOrcamentos] = useState<{
+    orcamentos: readonly OrcamentoNaLista[];
+    total: number;
+  }>({ orcamentos: [], total: 0 });
+  const [carregandoOrcamentos, setCarregandoOrcamentos] = useState(false);
+  const [erroDosOrcamentos, setErroDosOrcamentos] = useState<string | null>(null);
   const [devolvidos, setDevolvidos] = useState<readonly DevolvidoNaTela[]>([]);
   const [notasDaTroca, setNotasDaTroca] = useState("");
   const [contaDoCliente, setContaDoCliente] = useState<ContaDoCliente | null>(null);
@@ -188,7 +210,14 @@ export function Balcao({
           );
         }, 0)
       : 0;
-  const total = bruto - premio - desconto;
+  // Os descontos combinados no orcamento puxado: o da linha e o geral, como o
+  // servidor os aplica. Com eles na tela, o premio e o desconto de pagamento
+  // nao sao oferecidos - o orcamento ja e o preco negociado, e somar regras
+  // daria um total que a previa nao saberia reproduzir.
+  const descontoDasLinhas = linhas.reduce((soma, l) => soma + centavos(l.desconto ?? "0"), 0);
+  const descontoGeral = orcamento ? centavos(orcamento.descontoGeral) : 0;
+  const orcamentoComDesconto = descontoDasLinhas + descontoGeral > 0;
+  const total = bruto - premio - desconto - descontoDasLinhas - descontoGeral;
   // Os selos que esta compra da: so com cliente, programa ligado e SEM desconto
   // de pagamento (o cliente escolhe um dos dois).
   const passo = cartao?.programa.isActive ? centavos(cartao.programa.stepAmount) : 0;
@@ -367,8 +396,85 @@ export function Balcao({
     setChaveDoUltimo(null);
     setDevolvidos([]);
     setNotasDaTroca("");
+    setOrcamento(null);
     setEstado({ ok: false });
     setJanela(null);
+  }
+
+  function abrirOrcamentos(): void {
+    if (!orcamentos) return;
+    setJanela("orcamentos");
+    setCarregandoOrcamentos(true);
+    void orcamentos
+      .listar()
+      .then((r) => {
+        if (r.ok) {
+          setListaDeOrcamentos({ orcamentos: r.orcamentos, total: r.total });
+          setErroDosOrcamentos(null);
+        } else {
+          setErroDosOrcamentos(r.mensagem);
+        }
+      })
+      .finally(() => setCarregandoOrcamentos(false));
+  }
+
+  /**
+   * Puxar: como retomar a espera - cada codigo resolvido de novo no catalogo,
+   * com o preco de agora, e o desconto combinado no orcamento junto da linha.
+   * O que nao voltar e dito pelo nome; o resto entra.
+   */
+  function puxar(id: string): void {
+    if (!orcamentos || linhas.length > 0) return;
+    iniciar(async () => {
+      const r = await orcamentos.puxar(id);
+      if (!r.ok) {
+        setErroDosOrcamentos(r.mensagem);
+        return;
+      }
+      const novas: LinhaDoCupom[] = [];
+      const perdidos: string[] = [];
+      for (const item of r.orcamento.itens) {
+        const achado = item.codigo ? await consultarProduto(item.codigo) : null;
+        if (!achado || !achado.ok || !achado.produto.salePrice || !item.codigo) {
+          perdidos.push(item.description);
+          continue;
+        }
+        novas.push({
+          chave: proximaChave(),
+          codigo: item.codigo,
+          produto: achado.produto,
+          quantity: String(Number(item.quantity)),
+          ...(Number(item.discount) > 0 ? { desconto: item.discount } : {}),
+        });
+      }
+      const cartao = consultarCartao ? await consultarCartao(r.orcamento.customerId) : null;
+      setCliente({
+        id: r.orcamento.customerId,
+        nome: r.orcamento.cliente,
+        cartao: cartao?.ok ? cartao.cartao : null,
+      });
+      setLinhas(novas);
+      setChaveDoUltimo(novas[novas.length - 1]?.chave ?? null);
+      setOrcamento({
+        id: r.orcamento.id,
+        numero: r.orcamento.numero,
+        descontoGeral: r.orcamento.discount,
+      });
+      setJanela(null);
+      setEstado(
+        perdidos.length > 0
+          ? {
+              ok: false,
+              mensagem: `Orçamento ${r.orcamento.numero} na tela, mas ${perdidos.join(", ")} não ${perdidos.length === 1 ? "voltou" : "voltaram"}: o produto saiu do cadastro ou está sem preço.`,
+              traceId: TRACE_LOCAL,
+            }
+          : {
+              ok: true,
+              mensagem: `Orçamento ${r.orcamento.numero} na tela. Os preços são os de agora.`,
+            },
+      );
+      campoDoCodigo.current?.focus();
+    });
   }
 
   function escolherCliente(escolhido: ClienteIdentificado | null): void {
@@ -421,7 +527,7 @@ export function Balcao({
       F3: linhas.length > 0 ? () => setJanela("cancelar") : undefined,
       // A troca nao vai para a espera: a devolucao so existe na tela.
       F4:
-        espera && linhas.length > 0 && devolvidos.length === 0
+        espera && linhas.length > 0 && devolvidos.length === 0 && !orcamento
           ? () => setJanela("guardar")
           : undefined,
       F6: espera ? abrirListaDeEspera : undefined,
@@ -494,11 +600,17 @@ export function Balcao({
     setEstado({ ok: false });
     iniciar(async () => {
       const resposta = await fecharCupom(sessionId, {
-        items: linhas.map((l) => ({ codigo: l.codigo, quantity: l.quantity })),
+        items: linhas.map((l) => ({
+          codigo: l.codigo,
+          quantity: l.quantity,
+          ...(l.desconto ? { discount: l.desconto } : {}),
+        })),
         payments: pagamentos.map((p) => ({ method: p.method, amount: p.amount })),
         ...(comDesconto ? { paymentDiscount: true } : {}),
         ...(cliente ? { customerId: cliente.id } : {}),
         ...(premio > 0 ? { useLoyaltyReward: true } : {}),
+        ...(orcamento ? { quoteId: orcamento.id } : {}),
+        ...(descontoGeral > 0 ? { discount: deCentavos(descontoGeral) } : {}),
         ...(devolvidos.length > 0
           ? {
               exchange: {
@@ -522,6 +634,7 @@ export function Balcao({
       setUsarPremio(false);
       setDevolvidos([]);
       setNotasDaTroca("");
+      setOrcamento(null);
       const sobra = resposta.cupom.troca ? Number(resposta.cupom.troca.sobra) : 0;
       setEstado({
         ok: true,
@@ -561,7 +674,7 @@ export function Balcao({
               type="button"
               variant="secondary"
               onClick={() => setJanela("guardar")}
-              disabled={linhas.length === 0 || devolvidos.length > 0}
+              disabled={linhas.length === 0 || devolvidos.length > 0 || orcamento !== null}
               aria-keyshortcuts="F4"
             >
               Colocar em espera <Tecla>F4</Tecla>
@@ -584,6 +697,11 @@ export function Balcao({
             aria-keyshortcuts="F7"
           >
             {devolvidos.length > 0 ? `Troca (${devolvidos.length})` : "Troca"} <Tecla>F7</Tecla>
+          </Button>
+        ) : null}
+        {orcamentos ? (
+          <Button type="button" variant="secondary" onClick={abrirOrcamentos}>
+            Orçamentos
           </Button>
         ) : null}
         {conta?.receber && buscarClientes ? (
@@ -636,7 +754,9 @@ export function Balcao({
         className="grid gap-3 rounded-xl bg-primary p-4 text-primary-foreground sm:grid-cols-[1fr_auto]"
       >
         <div className="min-w-0">
-          <p className="text-xs font-semibold tracking-wide uppercase opacity-80">Produto</p>
+          <p className="text-xs font-semibold tracking-wide uppercase opacity-80">
+            {orcamento ? `Produto · orçamento ${orcamento.numero}` : "Produto"}
+          </p>
           <p className="truncate text-2xl font-bold lg:text-3xl">
             {ultimo ? ultimo.produto.name : "Caixa livre"}
           </p>
@@ -713,6 +833,9 @@ export function Balcao({
                   <span className="block font-mono text-xs text-text-muted">
                     {linha.produto.sku} · {dinheiro(linha.produto.salePrice, moeda)} /{" "}
                     {linha.produto.unitCode}
+                    {linha.desconto
+                      ? ` · desconto do orçamento − ${dinheiro(linha.desconto, moeda)}`
+                      : ""}
                   </span>
                 </span>
                 <label className="flex items-center gap-2 text-sm">
@@ -736,7 +859,7 @@ export function Balcao({
                     deCentavos(
                       Math.round(
                         centavos(linha.produto.salePrice ?? "0") * (Number(linha.quantity) || 0),
-                      ),
+                      ) - centavos(linha.desconto ?? "0"),
                     ),
                     moeda,
                   )}
@@ -814,7 +937,7 @@ export function Balcao({
               </p>
             ) : null}
 
-            {cartao?.premioDisponivel ? (
+            {cartao?.premioDisponivel && !orcamentoComDesconto ? (
               <label className="flex min-h-11 items-center gap-2 border-b border-border p-3">
                 <input
                   type="checkbox"
@@ -843,7 +966,16 @@ export function Balcao({
               </p>
             ) : null}
 
-            {descontoDePagamento ? (
+            {orcamentoComDesconto ? (
+              <p className="border-b border-border p-3 text-sm text-text-muted">
+                Orçamento com desconto combinado
+                {descontoGeral > 0
+                  ? ` (geral: − ${dinheiro(deCentavos(descontoGeral), moeda)})`
+                  : ""}
+                : o prêmio do cartão e o desconto de pagamento não somam a ele.
+              </p>
+            ) : null}
+            {descontoDePagamento && !orcamentoComDesconto ? (
               <div className="flex flex-col gap-1 border-b border-border p-3">
                 <label className="flex min-h-11 items-center gap-2">
                   <input
@@ -1104,6 +1236,29 @@ export function Balcao({
             temCliente={cliente !== null}
             ocupado={ocupado}
             moeda={moeda}
+          />
+        </Janela>
+      ) : null}
+      {orcamentos ? (
+        <Janela
+          titulo="Puxar orçamento"
+          aberta={janela === "orcamentos"}
+          aoFechar={() => setJanela(null)}
+          largura="max-w-2xl"
+        >
+          <ListaDeOrcamentos
+            orcamentos={listaDeOrcamentos.orcamentos}
+            total={listaDeOrcamentos.total}
+            carregando={carregandoOrcamentos}
+            mensagem={erroDosOrcamentos}
+            bloqueio={
+              linhas.length > 0
+                ? "Há uma venda na tela. Finalize ou coloque em espera antes de puxar um orçamento."
+                : null
+            }
+            ocupado={ocupado}
+            moeda={moeda}
+            aoPuxar={puxar}
           />
         </Janela>
       ) : null}

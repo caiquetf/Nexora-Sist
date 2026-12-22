@@ -69,9 +69,19 @@ export default async function VendaPage({
             Emitida em {new Date(venda.data.issuedAt).toLocaleString("pt-BR")}.
           </p>
         </div>
-        <Link href="/vendas" className="min-h-11 self-center text-sm hover:underline">
-          Voltar
-        </Link>
+        <div className="flex flex-wrap items-center gap-4">
+          {venda.data.status === "quote" ? (
+            <Link
+              href={`/vendas/${venda.data.id}/imprimir`}
+              className="min-h-11 self-center text-sm hover:underline"
+            >
+              Imprimir ou enviar orçamento
+            </Link>
+          ) : null}
+          <Link href="/vendas" className="min-h-11 self-center text-sm hover:underline">
+            Voltar
+          </Link>
+        </div>
       </header>
 
       <FichaDaVenda

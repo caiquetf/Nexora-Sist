@@ -344,6 +344,7 @@ export class PartnersService {
     }
     if (consulta.q) {
       const termo = `%${consulta.q}%`;
+      const digitos = consulta.q.replace(/[^0-9]/g, "");
       condicoes.push(
         or(
           ilike(partners.legalName, termo),
@@ -351,6 +352,14 @@ export class PartnersService {
           // Documento sem pontuacao: quem digita "11.222" nao acha nada se o
           // termo for usado cru. O que se guarda e so digito e letra.
           ilike(partners.document, `%${consulta.q.replace(/[^0-9A-Za-z]/g, "").toUpperCase()}%`),
+          // Telefone so por digito, dos dois lados: o cadastro guarda como foi
+          // digitado - "(11) 98765-4321" - e o balcao procura "987654321". A
+          // partir de quatro digitos: menos que isso acharia meio cadastro.
+          ...(digitos.length >= 4
+            ? [
+                sql`regexp_replace(coalesce(${partners.phone}, ''), '[^0-9]', '', 'g') LIKE ${`%${digitos}%`}`,
+              ]
+            : []),
         )!,
       );
     }

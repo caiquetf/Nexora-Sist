@@ -45,7 +45,9 @@ abaixo:
   reserva derivada dos pedidos confirmados; baixa e devolução de estoque pela
   porta do módulo de Estoque. As telas — lista com filtro por situação, ficha
   com itens e trilha de transições, e o orçamento com itens — operáveis em
-  360px, com o caminho inteiro coberto no navegador.
+  360px, com o caminho inteiro coberto no navegador. Orçamento rápido para o
+  WhatsApp (nome e telefone bastam), folha para imprimir ou salvar em PDF com
+  as formas de pagamento, e o orçamento puxado no caixa.
 
 - **Financeiro (`finance`)** — plano de contas hierárquico com natureza e lado
   normal, centros de custo, e o razão de **partidas dobradas garantido pelo

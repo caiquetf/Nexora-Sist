@@ -464,3 +464,77 @@ test("troca e conta do cliente: o que voltou vira crédito, o crédito paga, e o
   // O ESTOQUE: 50 + 2 (voltaram na troca) - 3 - 2 = 47.
   expect(await saldoNaLista(page, sku)).toContain("47");
 });
+
+test("orçamento rápido: monta com nome e telefone, sai na folha e é puxado no caixa", async ({
+  page,
+}) => {
+  const marca = Date.now().toString().slice(-6);
+  const sku = `ORC${marca}`;
+  const produto = `Terço de madeira ${marca}`;
+  const cliente = `Cliente Zap ${marca}`;
+
+  await entrar(page);
+  await garantirUnidade(page);
+  await garantirDeposito(page);
+  await criarConsumidor(page, `Consumidor Orc ${marca}`);
+  await criarProdutoComSaldo(page, sku, produto);
+
+  // O ORCAMENTO RAPIDO: cliente novo so com nome e telefone, tres tercos.
+  await page.goto("/vendas/orcamento-rapido");
+  await page.getByLabel("Nome", { exact: true }).fill(cliente);
+  await page.getByLabel("Telefone (WhatsApp)").fill("(11) 98765-4321");
+  await page.getByLabel("Código do produto").fill(sku);
+  await page.getByLabel("Código do produto").press("Enter");
+  await page.getByLabel(`Quantidade de ${produto}`).fill("3");
+  await expect(page.getByLabel("Total do orçamento")).toContainText("R$ 10,50");
+  await page.getByRole("button", { name: "Gerar orçamento" }).click();
+
+  // A FOLHA: loja, cliente, itens, validade e o envio pelo WhatsApp.
+  const folha = page.getByRole("article", { name: /^Orçamento / });
+  await expect(folha).toContainText(cliente);
+  await expect(folha).toContainText(produto);
+  await expect(folha).toContainText("Válido até");
+  await expect(folha).toContainText("R$ 10,50");
+  await expect(page.getByRole("link", { name: "Enviar pelo WhatsApp" })).toHaveAttribute(
+    "href",
+    /^https:\/\/wa\.me\/5511987654321\?text=/,
+  );
+  const numero = ((await folha.getAttribute("aria-label")) ?? "").replace("Orçamento ", "");
+  expect(numero).toMatch(/\d/);
+
+  // O CAIXA puxa o orcamento: itens e cliente voltam sem redigitar.
+  await page.goto("/pdv/terminais");
+  const terminal = page.locator("form").filter({ hasText: "Cadastrar terminal" });
+  await terminal.getByLabel(/^Código/).fill(`OR${marca}`);
+  await terminal.getByLabel(/^Nome/).fill(`Caixa Orc ${marca}`);
+  await terminal.getByLabel(/^Depósito/).selectOption({ index: 1 });
+  await terminal.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(terminal.getByRole("status")).toContainText("Terminal cadastrado");
+  const preferencia = page.locator("form").filter({ hasText: "Consumidor padrão" });
+  await preferencia.getByLabel(/^Cliente/).selectOption({ label: `Consumidor Orc ${marca}` });
+  await preferencia.getByRole("button", { name: "Salvar" }).click();
+  await expect(preferencia.getByRole("status")).toContainText("Consumidor padrão definido");
+
+  await page.goto("/pdv");
+  await page.getByRole("link", { name: new RegExp(`Caixa Orc ${marca}`) }).click();
+  await page.getByLabel(/Fundo de troco/).fill("0");
+  await page.getByRole("button", { name: "Abrir caixa" }).click();
+  await page.getByRole("button", { name: "Orçamentos" }).click();
+  const janela = page.getByRole("dialog", { name: "Puxar orçamento" });
+  await janela.getByRole("button", { name: `Puxar ${numero}` }).click();
+  await expect(page.getByLabel(`Quantidade de ${produto}`)).toHaveValue("3");
+  await expect(page.getByRole("status")).toContainText(`Orçamento ${numero} na tela`);
+
+  await page.keyboard.press("F2");
+  const receber = page.getByRole("dialog", { name: "Receber" });
+  await expect(receber).toContainText(cliente);
+  await receber.getByLabel("Forma de pagamento").selectOption("debit");
+  await receber.getByRole("button", { name: "Finalizar venda" }).click();
+  await expect(page.getByRole("region", { name: /^Venda PED/ })).toContainText("R$ 10,50");
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // O orcamento virou venda: nao aparece mais para puxar de novo.
+  await page.getByRole("button", { name: "Orçamentos" }).click();
+  await expect(janela).not.toContainText("Carregando");
+  await expect(janela.getByRole("button", { name: `Puxar ${numero}` })).toHaveCount(0);
+});

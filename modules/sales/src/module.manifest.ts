@@ -78,6 +78,15 @@ export default defineModule({
         permission: "sales.order.view",
       },
       {
+        // O orcamento de WhatsApp, montado no celular: nome, telefone e itens.
+        group: "Vendas",
+        key: "orcamento-rapido",
+        href: "/vendas/orcamento-rapido",
+        label: "Orçamento rápido",
+        order: 60.5,
+        permission: "sales.order.create",
+      },
+      {
         group: "Vendas",
         key: "encomendas",
         href: "/vendas/encomendas",

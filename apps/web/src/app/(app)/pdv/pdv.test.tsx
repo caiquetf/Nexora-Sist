@@ -48,6 +48,8 @@ const {
   receberCrediario,
   definirLimiteDaConta,
   acertarConta,
+  listarOrcamentos,
+  puxarOrcamento,
 } = await import("./acoes");
 const { ReceberCrediarioNoCaixa, saldoLegivel } = await import("./conta");
 import { descontoDaLinhaEmCentavos, type ProdutoNoBalcao, type SessaoDetalhe } from "./tipos";
@@ -1550,5 +1552,111 @@ describe("as acoes da conta do cliente", () => {
     expect(await definirLimiteDaConta({ ok: false }, limite)).toMatchObject({ ok: false });
     acerto.set("sentido", "credito");
     expect(await acertarConta({ ok: false }, acerto)).toMatchObject({ ok: false });
+  });
+});
+
+describe("puxar orçamento no caixa", () => {
+  afterEach(() => {
+    cleanup();
+    chamarApi.mockReset();
+  });
+
+  const ORCAMENTO = {
+    id: "orc-1",
+    numero: "ORC-000007",
+    status: "quote",
+    customerId: "cli-1",
+    cliente: "Dona Cleusa",
+    discount: "1.000000",
+    itens: [
+      { codigo: "AGUA-500", description: "Água 500ml", quantity: "2.000000", discount: "0.500000" },
+      { codigo: null, description: "Imagem retirada", quantity: "1.000000", discount: "0" },
+    ],
+  };
+
+  function montar(fechar = vi.fn()) {
+    const usuario = userEvent.setup();
+    const puxar = vi.fn(async () => ({ ok: true as const, orcamento: ORCAMENTO }));
+    render(
+      <Balcao
+        sessionId="01a0-sessao"
+        moeda="BRL"
+        consultarProduto={catalogoDublê([AGUA])}
+        fecharCupom={fechar}
+        descontoDePagamento={{ percentual: "10", formas: ["pix", "cash"] }}
+        orcamentos={{
+          listar: async () => ({
+            ok: true,
+            orcamentos: [
+              {
+                id: "orc-1",
+                numero: "ORC-000007",
+                cliente: "Dona Cleusa",
+                total: "5.000000",
+                emitidoEm: "2026-12-22T15:00:00.000Z",
+              },
+            ],
+            total: 60,
+          }),
+          puxar,
+        }}
+      />,
+    );
+    return { usuario, puxar };
+  }
+
+  it("puxa com o desconto combinado, diz o que não voltou, e a venda encerra o orçamento", async () => {
+    const fechar = vi.fn().mockResolvedValue({ ok: false, mensagem: "parou aqui", traceId: "t" });
+    const { usuario } = montar(fechar);
+    await usuario.click(screen.getByRole("button", { name: "Orçamentos" }));
+    const janela = await screen.findByRole("dialog", { name: "Puxar orçamento" });
+    expect(janela).toHaveTextContent("Mostrando os 1 mais recentes de 60 em aberto.");
+    await usuario.click(await within(janela).findByRole("button", { name: "Puxar ORC-000007" }));
+
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Água 500ml")).toHaveValue("2"));
+    expect(screen.getByText(/Imagem retirada não voltou/)).toBeInTheDocument();
+    // 2 x 3,50 = 7,00 − 0,50 da linha − 1,00 geral = 5,50
+    expect(screen.getByLabelText("Total da compra")).toHaveTextContent("5,50");
+
+    await usuario.keyboard("{F2}");
+    const receber = await screen.findByRole("dialog", { name: "Receber" });
+    expect(receber).toHaveTextContent("Orçamento com desconto combinado");
+    expect(within(receber).queryByText(/no Pix ou no dinheiro/i)).toBeNull();
+    await usuario.click(within(receber).getByRole("button", { name: /Finalizar venda/i }));
+    expect(fechar).toHaveBeenCalledWith("01a0-sessao", {
+      items: [{ codigo: "AGUA-500", quantity: "2", discount: "0.500000" }],
+      payments: [{ method: "cash", amount: "5.50" }],
+      customerId: "cli-1",
+      quoteId: "orc-1",
+      discount: "1.00",
+    });
+  });
+
+  it("com venda na tela, não deixa puxar por cima", async () => {
+    const { usuario, puxar } = montar();
+    await usuario.type(screen.getByLabelText(/Código de barras/i), "AGUA-500{Enter}");
+    await waitFor(() => expect(screen.getByLabelText("Quantidade de Água 500ml")).toBeVisible());
+    await usuario.click(screen.getByRole("button", { name: "Orçamentos" }));
+    const janela = await screen.findByRole("dialog", { name: "Puxar orçamento" });
+    expect(janela).toHaveTextContent(/Há uma venda na tela/);
+    expect(await within(janela).findByRole("button", { name: "Puxar ORC-000007" })).toBeDisabled();
+    expect(puxar).not.toHaveBeenCalled();
+  });
+
+  it("as ações chamam a API do caixa e repassam a recusa", async () => {
+    chamarApi.mockResolvedValueOnce({ ok: true, data: { itens: [], total: 0 } });
+    expect(await listarOrcamentos()).toEqual({ ok: true, orcamentos: [], total: 0 });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/quotes");
+    const recusa = {
+      ok: false,
+      error: { code: "NOT_FOUND", message: "não encontrado", details: [] },
+    };
+    chamarApi.mockResolvedValueOnce(recusa);
+    expect(await listarOrcamentos()).toEqual({ ok: false, mensagem: "não encontrado" });
+    chamarApi.mockResolvedValueOnce({ ok: true, data: ORCAMENTO });
+    expect(await puxarOrcamento("orc-1")).toEqual({ ok: true, orcamento: ORCAMENTO });
+    expect(chamarApi).toHaveBeenLastCalledWith("/pos/quotes/orc-1");
+    chamarApi.mockResolvedValueOnce(recusa);
+    expect(await puxarOrcamento("orc-1")).toEqual({ ok: false, mensagem: "não encontrado" });
   });
 });

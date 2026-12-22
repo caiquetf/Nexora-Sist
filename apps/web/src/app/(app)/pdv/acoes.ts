@@ -159,6 +159,8 @@ export async function fecharCupom(
       readonly returned: readonly ItemDevolvidoNaTela[];
       readonly notes?: string;
     };
+    /** O orcamento puxado: encerrado pela API depois que a venda existir. */
+    readonly quoteId?: string;
   },
 ): Promise<{ ok: true; cupom: CupomRegistrado } | EstadoDeFormulario> {
   if (cupom.items.length === 0) {
@@ -179,6 +181,7 @@ export async function fecharCupom(
       ...(cupom.customerId ? { customerId: cupom.customerId } : {}),
       ...(cupom.paymentDiscount ? { paymentDiscount: true } : {}),
       ...(cupom.useLoyaltyReward ? { useLoyaltyReward: true } : {}),
+      ...(cupom.quoteId ? { quoteId: cupom.quoteId } : {}),
       ...(cupom.exchange
         ? {
             exchange: {
@@ -570,4 +573,45 @@ export async function acertarConta(
   revalidatePath("/pdv/contas");
   revalidatePath(`/pdv/contas/${customerId}`);
   return { ok: true, mensagem: "Acerto registrado." };
+}
+
+/** Um orcamento em aberto, na lista do caixa. */
+export interface OrcamentoNaLista {
+  readonly id: string;
+  readonly numero: string;
+  readonly cliente: string;
+  readonly total: string;
+  readonly emitidoEm: string;
+}
+
+/** O orcamento para puxar: itens pelo codigo, com os descontos combinados. */
+export interface OrcamentoParaPuxar {
+  readonly id: string;
+  readonly numero: string;
+  readonly customerId: string;
+  readonly cliente: string;
+  readonly discount: string;
+  readonly itens: readonly {
+    readonly codigo: string | null;
+    readonly description: string;
+    readonly quantity: string;
+    readonly discount: string;
+  }[];
+}
+
+export async function listarOrcamentos(): Promise<
+  | { ok: true; orcamentos: readonly OrcamentoNaLista[]; total: number }
+  | { ok: false; mensagem: string }
+> {
+  const resposta = await chamarApi<{ itens: OrcamentoNaLista[]; total: number }>("/pos/quotes");
+  if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
+  return { ok: true, orcamentos: resposta.data.itens, total: resposta.data.total };
+}
+
+export async function puxarOrcamento(
+  id: string,
+): Promise<{ ok: true; orcamento: OrcamentoParaPuxar } | { ok: false; mensagem: string }> {
+  const resposta = await chamarApi<OrcamentoParaPuxar>(`/pos/quotes/${id}`);
+  if (!resposta.ok) return { ok: false, mensagem: resposta.error.message };
+  return { ok: true, orcamento: resposta.data };
 }

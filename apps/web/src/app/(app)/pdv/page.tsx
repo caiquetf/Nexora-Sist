@@ -14,8 +14,10 @@ import {
   fecharCupom,
   guardarEmEspera,
   listarEmEspera,
+  listarOrcamentos,
   movimentarCaixa,
   prepararCaixa,
+  puxarOrcamento,
   receberCrediario,
   retomarEmEspera,
 } from "./acoes";
@@ -220,6 +222,7 @@ export default async function PdvPage({
               {...(gaveta ? { gaveta } : {})}
               {...(fechamento ? { fechamento } : {})}
               {...(monitor ? { monitor } : {})}
+              orcamentos={{ listar: listarOrcamentos, puxar: puxarOrcamento }}
               conta={{
                 consultar: consultarConta,
                 devolverParaCredito,
