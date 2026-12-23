@@ -220,6 +220,20 @@ Duas coisas que o proxy exigiu das telas, ambas cobertas por teste:
 - **Server Actions conferem a origem** contra o `X-Forwarded-Host`, que o
   `tailscale serve` publica; nada a configurar, e uma origem alheia é recusada.
 
+**Regra de acesso da tailnet.** Uma tailnet com política própria (`grants`)
+nega tudo o que não estiver escrito, e o sintoma é o celular esgotar o tempo —
+pelo nome e pelo IP 100.x, sem erro nenhum no notebook, porque o pacote é
+descartado antes de chegar nele. A política precisa liberar a 8443 do notebook
+para os próprios aparelhos:
+
+```json
+{ "src": ["autogroup:member"], "dst": ["<IP 100.x do notebook>/32"], "ip": ["tcp:8443"] }
+```
+
+Nos `tests` da política, `src` é o **login do Tailscale** (`usuario@github`,
+quando se entra pelo GitHub), não o e-mail: com um usuário que não existe na
+tailnet, todo `deny` passa sem testar nada e todo `accept` falha.
+
 ## 6. O que ainda não existe
 
 - **Backup na nuvem.** O backup é diário, cifrado e local, ao meio-dia (o
