@@ -22,6 +22,12 @@ export function middleware(request: NextRequest): NextResponse {
   const acesso = request.cookies.get(ACCESS_COOKIE);
   if (acesso) return NextResponse.next();
 
+  // Server Action nao e redirecionada: o POST desviado para /session/refresh
+  // derrubava a tela em "Application error" com o formulario preenchido. Ela
+  // passa, renova a sessao no servidor (`chamarApi`) e, sem sessao nenhuma,
+  // recebe a recusa da API como qualquer outro erro do formulario.
+  if (request.headers.get("next-action")) return NextResponse.next();
+
   const url = request.nextUrl;
   const renovacao = request.cookies.get(REFRESH_COOKIE);
 

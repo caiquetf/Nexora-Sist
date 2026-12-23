@@ -112,6 +112,13 @@ describe("portao de autenticacao", () => {
     );
   });
 
+  it("Server Action passa sem redirecionar: o POST desviado derrubava a tela", () => {
+    for (const cookies of [{}, { [REFRESH_COOKIE]: "ref" }] as Record<string, string>[]) {
+      const resposta = middleware(pedido("/central/clientes", cookies, { "next-action": "abc" }));
+      expect(resposta.headers.get("location")).toBeNull();
+    }
+  });
+
   it("manda entrar quando não ha nem cookie de renovacao", () => {
     const resposta = middleware(pedido("/usuarios", {}));
     const destino = new URL(resposta.headers.get("location") ?? "", "https://qualquer.base");

@@ -66,7 +66,7 @@ export default defineConfig({
       name: "computador",
       dependencies: ["preparar"],
       use: { ...devices["Desktop Chrome"], ...comNavegador },
-      testMatch: /(entrada|acesso|cadastros|vendas|financeiro|pdv|central)\.spec\.ts/,
+      testMatch: /(entrada|acesso|cadastros|vendas|financeiro|pdv|central|sessao)\.spec\.ts/,
     },
     {
       /**

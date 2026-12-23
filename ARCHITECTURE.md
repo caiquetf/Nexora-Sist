@@ -498,6 +498,18 @@ Dois modos, mesma autorização:
    reuso, e **nonce de sessão** por usuário — logout ou troca de senha invalida
    todos os tokens emitidos antes, sem lista negra. (Conceito aproveitado do
    Celerp; reimplementado.)
+
+   **Quem renova o acesso vencido** depende de onde o pedido chega. Navegação
+   (GET) é desviada pelo portão (`apps/web/src/middleware.ts`) para
+   `/session/refresh`, que grava o par novo e volta. **Server Action não é
+   desviada**: um POST redirecionado para uma rota de GET derrubava a tela em
+   "Application error" com o formulário preenchido — bastava passar quinze
+   minutos numa tela antes de salvar. A ação passa, e `chamarApi`
+   (`apps/web/src/lib/acoes.ts`) renova ali mesmo, onde se pode gravar cookie,
+   uma vez só por token de renovação mesmo com chamadas em paralelo — o mesmo
+   token usado duas vezes é reuso e derruba a família. Na renderização ele não
+   renova: gastaria o token sem poder guardar o novo.
+
 2. **Chave de API** (integração: PDV, e-commerce, marketplace): chave com escopo
    e prazo, armazenada como hash, com permissões próprias — nunca herda as de um
    usuário humano.
