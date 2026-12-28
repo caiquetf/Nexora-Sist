@@ -307,6 +307,111 @@ describe("importacao de produtos", () => {
       expect((await listar().expect(200)).body.items[0].categoryName).toBe("Refrigerantes");
     });
 
+    it("cria a categoria que falta: nome com barra é um só, e > faz níveis", async () => {
+      const arquivo =
+        "codigo;descricao;grupo\n" +
+        "P1;Banho de Arruda;BANHOS/ COLÔNIAS/ LIQUIDOS\n" +
+        "P2;Banho de Alecrim;Banhos/ Colônias/ Liquidos\n" +
+        "P3;Iemanja 30cm;Imagens > Gesso\n";
+      const mapa = { ...MAPA, categoryPath: "grupo" };
+
+      // O ensaio diz o que criaria e nao cria nada.
+      const ensaio = await importar(arquivo, mapa, true).expect(200);
+      expect(ensaio.body.erros).toEqual([]);
+      expect(ensaio.body.categoriasCriadas).toEqual([
+        "BANHOS/ COLÔNIAS/ LIQUIDOS",
+        "Imagens > Gesso",
+      ]);
+      const vazias = await request(h.app.getHttpServer())
+        .get(`${api}/registry/categories`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(vazias.body).toHaveLength(0);
+
+      const res = await importar(arquivo, mapa).expect(200);
+      expect(res.body.criados).toBe(3);
+      const cats = await request(h.app.getHttpServer())
+        .get(`${api}/registry/categories`)
+        .set("Authorization", auth)
+        .expect(200);
+      // Tres: o grupo com barra (um nome so, para os dois jeitos de escrever),
+      // Imagens e Gesso dentro dela.
+      expect(cats.body.map((c: { name: string }) => c.name).sort()).toEqual([
+        "BANHOS/ COLÔNIAS/ LIQUIDOS",
+        "Gesso",
+        "Imagens",
+      ]);
+      const itens = (await listar().expect(200)).body.items as {
+        sku: string;
+        categoryName: string;
+      }[];
+      expect(Object.fromEntries(itens.map((p) => [p.sku, p.categoryName]))).toEqual({
+        P1: "BANHOS/ COLÔNIAS/ LIQUIDOS",
+        P2: "BANHOS/ COLÔNIAS/ LIQUIDOS",
+        P3: "Gesso",
+      });
+
+      // De novo: nada a criar.
+      const segunda = await importar(arquivo, mapa).expect(200);
+      expect(segunda.body.categoriasCriadas).toEqual([]);
+    });
+
+    it("o tamanho vira o atributo Tamanho da ficha, e sai na etiqueta de roupa", async () => {
+      const arquivo =
+        "codigo;descricao;preco;etiqueta;tamanho\n" +
+        "R1;Camiseta Ogum;60;roupa;GG\n" +
+        "R2;Camiseta Oxum;60;roupa;gg\n" +
+        "I1;Iemanja Gesso;80;roupa;30\n" +
+        "A1;Vela;2;produto;\n";
+      const mapa = { ...MAPA, labelModel: "etiqueta", size: "tamanho" };
+      expect((await importar(arquivo, mapa).expect(200)).body.erros).toEqual([]);
+
+      const fichaDe = async (sku: string) => {
+        const lista = await listar(`?code=${sku}`).expect(200);
+        const id = lista.body.items.find((p: { sku: string }) => p.sku === sku).id;
+        return (
+          await request(h.app.getHttpServer())
+            .get(`${api}/registry/products/${id}`)
+            .set("Authorization", auth)
+            .expect(200)
+        ).body as { id: string; attributes: { attributeName: string; value: string }[] };
+      };
+      const tamanho = async (sku: string) =>
+        (await fichaDe(sku)).attributes.find((a) => a.attributeName === "Tamanho")?.value ?? null;
+      expect(await tamanho("R1")).toBe("GG");
+      // "gg" e "GG" sao o mesmo valor da lista fechada, e nao dois tamanhos.
+      expect(await tamanho("R2")).toBe("GG");
+      expect(await tamanho("I1")).toBe("30");
+      expect(await tamanho("A1")).toBeNull();
+
+      // Reimportar com outro tamanho troca; sem a coluna, mantem.
+      await importar("codigo;descricao;tamanho\nR1;Camiseta Ogum;G\n", {
+        ...MAPA,
+        size: "tamanho",
+      }).expect(200);
+      expect(await tamanho("R1")).toBe("G");
+      await importar("codigo;descricao;preco\nR1;Camiseta Ogum;65\n", MAPA).expect(200);
+      expect(await tamanho("R1")).toBe("G");
+
+      // E a fila de etiquetas le esse tamanho.
+      const r1 = await fichaDe("R1");
+      const fila = await request(h.app.getHttpServer())
+        .post(`${api}/registry/label-queue`)
+        .set("Authorization", auth)
+        .send({ items: [{ productId: r1.id, quantity: 1 }] })
+        .expect(201);
+      expect(fila.body[0]).toMatchObject({ model: "roupa", size: "G" });
+    });
+
+    it("tamanho comprido demais é recusado na linha", async () => {
+      const res = await importar(`codigo;descricao;tamanho\nX1;Saia;${"G".repeat(21)}\n`, {
+        ...MAPA,
+        size: "tamanho",
+      }).expect(200);
+      expect(res.body.criados).toBe(0);
+      expect(res.body.erros[0]).toMatchObject({ coluna: "size" });
+    });
+
     it("le o arquivo do Excel: BOM, aspas e quebra de linha no campo", async () => {
       const arquivo = '﻿codigo;descricao\nP1;"Arroz ""Tipo 1"", 5kg"\nP2;"Linha um\nLinha dois"\n';
       const res = await importar(arquivo, MAPA).expect(200);

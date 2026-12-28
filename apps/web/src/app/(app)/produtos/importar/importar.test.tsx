@@ -21,7 +21,7 @@ vi.mock("next/link", () => ({
   default: ({ children, ...props }: { children: React.ReactNode }) => <a {...props}>{children}</a>,
 }));
 
-const { AssistenteDeImportacao } = await import("./assistente");
+const { AssistenteDeImportacao, Relatorio } = await import("./assistente");
 const { importar, lerArquivo } = await import("./acoes");
 
 const RESULTADO = {
@@ -144,6 +144,22 @@ describe("a tela", () => {
   it("o botão de ler começa desabilitado", () => {
     render(<AssistenteDeImportacao />);
     expect(screen.getByRole("button", { name: "Ler arquivo" })).toBeDisabled();
+  });
+
+  it("o relatório diz quais categorias o ensaio criaria, e quais a importação criou", () => {
+    const { rerender } = render(
+      <Relatorio resultado={{ ...RESULTADO, categoriasCriadas: ["VELAS", "IMAGENS"] }} />,
+    );
+    expect(
+      screen.getByText(/Categorias que serão criadas \(\s*2\): VELAS, IMAGENS/),
+    ).toBeInTheDocument();
+    rerender(
+      <Relatorio resultado={{ ...RESULTADO, ensaio: false, categoriasCriadas: ["VELAS"] }} />,
+    );
+    expect(screen.getByText(/Categorias criadas \(\s*1\): VELAS/)).toBeInTheDocument();
+    // Sem categoria nova (ou API antiga, sem o campo), nada a dizer.
+    rerender(<Relatorio resultado={RESULTADO} />);
+    expect(screen.queryByText(/Categorias/)).toBeNull();
   });
 
   it("diz que o separador é descoberto sozinho", () => {

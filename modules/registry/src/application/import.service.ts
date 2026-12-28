@@ -1,12 +1,19 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
 import { ScopedDb, recordAudit, withTenantTransaction, type Database } from "@nexora/core";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { lerCsv, normalizarCabecalho, descobrirSeparador } from "../domain/csv.js";
 import { textoDeBusca } from "../domain/busca.js";
 import { normalizarGtin, validarGtin } from "../domain/gtin.js";
 import { CAMPOS_IMPORTAVEIS, type CampoImportavel } from "../api/import.dto.js";
-import { categories, products, units } from "../schema/products.js";
+import {
+  attributes,
+  attributeValues,
+  categories,
+  productAttributes,
+  products,
+  units,
+} from "../schema/products.js";
 import type { Ator } from "./partners.service.js";
 
 /**
@@ -44,6 +51,8 @@ export interface ResultadoDaImportacao {
   readonly criados: number;
   readonly atualizados: number;
   readonly recusados: number;
+  /** Categorias do arquivo que nao existiam e foram (ou, no ensaio, seriam) criadas. */
+  readonly categoriasCriadas: readonly string[];
   readonly erros: readonly ErroDeImportacao[];
 }
 
@@ -83,7 +92,11 @@ const APELIDOS: Readonly<Record<CampoImportavel, readonly string[]>> = {
     "nome_abreviado",
   ],
   labelModel: ["etiqueta", "tipo_etiqueta", "tipo_de_etiqueta", "modelo_etiqueta"],
+  size: ["tamanho", "size", "tam"],
 };
+
+/** O tamanho como a etiqueta de roupa mostra: curto, ou nao cabe. */
+const TAMANHO_MAXIMO = 20;
 
 /** Quantas linhas por transacao. Ver a nota em `importar`. */
 const TAMANHO_DO_LOTE = 500;
@@ -138,7 +151,15 @@ export class ImportService {
     const erros: ErroDeImportacao[] = [];
 
     if (linhas.length === 0) {
-      return { ensaio, linhas: 0, criados: 0, atualizados: 0, recusados: 0, erros: [] };
+      return {
+        ensaio,
+        linhas: 0,
+        criados: 0,
+        atualizados: 0,
+        recusados: 0,
+        categoriasCriadas: [],
+        erros: [],
+      };
     }
 
     const cabecalho = (linhas[0]?.campos ?? []).map(normalizarCabecalho);
@@ -160,6 +181,7 @@ export class ImportService {
           criados: 0,
           atualizados: 0,
           recusados: linhas.length - 1,
+          categoriasCriadas: [],
           erros: [
             {
               linha: 1,
@@ -179,6 +201,18 @@ export class ImportService {
     // resolvidas uma vez, aqui, em vez de uma consulta por linha - que num
     // arquivo de 200 mil linhas seriam 400 mil idas ao banco.
     const { unidades, caminhos, unidadePadrao } = await this.dicionarios(ator);
+
+    // Categorias e tamanhos que o arquivo traz e o cadastro ainda nao tem sao
+    // criados ANTES dos lotes, numa transacao so. Recusar a linha obrigava a
+    // loja a cadastrar trinta categorias a mao antes de importar o sistema
+    // anterior - e e nesse passo que a migracao e abandonada.
+    const { categoriasCriadas, tamanhos } = await this.criarReferencias(
+      ator,
+      dados,
+      indices,
+      caminhos,
+      ensaio,
+    );
 
     // Em que linha cada codigo apareceu. Arquivo de ERP legado repete codigo
     // com frequencia - export com uma linha por deposito, por exemplo -, e a
@@ -206,7 +240,16 @@ export class ImportService {
 
           const preparadas = lote
             .map((linha) =>
-              this.preparar(linha, indices, unidades, caminhos, unidadePadrao, erros, linhaDoSku),
+              this.preparar(
+                linha,
+                indices,
+                unidades,
+                caminhos,
+                unidadePadrao,
+                erros,
+                linhaDoSku,
+                tamanhos,
+              ),
             )
             .filter((p): p is NonNullable<typeof p> => p !== null);
 
@@ -228,8 +271,10 @@ export class ImportService {
             );
           const idPorSku = new Map(existentes.map((e) => [e.sku, e.id]));
 
+          const tamanhoPorProduto: { productId: string; valueId: string }[] = [];
           for (const p of preparadas) {
             const existente = idPorSku.get(p.sku);
+            let id = existente ?? null;
             if (existente) {
               if (!ensaio) {
                 await escopo.update(
@@ -241,14 +286,45 @@ export class ImportService {
               atualizadosNoLote += 1;
             } else {
               if (!ensaio) {
-                await escopo.insertInto(products, {
-                  ...p.valores,
-                  sku: p.sku,
-                  createdBy: ator.userId,
-                });
+                const [novo] = await escopo
+                  .insertInto(products, {
+                    ...p.valores,
+                    sku: p.sku,
+                    createdBy: ator.userId,
+                  })
+                  .returning({ id: products.id });
+                id = novo?.id ?? null;
               }
               criadosNoLote += 1;
             }
+            if (!ensaio && id && p.tamanho) {
+              tamanhoPorProduto.push({ productId: id, valueId: p.tamanho });
+            }
+          }
+
+          // O tamanho e um atributo do produto (o mesmo que a ficha mostra e a
+          // etiqueta de roupa le), e nao uma coluna: troca-se o valor daquele
+          // atributo, e os outros atributos do produto ficam como estavam.
+          if (tamanhos && tamanhoPorProduto.length > 0) {
+            await tx.delete(productAttributes).where(
+              and(
+                eq(productAttributes.companyId, ator.companyId),
+                eq(productAttributes.attributeId, tamanhos.attributeId),
+                inArray(
+                  productAttributes.productId,
+                  tamanhoPorProduto.map((t) => t.productId),
+                ),
+              ),
+            );
+            await tx.insert(productAttributes).values(
+              tamanhoPorProduto.map((t) => ({
+                companyId: ator.companyId,
+                productId: t.productId,
+                attributeId: tamanhos.attributeId,
+                valueId: t.valueId,
+                createdBy: ator.userId,
+              })),
+            );
           }
 
           return { criados: criadosNoLote, atualizados: atualizadosNoLote };
@@ -273,7 +349,13 @@ export class ImportService {
             // e o `entityId` fica de fora - inventar um id de produto aqui
             // faria a trilha apontar para uma linha que nao representa o evento.
             entityType: "registry_product",
-            after: { linhas: dados.length, criados, atualizados, recusados: erros.length },
+            after: {
+              linhas: dados.length,
+              criados,
+              atualizados,
+              recusados: erros.length,
+              categoriasCriadas,
+            },
             ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
           }),
         ator.userId,
@@ -286,11 +368,140 @@ export class ImportService {
       criados,
       atualizados,
       recusados: erros.length,
+      categoriasCriadas,
       // O relatorio e cortado: um arquivo todo errado produziria 200 mil erros,
       // e nenhuma tela - nem pessoa - le isso. As primeiras 200 dizem qual e o
       // problema; o resto e repeticao.
       erros: erros.slice(0, 200),
     };
+  }
+
+  /**
+   * Cria as categorias e os valores de tamanho que o arquivo usa e o cadastro
+   * nao tem. No ensaio nada e gravado: a categoria entra no dicionario com um
+   * id de mentira, so para a linha nao ser recusada, e o relatorio diz o que
+   * SERIA criado.
+   *
+   * O caminho "Imagens > Gesso" vira duas categorias, uma dentro da outra; a
+   * barra NAO separa nivel ao criar, porque o sistema anterior escreve grupo
+   * como "BANHOS/ COLONIAS/ LIQUIDOS", e isso e um nome so.
+   */
+  private async criarReferencias(
+    ator: Ator,
+    dados: readonly { numero: number; campos: readonly string[] }[],
+    indices: Record<CampoImportavel, number>,
+    caminhos: Map<string, string>,
+    ensaio: boolean,
+  ): Promise<{
+    categoriasCriadas: string[];
+    tamanhos: { attributeId: string; valores: Map<string, string> } | null;
+  }> {
+    const valorDe = (linha: { campos: readonly string[] }, campo: CampoImportavel) =>
+      indices[campo] >= 0 ? (linha.campos[indices[campo]] ?? "").trim() : "";
+
+    const faltam = new Map<string, string>();
+    for (const linha of dados) {
+      const caminho = valorDe(linha, "categoryPath");
+      // A primeira grafia do arquivo e a que vira nome; as outras so casam.
+      const chave = chaveDeCategoria(caminho);
+      if (caminho && !caminhos.has(chave) && !faltam.has(chave)) faltam.set(chave, caminho);
+    }
+    const tamanhosDoArquivo = new Map<string, string>();
+    for (const linha of dados) {
+      const t = valorDe(linha, "size");
+      if (t && t.length <= TAMANHO_MAXIMO && !tamanhosDoArquivo.has(t.toLowerCase())) {
+        tamanhosDoArquivo.set(t.toLowerCase(), t);
+      }
+    }
+
+    const categoriasCriadas = [...faltam.values()];
+    if (ensaio) {
+      for (const chave of faltam.keys()) caminhos.set(chave, "ensaio");
+      return {
+        categoriasCriadas,
+        tamanhos:
+          tamanhosDoArquivo.size > 0
+            ? {
+                attributeId: "ensaio",
+                valores: new Map([...tamanhosDoArquivo.keys()].map((k) => [k, "ensaio"])),
+              }
+            : null,
+      };
+    }
+    if (faltam.size === 0 && tamanhosDoArquivo.size === 0) {
+      return { categoriasCriadas, tamanhos: null };
+    }
+
+    return withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        const escopo = new ScopedDb(tx, { companyId: ator.companyId, userId: ator.userId });
+
+        for (const caminho of faltam.values()) {
+          const niveis = caminho
+            .split(">")
+            .map((n) => n.trim())
+            .filter(Boolean);
+          let pai: string | null = null;
+          for (let i = 0; i < niveis.length; i += 1) {
+            const chave = chaveDeCategoria(niveis.slice(0, i + 1).join(">"));
+            let id: string | null = caminhos.get(chave) ?? null;
+            if (!id) {
+              const [nova]: { id: string }[] = await escopo
+                .insertInto(categories, {
+                  name: niveis[i]!,
+                  parentId: pai,
+                  createdBy: ator.userId,
+                })
+                .returning({ id: categories.id });
+              id = nova!.id;
+              caminhos.set(chave, id);
+            }
+            pai = id;
+          }
+          // O caminho como o arquivo escreveu tambem casa, com ou sem barra.
+          caminhos.set(chaveDeCategoria(caminho), pai!);
+        }
+
+        if (tamanhosDoArquivo.size === 0) return { categoriasCriadas, tamanhos: null };
+
+        let [atributo] = await tx
+          .select({ id: attributes.id })
+          .from(attributes)
+          .where(
+            and(
+              eq(attributes.companyId, ator.companyId),
+              sql`lower(btrim(${attributes.name})) = 'tamanho'`,
+            ),
+          );
+        if (!atributo) {
+          [atributo] = await escopo
+            .insertInto(attributes, { name: "Tamanho", createdBy: ator.userId })
+            .returning({ id: attributes.id });
+        }
+        const attributeId = atributo!.id;
+        const existentes = await tx
+          .select({ id: attributeValues.id, value: attributeValues.value })
+          .from(attributeValues)
+          .where(
+            and(
+              eq(attributeValues.companyId, ator.companyId),
+              eq(attributeValues.attributeId, attributeId),
+            ),
+          );
+        const valores = new Map(existentes.map((v) => [v.value.trim().toLowerCase(), v.id]));
+        for (const [chave, texto] of tamanhosDoArquivo) {
+          if (valores.has(chave)) continue;
+          const [novo] = await escopo
+            .insertInto(attributeValues, { attributeId, value: texto, createdBy: ator.userId })
+            .returning({ id: attributeValues.id });
+          valores.set(chave, novo!.id);
+        }
+        return { categoriasCriadas, tamanhos: { attributeId, valores } };
+      },
+      ator.userId,
+    );
   }
 
   /** Unidades, categorias e o padrao, resolvidos uma vez para o arquivo inteiro. */
@@ -344,7 +555,8 @@ export class ImportService {
     unidadePadrao: string | null,
     erros: ErroDeImportacao[],
     linhaDoSku: Map<string, number>,
-  ): { sku: string; valores: Record<string, unknown> } | null {
+    tamanhos: { attributeId: string; valores: Map<string, string> } | null,
+  ): { sku: string; valores: Record<string, unknown>; tamanho: string | null } | null {
     const campo = (nome: CampoImportavel): string => {
       const i = indices[nome];
       return i >= 0 ? (linha.campos[i] ?? "").trim() : "";
@@ -414,9 +626,18 @@ export class ImportService {
       return recusar("labelModel", 'tipo de etiqueta: use "produto" (ou "acessório") ou "roupa"');
     }
 
+    // Tamanho vazio nao mexe no que o produto ja tem, como as outras colunas
+    // de etiqueta.
+    const tamanho = campo("size");
+    if (tamanho.length > TAMANHO_MAXIMO) {
+      return recusar("size", `tamanho tem no máximo ${TAMANHO_MAXIMO} letras`);
+    }
+    const valorDoTamanho = tamanho ? (tamanhos?.valores.get(tamanho.toLowerCase()) ?? null) : null;
+
     const codigoDeBarras = barcode ? normalizarGtin(barcode) : null;
     return {
       sku,
+      tamanho: valorDoTamanho,
       valores: {
         name: nome,
         barcode: codigoDeBarras,

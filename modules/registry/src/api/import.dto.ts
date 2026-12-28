@@ -22,6 +22,7 @@ export const CAMPOS_IMPORTAVEIS = [
   "taxOrigin",
   "labelName",
   "labelModel",
+  "size",
 ] as const;
 export type CampoImportavel = (typeof CAMPOS_IMPORTAVEIS)[number];
 

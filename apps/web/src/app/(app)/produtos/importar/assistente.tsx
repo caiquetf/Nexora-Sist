@@ -22,6 +22,7 @@ const ROTULO: Record<string, string> = {
   taxOrigin: "Origem",
   labelName: "Nome na etiqueta",
   labelModel: "Tipo de etiqueta",
+  size: "Tamanho",
 };
 
 /**
@@ -195,7 +196,7 @@ export function AssistenteDeImportacao() {
   );
 }
 
-function Relatorio({
+export function Relatorio({
   resultado,
 }: {
   readonly resultado: NonNullable<EstadoDaImportacao["resultado"]>;
@@ -216,6 +217,13 @@ function Relatorio({
           {resultado.recusados} recusada(s)
         </Badge>
       </div>
+
+      {resultado.categoriasCriadas && resultado.categoriasCriadas.length > 0 ? (
+        <p className="text-sm">
+          {resultado.ensaio ? "Categorias que serão criadas" : "Categorias criadas"} (
+          {resultado.categoriasCriadas.length}): {resultado.categoriasCriadas.join(", ")}
+        </p>
+      ) : null}
 
       {resultado.erros.length > 0 ? (
         <>

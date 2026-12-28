@@ -26,6 +26,8 @@ export interface ResultadoDaImportacao {
   readonly criados: number;
   readonly atualizados: number;
   readonly recusados: number;
+  /** Ausente em resposta de versao anterior da API. */
+  readonly categoriasCriadas?: readonly string[];
   readonly erros: readonly { linha: number; coluna: string | null; mensagem: string }[];
 }
 

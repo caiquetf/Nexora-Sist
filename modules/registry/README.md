@@ -96,6 +96,15 @@ sistema antigo, que é de cada instalação; e coluna ausente não muda o tipo n
 apaga o nome na etiqueta, para reimportar uma planilha de preços sem desfazer o
 que a loja digitou.
 
+**Importação cria o que falta.** Categoria do arquivo que o cadastro não tem é
+criada antes dos lotes (o ensaio só diz quais seriam), em vez de recusar a
+linha: obrigar a loja a cadastrar trinta grupos à mão antes de migrar é onde a
+migração para. `>` separa nível; a barra **não**, ao criar — o sistema anterior
+chama grupo de "BANHOS/ COLÔNIAS/ LIQUIDOS", e isso é um nome só. A coluna
+**tamanho** vira o valor do atributo "Tamanho" (criado se não existir, e o valor
+entra na lista fechada sem distinguir maiúscula), que é o que a etiqueta de roupa
+lê; vazio não mexe no tamanho que o produto já tem.
+
 **Código automático do produto (`codigoDeBarrasDaLoja`, em `domain/gtin.ts`).**
 Produto novo com o código em branco recebe o **próximo número da loja**: o SKU
 em dez dígitos e o código de barras `1` + número em onze dígitos + verificador
