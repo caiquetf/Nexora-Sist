@@ -200,6 +200,43 @@ describe("o formulário de produto", () => {
     expect(fatores().map((i) => i.value)).toEqual(["6", "24"]);
   });
 
+  it("produto novo: código em branco é aceito, e a unidade já vem em UN", () => {
+    // A lista chega em ordem de codigo; sem a escolha, a primeira (CM) viria
+    // marcada e a vela entraria vendida por centimetro.
+    const unidades: UnidadeResumo[] = [
+      { id: "u-cm", code: "CM", name: "Centímetro", decimals: 1, isActive: true },
+      { id: "u-dz", code: "DZ", name: "Dúzia", decimals: 0, isActive: false },
+      ...UNIDADES,
+    ];
+    render(
+      <FormularioDeProduto categorias={[]} unidades={unidades} acao={async () => ({ ok: true })} />,
+    );
+    expect(screen.getByLabelText(/Código \(SKU\)/)).not.toBeRequired();
+    expect(screen.getByText(/o sistema numera sozinho/i)).toBeInTheDocument();
+    const unidade = screen.getByLabelText(/^Unidade/) as HTMLSelectElement;
+    expect(unidade.value).toBe("u-un");
+    // A desativada nao e oferecida para produto novo.
+    expect([...unidade.options].map((o) => o.value)).not.toContain("u-dz");
+  });
+
+  it("na edição o código segue obrigatório, e a unidade desativada do produto continua na lista", () => {
+    const unidades: UnidadeResumo[] = [
+      { id: "u-dz", code: "DZ", name: "Dúzia", decimals: 0, isActive: false },
+      ...UNIDADES,
+    ];
+    const produto = { ...comUnidades([]), unitId: "u-dz" };
+    render(
+      <FormularioDeProduto
+        produto={produto}
+        categorias={[]}
+        unidades={unidades}
+        acao={async () => ({ ok: true })}
+      />,
+    );
+    expect(screen.getByLabelText(/Código \(SKU\)/)).toBeRequired();
+    expect((screen.getByLabelText(/^Unidade/) as HTMLSelectElement).value).toBe("u-dz");
+  });
+
   it("começa sem unidade alternativa, e diz isso", () => {
     render(
       <FormularioDeProduto categorias={[]} unidades={UNIDADES} acao={async () => ({ ok: true })} />,

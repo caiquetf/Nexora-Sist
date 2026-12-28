@@ -253,7 +253,7 @@ async function carregar(db: Database, companyId: string, quantidade: number): Pr
   const [unidade] = await db
     .execute<{ id: string }>(
       sql`INSERT INTO registry_units (id, company_id, code, name)
-          VALUES (gen_random_uuid(), ${companyId}, 'UN', 'Unidade') RETURNING id`,
+          VALUES (gen_random_uuid(), ${companyId}, 'UNT', 'Unidade') RETURNING id`,
     )
     .then((r) => r.rows);
 

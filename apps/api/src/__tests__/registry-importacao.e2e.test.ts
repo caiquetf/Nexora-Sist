@@ -43,7 +43,7 @@ describe("importacao de produtos", () => {
     await request(h.app.getHttpServer())
       .post(`${api}/registry/units`)
       .set("Authorization", auth)
-      .send({ code: "UN", name: "Unidade" })
+      .send({ code: "UNT", name: "Unidade" })
       .expect(201);
   });
 
@@ -190,12 +190,12 @@ describe("importacao de produtos", () => {
     it("recusa unidade que nao existe, em vez de criar sozinho", async () => {
       // Criar sozinho faria um erro de digitacao no arquivo virar uma unidade
       // nova no cadastro, e ninguem repara.
-      const res = await importar("codigo;descricao;un\nP1;Arroz;CX\n", {
+      const res = await importar("codigo;descricao;un\nP1;Arroz;XYZ\n", {
         ...MAPA,
         unitCode: "un",
       }).expect(200);
       expect(res.body.recusados).toBe(1);
-      expect(res.body.erros[0].mensagem).toMatch(/unidade "CX" não existe/);
+      expect(res.body.erros[0].mensagem).toMatch(/unidade "XYZ" não existe/);
     });
 
     it("codigo repetido no arquivo nao derruba a importacao inteira", async () => {

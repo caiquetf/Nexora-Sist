@@ -43,7 +43,7 @@ describe("atributos e variacoes de produto", () => {
     const un = await request(servidor())
       .post(`${api}/registry/units`)
       .set("Authorization", auth)
-      .send({ code: "UN", name: "Unidade" })
+      .send({ code: "UNT", name: "Unidade" })
       .expect(201);
     unidade = un.body.id;
   });

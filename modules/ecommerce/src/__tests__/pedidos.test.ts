@@ -132,7 +132,7 @@ describe("o pedido da loja", () => {
     const unidade = uuidv7();
     await admin.execute(sql`
       INSERT INTO registry_units (id, company_id, code, name, decimals)
-      VALUES (${unidade}, ${acme}, 'UN', 'Unidade', 0)
+      VALUES (${unidade}, ${acme}, 'UNT', 'Unidade', 0)
     `);
     produto = uuidv7();
     await admin.execute(sql`

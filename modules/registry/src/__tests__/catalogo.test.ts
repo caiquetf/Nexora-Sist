@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { companies, type Database } from "@nexora/core";
 import { categories, productUnits, products, units } from "../schema/products.js";
@@ -38,7 +38,7 @@ describe("catalogo de produtos", () => {
 
     const [un] = await admin
       .insert(units)
-      .values({ companyId: acme, code: "UN", name: "Unidade", decimals: 0 })
+      .values({ companyId: acme, code: "UNT", name: "Unidade", decimals: 0 })
       .returning();
     unidade = un!.id;
   });
@@ -67,6 +67,74 @@ describe("catalogo de produtos", () => {
       .returning();
     return criada!.id;
   }
+
+  describe("unidades padrao", () => {
+    // O cadastro de produto exigia criar a unidade antes - e a loja nao sabe
+    // que precisa. Toda empresa nasce com a lista, venha de onde vier.
+    const codigos = async (empresa: string) => {
+      const linhas = await admin
+        .select({ code: units.code })
+        .from(units)
+        .where(eq(units.companyId, empresa));
+      return linhas.map((l) => l.code).sort();
+    };
+
+    it("toda empresa nova nasce com as unidades de medida comuns", async () => {
+      const lista = await codigos(globex);
+      for (const c of ["UN", "PC", "CX", "PCT", "KIT", "CM", "M", "L", "KG"]) {
+        expect(lista).toContain(c);
+      }
+      // "UNT" e a do preparo deste teste, e so da Acme.
+      expect(lista).not.toContain("UNT");
+    });
+
+    it("cada empresa ganha as proprias: nenhuma linha e compartilhada", async () => {
+      const [daAcme] = await admin
+        .select({ id: units.id })
+        .from(units)
+        .where(and(eq(units.companyId, acme), eq(units.code, "UN")));
+      const [daGlobex] = await admin
+        .select({ id: units.id })
+        .from(units)
+        .where(and(eq(units.companyId, globex), eq(units.code, "UN")));
+      expect(daAcme!.id).not.toBe(daGlobex!.id);
+    });
+
+    it("a empresa criada pela aplicacao, sujeita a RLS, tambem recebe as suas", async () => {
+      // O papel da aplicacao NAO ignora policy. A semeadura insere em tabela
+      // com RLS forcada - se o gatilho nao publicasse o escopo da empresa nova,
+      // a criacao da empresa inteira cairia aqui, e o superusuario nunca veria.
+      const [nova] = await db
+        .insert(companies)
+        .values({ legalName: "Initech", document: "33333333000133" })
+        .returning();
+      expect(await codigos(nova!.id)).toContain("UN");
+    });
+
+    it("o gatilho devolve o escopo que havia antes, e nao deixa o da nova", async () => {
+      // A empresa nova so entra SEM escopo (a policy de companies exige), e
+      // quem a cria publica o escopo dela depois, de proposito. Se o gatilho
+      // deixasse o da nova publicado, o que viesse a seguir na mesma
+      // transacao gravaria nela sem ninguem ter pedido.
+      const escopo = await db.transaction(async (tx) => {
+        await tx.insert(companies).values({ legalName: "Hooli", document: "44444444000144" });
+        const { rows } = await tx.execute<{ atual: string | null }>(
+          sql`SELECT current_setting('app.company_id', true) AS atual`,
+        );
+        return rows[0]!.atual;
+      });
+      expect(escopo ?? "").toBe("");
+    });
+
+    it("a loja continua dona da lista: desativa e cria as dela", async () => {
+      await admin
+        .update(units)
+        .set({ isActive: false })
+        .where(and(eq(units.companyId, acme), eq(units.code, "DZ")));
+      await admin.insert(units).values({ companyId: acme, code: "FD", name: "Fardo" });
+      expect(await codigos(acme)).toEqual(expect.arrayContaining(["DZ", "FD"]));
+    });
+  });
 
   describe("o caminho materializado", () => {
     it("a raiz recebe o proprio id como caminho", async () => {
@@ -236,7 +304,7 @@ describe("catalogo de produtos", () => {
     it("o mesmo SKU entra em empresas diferentes", async () => {
       const [unGlobex] = await admin
         .insert(units)
-        .values({ companyId: globex, code: "UN", name: "Unidade" })
+        .values({ companyId: globex, code: "UNT", name: "Unidade" })
         .returning();
 
       await admin.insert(products).values({
@@ -299,7 +367,7 @@ describe("catalogo de produtos", () => {
         .returning();
       const [caixa] = await admin
         .insert(units)
-        .values({ companyId: acme, code: "CX", name: "Caixa" })
+        .values({ companyId: acme, code: "CXT", name: "Caixa" })
         .returning();
 
       await expect(
@@ -327,7 +395,7 @@ describe("catalogo de produtos", () => {
         .returning();
       const [caixa] = await admin
         .insert(units)
-        .values({ companyId: acme, code: "CX", name: "Caixa" })
+        .values({ companyId: acme, code: "CXT", name: "Caixa" })
         .returning();
 
       const vinculo = { companyId: acme, productId: p!.id, unitId: caixa!.id, factor: "12" };

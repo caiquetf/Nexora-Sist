@@ -69,7 +69,7 @@ describe("limites de desconto", () => {
     const unidade = await http()
       .post(`${api}/registry/units`)
       .set("Authorization", dono)
-      .send({ code: "UN", name: "Unidade", decimals: 0 })
+      .send({ code: "UNT", name: "Unidade", decimals: 0 })
       .expect(201);
     const produto = (sku: string, salePrice: string, extra: Record<string, string> = {}) =>
       http()

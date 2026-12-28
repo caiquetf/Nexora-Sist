@@ -31,7 +31,9 @@ export default async function NovoProdutoPage({
 
   // Sem unidade nao ha produto: a unidade e obrigatoria, e um `<select>` vazio
   // deixaria a pessoa preencher a ficha inteira para receber a recusa no fim.
-  if (unidades.ok && unidades.data.length === 0) {
+  // Toda empresa nasce com as unidades comuns (registry:0009); isto so
+  // aparece se a loja desativou todas.
+  if (unidades.ok && !unidades.data.some((u) => u.isActive)) {
     return (
       <div className="flex flex-col gap-4">
         <h1 className="text-2xl">Novo produto</h1>
@@ -39,7 +41,7 @@ export default async function NovoProdutoPage({
           estado={{
             ok: false,
             mensagem:
-              "Cadastre ao menos uma unidade de medida antes: todo produto é vendido em alguma unidade.",
+              "Nenhuma unidade de medida ativa. Ative ou cadastre uma: todo produto é vendido em alguma unidade.",
           }}
         />
         <a href="/categorias" className="text-primary underline">

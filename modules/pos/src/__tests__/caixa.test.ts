@@ -310,7 +310,7 @@ describe("o turno de caixa", () => {
     const unidade = uuidv7();
     await admin.execute(sql`
       INSERT INTO registry_units (id, company_id, code, name, decimals)
-      VALUES (${unidade}, ${empresa!.id}, 'UN', 'Unidade', 0)
+      VALUES (${unidade}, ${empresa!.id}, 'UNT', 'Unidade', 0)
     `);
     for (const p of [CATALOGO.get("7891000100103")!, CATALOGO.get("KG-BANANA")!]) {
       await admin.execute(sql`

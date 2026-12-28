@@ -78,7 +78,7 @@ describe("compras, de ponta a ponta", () => {
     const unidade = await request(h.app.getHttpServer())
       .post(`${api}/registry/units`)
       .set("Authorization", auth)
-      .send({ code: "UN", name: "Unidade", decimals: 0 })
+      .send({ code: "UNT", name: "Unidade", decimals: 0 })
       .expect(201);
 
     const a = await request(h.app.getHttpServer())

@@ -148,3 +148,35 @@ describe("unidade e conversao", () => {
     expect(() => daUnidadeBase("10", "0")).toThrow(/zero/);
   });
 });
+
+describe("código de barras da loja", () => {
+  it("segue o padrão do Venda Plus: 1 + número em 11 dígitos + verificador", async () => {
+    const { codigoDeBarrasDaLoja } = await import("./gtin.js");
+    // Os dois sao etiquetas reais da loja, exportadas do Venda Plus.
+    expect(codigoDeBarrasDaLoja(2515)).toBe("1000000025156");
+    expect(codigoDeBarrasDaLoja(826)).toBe("1000000008265");
+    expect(codigoDeBarrasDaLoja(4163)).toBe("1000000041637");
+  });
+
+  it("o código gerado passa na conferência de GTIN do próprio cadastro", async () => {
+    const { codigoDeBarrasDaLoja, validarGtin } = await import("./gtin.js");
+    for (const n of [1, 9, 10, 99, 12345, 99_999_999_999]) {
+      expect(validarGtin(codigoDeBarrasDaLoja(n))).toBe(true);
+    }
+  });
+
+  it("recusa número que não cabe: NaN, zero, negativo, fração, grande demais", async () => {
+    const { codigoDeBarrasDaLoja } = await import("./gtin.js");
+    for (const n of [Number.NaN, 0, -1, 1.5, 100_000_000_000]) {
+      expect(() => codigoDeBarrasDaLoja(n)).toThrow(RangeError);
+    }
+  });
+
+  it("lê o número de volta só de um código da loja válido", async () => {
+    const { numeroDoCodigoDaLoja } = await import("./gtin.js");
+    expect(numeroDoCodigoDaLoja("1000000025156")).toBe(2515);
+    expect(numeroDoCodigoDaLoja("1000000025157")).toBeNull(); // verificador errado
+    expect(numeroDoCodigoDaLoja("7891234567895")).toBeNull(); // EAN de fabrica
+    expect(numeroDoCodigoDaLoja("100000002515")).toBeNull(); // curto
+  });
+});

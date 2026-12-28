@@ -45,8 +45,8 @@ describe("atributos e variacoes", () => {
     const us = await admin
       .insert(units)
       .values([
-        { companyId: acme, code: "UN", name: "Unidade" },
-        { companyId: globex, code: "UN", name: "Unidade" },
+        { companyId: acme, code: "UNT", name: "Unidade" },
+        { companyId: globex, code: "UNT", name: "Unidade" },
       ])
       .returning();
     unidadeAcme = us[0]!.id;

@@ -39,6 +39,28 @@ a de refrigerante tem 12 e a de cerveja tem 24. Os campos fiscais (NCM, CEST,
 origem) são coletados aqui e usados na Fase 11: descobrir lá que o dado nunca
 foi coletado significaria revisitar o cadastro inteiro do cliente.
 
+**Unidades padrão (migration `0009`).** Toda empresa nasce com as dezesseis
+unidades comuns (UN, PC, PAR, JG, KIT, CX, PCT, DZ, MC, ROLO, CM, M, ML, L, G,
+KG): antes, o primeiro produto exigia cadastrar uma unidade, e a loja não sabe
+que precisa. Quem semeia é um **gatilho em `companies`**, e não cada caminho que
+cria empresa — a instalação, a tela de empresas e o que vier depois —, porque
+depender de cada um lembrar é depender de ninguém esquecer. A lista continua
+sendo da empresa: a loja desativa, renomeia e acrescenta. O formulário oferece
+só as ativas e mais a que o produto já tem, mesmo desativada (defeito 3 do
+`CLAUDE.md`: a lista de escolha precisa conter o valor que o documento já tem).
+
+**Código automático do produto (`codigoDeBarrasDaLoja`, em `domain/gtin.ts`).**
+Produto novo com o código em branco recebe o **próximo número da loja**: o SKU
+em dez dígitos e o código de barras `1` + número em onze dígitos + verificador
+do EAN-13 — `1000000025156` é o produto 2515. É o padrão do Venda Plus, e é por
+isso que vale aqui: as etiquetas já coladas seguem bipando. O próximo número é
+o maior já usado em **qualquer** código da loja (de barras, de unidade
+alternativa ou SKU só de dígitos), inclusive de produto excluído — a etiqueta
+dele pode seguir colada, e reaproveitar o número biparia o produto errado. Uma
+trava por empresa, até o fim da transação, impede que dois cadastros
+simultâneos leiam o mesmo maior. O GS1 reserva o prefixo `2` para uso interno,
+e não o `1`; fica o `1` porque é o que a loja já tem em milhares de etiquetas.
+
 **Importação por CSV.** O risco §10 do briefing: migrar do ERP legado é o
 obstáculo comercial da venda. Idempotente pelo código do produto — rodar o mesmo
 arquivo de novo atualiza, não duplica —, parcial com relatório linha a linha, e

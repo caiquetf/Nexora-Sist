@@ -48,7 +48,7 @@ describe("quebra e avaria no estoque", () => {
     const un = await request(servidor())
       .post(`${api}/registry/units`)
       .set("Authorization", auth)
-      .send({ code: "UN", name: "Unidade" })
+      .send({ code: "UNT", name: "Unidade" })
       .expect(201);
     produto = (
       await request(servidor())

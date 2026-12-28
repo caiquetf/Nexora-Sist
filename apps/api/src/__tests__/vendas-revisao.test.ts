@@ -78,7 +78,7 @@ describe("regressoes da revisao de Vendas", () => {
     unidadePadrao = await unidade();
   }
 
-  async function unidade(code = "UN", decimals = 0): Promise<string> {
+  async function unidade(code = "UNT", decimals = 0): Promise<string> {
     const res = await http()
       .post(`${api}/registry/units`)
       .set("Authorization", auth)
@@ -338,7 +338,7 @@ describe("regressoes da revisao de Vendas", () => {
 
   describe("reservado", () => {
     it("conta so os pedidos confirmados, e soma sem ponto flutuante", async () => {
-      const un = await unidade("KG", 3);
+      const un = await unidade("KGT", 3);
       const produto = await produtoCom("RESV", "Produto fracionado", {
         saldo: "100",
         unitId: un,

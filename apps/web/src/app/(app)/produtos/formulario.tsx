@@ -70,8 +70,8 @@ export function FormularioDeProduto({
       <input type="hidden" name="variantOf" value={principal ?? ""} />
       {modelo ? (
         <p className="rounded-md border border-border bg-background p-3 text-sm">
-          Nova variação de <strong>{modelo.name}</strong>. Mude o código, o que distingue esta
-          variação (o tamanho, por exemplo) e o preço.
+          Nova variação de <strong>{modelo.name}</strong>. Mude o que distingue esta variação (o
+          tamanho, por exemplo) e o preço; o código é gerado sozinho.
         </p>
       ) : null}
 
@@ -82,9 +82,15 @@ export function FormularioDeProduto({
             label="Código (SKU)"
             name="sku"
             mono
-            required
+            // Na criacao, em branco o sistema numera (o proximo numero da
+            // loja). Na edicao continua obrigatorio: vazio apagaria o codigo.
+            required={produto !== undefined}
             defaultValue={produto?.sku ?? ""}
-            hint="Único nesta empresa. É por ele que a importação reconhece o produto."
+            hint={
+              produto
+                ? "Único nesta empresa. É por ele que a importação reconhece o produto."
+                : "Deixe em branco e o sistema numera sozinho."
+            }
             error={estado.campos?.sku}
           />
           <Field
@@ -92,7 +98,11 @@ export function FormularioDeProduto({
             name="barcode"
             mono
             defaultValue={produto?.barcode ?? ""}
-            hint="GTIN-8, 12, 13 ou 14. O dígito verificador é conferido."
+            hint={
+              produto
+                ? "GTIN-8, 12, 13 ou 14. O dígito verificador é conferido."
+                : "O de fábrica, se tiver. Em branco, o sistema gera o da loja (1000000…)."
+            }
             error={estado.campos?.barcode}
           />
         </div>
@@ -139,10 +149,10 @@ export function FormularioDeProduto({
               <select
                 {...controle}
                 name="unitId"
-                defaultValue={base?.unitId ?? unidades[0]?.id ?? ""}
+                defaultValue={base?.unitId ?? unidadePadrao(unidades)}
                 className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
               >
-                {unidades.map((u) => (
+                {unidadesDaEscolha(unidades, base?.unitId).map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.code} — {u.name}
                   </option>
@@ -490,4 +500,27 @@ function FamiliaDeVariacoes({ produto }: { readonly produto: ProdutoDetalhe }) {
       )}
     </section>
   );
+}
+
+/**
+ * A unidade que o produto novo ja traz marcada: "UN", que a loja usa em quase
+ * tudo. A lista vem em ordem de codigo, e sem isto a primeira seria "CM" - e
+ * a vela entraria vendida por centimetro sem ninguem reparar.
+ */
+function unidadePadrao(unidades: readonly UnidadeResumo[]): string {
+  const ativas = unidades.filter((u) => u.isActive);
+  return (ativas.find((u) => u.code.toUpperCase() === "UN") ?? ativas[0])?.id ?? "";
+}
+
+/**
+ * As unidades oferecidas: as ativas, e a que o produto JA tem mesmo que
+ * desativada. A loja recebe dezesseis prontas e desliga as que nao usa; sem
+ * a segunda metade, o produto antigo numa unidade desligada abriria com o
+ * campo vazio e, obrigatorio, travaria o salvar sem dizer o que falta.
+ */
+function unidadesDaEscolha(
+  unidades: readonly UnidadeResumo[],
+  atual: string | undefined,
+): readonly UnidadeResumo[] {
+  return unidades.filter((u) => u.isActive || u.id === atual);
 }

@@ -189,7 +189,7 @@ describe("isolamento das tabelas de estoque", () => {
     const unidade = uuidv7();
     await admin.execute(sql`
       INSERT INTO registry_units (id, company_id, code, name, decimals)
-      VALUES (${unidade}, ${companyId}, 'UN', 'Unidade', 0)
+      VALUES (${unidade}, ${companyId}, 'UNT', 'Unidade', 0)
     `);
     const produto = uuidv7();
     await admin.execute(sql`

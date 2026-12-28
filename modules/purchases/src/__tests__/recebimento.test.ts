@@ -146,7 +146,7 @@ describe("o fluxo de compra, do pedido ao recebimento", () => {
     const unidade = uuidv7();
     await admin.execute(sql`
       INSERT INTO registry_units (id, company_id, code, name, decimals)
-      VALUES (${unidade}, ${empresa!.id}, 'UN', 'Unidade', 0)
+      VALUES (${unidade}, ${empresa!.id}, 'UNT', 'Unidade', 0)
     `);
     produtoA = uuidv7();
     produtoB = uuidv7();

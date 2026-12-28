@@ -146,15 +146,12 @@ async function main() {
   // ---------------------------------------------------------------------
   // Cadastros
   // ---------------------------------------------------------------------
-  const unidade = await api("/registry/units", {
-    metodo: "POST",
-    corpo: { code: "UN", name: "Unidade", decimals: 0 },
-  });
-  const quilo = await api("/registry/units", {
-    metodo: "POST",
-    corpo: { code: "KG", name: "Quilograma", decimals: 3 },
-  });
-  passo("unidades: UN e KG");
+  // A empresa ja nasce com as unidades comuns (registry:0009): usa as dela.
+  const unidades = await api("/registry/units");
+  const unidade = unidades.find((u) => u.code === "UN");
+  const quilo = unidades.find((u) => u.code === "KG");
+  if (!unidade || !quilo) throw new Error("a empresa nasceu sem as unidades padrao UN e KG");
+  passo("unidades: UN e KG, das que a empresa ja traz");
 
   const bebidas = await api("/registry/categories", {
     metodo: "POST",

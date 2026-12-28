@@ -66,17 +66,14 @@ export async function culpadoDoTransbordo(page: Page): Promise<string | null> {
 }
 
 /**
- * Produto exige unidade, e a instalacao nasce sem nenhuma.
+ * Produto exige unidade, e a empresa ja nasce com as comuns (registry:0009).
  *
- * Criada pela TELA, e nao pela API: e o primeiro passo real de quem acabou de
- * instalar, e se ele estiver quebrado nada mais dos modulos de negocio funciona.
+ * Conferida pela TELA: e o primeiro passo real de quem acabou de instalar. Se a
+ * lista padrao nao chegasse, a loja voltaria a ter de cadastrar "UN" antes do
+ * primeiro produto - e cada teste que passa por aqui reprovaria.
  */
 export async function garantirUnidade(page: Page): Promise<void> {
   await page.goto("/categorias");
-  if (await page.getByText("UN — Unidade", { exact: false }).count()) return;
-  await page.getByLabel("Sigla").fill("UN");
-  await page.getByLabel("Nome", { exact: false }).first().fill("Unidade");
-  await page.getByRole("button", { name: "Criar unidade" }).click();
   await expect(page.getByText("UN — Unidade", { exact: false })).toBeVisible();
 }
 

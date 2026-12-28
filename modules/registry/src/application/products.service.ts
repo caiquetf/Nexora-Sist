@@ -6,10 +6,16 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { DATABASE } from "@nexora/api-kit";
-import { ScopedDb, recordAudit, withTenantTransaction, type Database } from "@nexora/core";
+import {
+  ScopedDb,
+  recordAudit,
+  withTenantTransaction,
+  type Database,
+  type Executor,
+} from "@nexora/core";
 import { and, asc, count, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { limiteSuperior, palavrasDaBusca, textoDeBusca } from "../domain/busca.js";
-import { normalizarGtin } from "../domain/gtin.js";
+import { MAIOR_NUMERO_DA_LOJA, codigoDeBarrasDaLoja, normalizarGtin } from "../domain/gtin.js";
 import type {
   CreateProductInput,
   ListProductsQuery,
@@ -260,14 +266,14 @@ export class ProductsService {
         await this.exigirReferencias(escopo, entrada.unitId, entrada.categoryId, entrada.units);
         await this.exigirPrincipal(escopo, entrada.variantOf, null);
 
-        const barcode = entrada.barcode ? normalizarGtin(entrada.barcode) : null;
+        const { sku, barcode } = await this.codigosDoNovo(tx, ator.companyId, entrada);
         const [criado] = await escopo
           .insertInto(products, {
-            ...this.camposDoProduto(entrada, barcode),
-            sku: entrada.sku,
+            ...this.camposDoProduto({ ...entrada, sku, barcode }, barcode),
+            sku,
             name: entrada.name,
             unitId: entrada.unitId,
-            searchText: textoDeBusca([entrada.name, entrada.sku, barcode]),
+            searchText: textoDeBusca([entrada.name, sku, barcode]),
             createdBy: ator.userId,
           })
           .returning({ id: products.id });
@@ -281,7 +287,7 @@ export class ProductsService {
           action: "registry.product.create",
           entityType: "registry_product",
           entityId: criado!.id,
-          after: { sku: entrada.sku, name: entrada.name },
+          after: { sku, barcode, name: entrada.name },
           ...(ator.ipAddress ? { ipAddress: ator.ipAddress } : {}),
         });
         return criado!.id;
@@ -468,6 +474,54 @@ export class ProductsService {
     }
 
     return and(...condicoes)!;
+  }
+
+  /**
+   * O SKU e o codigo de barras do produto novo - os que vieram, ou gerados.
+   *
+   * Vazio e gerado a partir do PROXIMO numero da loja: o maior ja usado em
+   * qualquer codigo da loja (de barras, de unidade alternativa ou SKU so de
+   * digitos, como os que vem do Venda Plus), mais um. Contar os tres e o que
+   * impede o primeiro produto novo depois da importacao de nascer com o numero
+   * de um importado. Os excluidos contam tambem: a etiqueta dele pode seguir
+   * colada em algum lugar, e reaproveitar o numero biparia o produto errado.
+   *
+   * A trava e por empresa e dura a transacao: dois cadastros ao mesmo tempo
+   * leriam o mesmo maior e gerariam o mesmo numero.
+   */
+  private async codigosDoNovo(
+    tx: Executor,
+    companyId: string,
+    entrada: CreateProductInput,
+  ): Promise<{ sku: string; barcode: string | null }> {
+    const informado = entrada.barcode ? normalizarGtin(entrada.barcode) : null;
+    if (entrada.sku && informado) return { sku: entrada.sku, barcode: informado };
+
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext('registry.numero_do_produto'), hashtext(${companyId}))`,
+    );
+    const { rows } = await tx.execute<{ maior: string | null }>(sql`
+      SELECT max(n)::text AS maior FROM (
+        SELECT substr(barcode, 2, 11)::bigint AS n FROM registry_products
+         WHERE company_id = ${companyId} AND barcode ~ '^1[0-9]{12}$'
+        UNION ALL
+        SELECT substr(barcode, 2, 11)::bigint FROM registry_product_units
+         WHERE company_id = ${companyId} AND barcode ~ '^1[0-9]{12}$'
+        UNION ALL
+        SELECT sku::bigint FROM registry_products
+         WHERE company_id = ${companyId} AND sku ~ '^[0-9]{1,11}$'
+      ) AS usados
+    `);
+    const numero = Number(rows[0]?.maior ?? "0") + 1;
+    if (!Number.isSafeInteger(numero) || numero > MAIOR_NUMERO_DA_LOJA) {
+      throw new ConflictException("A numeração automática de produtos chegou ao fim.");
+    }
+    return {
+      // Dez digitos, como o codigo interno do Venda Plus: o importado e o novo
+      // ficam no mesmo formato, e a ordem alfabetica do SKU e a numerica.
+      sku: entrada.sku ?? String(numero).padStart(10, "0"),
+      barcode: informado ?? codigoDeBarrasDaLoja(numero),
+    };
   }
 
   private camposDoProduto(entrada: UpdateProductInput, barcode: string | null) {

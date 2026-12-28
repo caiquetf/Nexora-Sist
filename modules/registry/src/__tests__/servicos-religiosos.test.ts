@@ -53,7 +53,7 @@ describe("servicos de caracteristica e variacao", () => {
     globex = { companyId: criadas[1]!.id, userId: uuidv7() };
     const [u] = await admin
       .insert(units)
-      .values({ companyId: acme.companyId, code: "UN", name: "Unidade" })
+      .values({ companyId: acme.companyId, code: "UNT", name: "Unidade" })
       .returning();
     unidade = u!.id;
   });
@@ -241,7 +241,7 @@ describe("servicos de caracteristica e variacao", () => {
           unitId: (
             await admin
               .insert(units)
-              .values({ companyId: globex.companyId, code: "UN", name: "Unidade" })
+              .values({ companyId: globex.companyId, code: "UNT", name: "Unidade" })
               .returning()
           )[0]!.id,
         }),

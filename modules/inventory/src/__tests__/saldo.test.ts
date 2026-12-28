@@ -78,7 +78,7 @@ describe("criterio de saida: o saldo nunca discorda do livro", () => {
     const unidade = uuidv7();
     await admin.execute(sql`
       INSERT INTO registry_units (id, company_id, code, name, decimals)
-      VALUES (${unidade}, ${empresa}, 'UN', 'Unidade', 0)
+      VALUES (${unidade}, ${empresa}, 'UNT', 'Unidade', 0)
     `);
 
     produto = uuidv7();

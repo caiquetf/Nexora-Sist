@@ -43,7 +43,7 @@ describe("catalogo de produtos", () => {
     const un = await request(h.app.getHttpServer())
       .post(`${api}/registry/units`)
       .set("Authorization", auth)
-      .send({ code: "un", name: "Unidade", decimals: 0 })
+      .send({ code: "unt", name: "Unidade", decimals: 0 })
       .expect(201);
     unidade = un.body.id;
   });
@@ -65,6 +65,64 @@ describe("catalogo de produtos", () => {
       .set("Authorization", auth)
       .send(corpo);
 
+  describe("codigo automatico", () => {
+    // O padrao do Venda Plus, que a loja ja tem em milhares de etiquetas:
+    // "1", o numero do produto em 11 digitos e o verificador do EAN-13.
+    it("sem codigo nenhum, gera o SKU e o codigo de barras do proximo numero", async () => {
+      const a = await criarProduto({ name: "Vela de 7 dias" }).expect(201);
+      const b = await criarProduto({ name: "Incenso" }).expect(201);
+      expect(a.body.sku).toBe("0000000001");
+      expect(a.body.barcode).toBe("1000000000016");
+      expect(b.body.sku).toBe("0000000002");
+      expect(b.body.barcode).toBe("1000000000023");
+    });
+
+    it("continua depois do maior numero ja usado - inclusive o que veio do Venda Plus", async () => {
+      // O produto 2515 importado com a etiqueta dele. O primeiro novo depois da
+      // importacao nao pode nascer com o numero de um importado.
+      await criarProduto({ sku: "0000002515", barcode: "1000000025156", name: "Imagem" }).expect(
+        201,
+      );
+      const novo = await criarProduto({ name: "Terço" }).expect(201);
+      expect(novo.body.barcode).toBe("1000000025163");
+      expect(novo.body.sku).toBe("0000002516");
+    });
+
+    it("conta o numero de um produto excluido: a etiqueta dele pode seguir colada", async () => {
+      const velho = await criarProduto({ name: "Saiu de linha" }).expect(201);
+      await request(h.app.getHttpServer())
+        .delete(`${api}/registry/products/${velho.body.id}`)
+        .set("Authorization", auth)
+        .expect((r) => expect(r.status).toBeLessThan(300));
+      const novo = await criarProduto({ name: "Novo" }).expect(201);
+      expect(novo.body.barcode).not.toBe(velho.body.barcode);
+    });
+
+    it("o codigo informado vale; so o que falta e gerado", async () => {
+      const deFabrica = await criarProduto({
+        sku: "VELA-01",
+        barcode: "7891234567895",
+        name: "Vela de fabrica",
+      }).expect(201);
+      expect(deFabrica.body.barcode).toBe("7891234567895");
+
+      const soSku = await criarProduto({ sku: "VELA-02", name: "Vela" }).expect(201);
+      expect(soSku.body.sku).toBe("VELA-02");
+      expect(soSku.body.barcode).toMatch(/^1\d{12}$/);
+    });
+
+    it("cadastros ao mesmo tempo nunca saem com o mesmo numero", async () => {
+      // Sem a trava, os dois leriam o mesmo maior e gerariam o mesmo codigo -
+      // e o segundo bip venderia o produto errado.
+      const respostas = await Promise.all(
+        Array.from({ length: 6 }, (_, i) => criarProduto({ name: `Ao mesmo tempo ${i}` })),
+      );
+      for (const r of respostas) expect(r.status).toBe(201);
+      const codigos = new Set(respostas.map((r) => r.body.barcode));
+      expect(codigos.size).toBe(6);
+    });
+  });
+
   describe("unidades", () => {
     it("guarda o codigo em maiuscula", async () => {
       // "un" e "UN" sao a mesma unidade. Deixar as duas entrarem quebraria
@@ -73,7 +131,8 @@ describe("catalogo de produtos", () => {
         .get(`${api}/registry/units`)
         .set("Authorization", auth)
         .expect(200);
-      expect(res.body[0].code).toBe("UN");
+      // Criada como "unt" no preparo; a lista tem tambem as unidades padrao.
+      expect(res.body.find((u: { id: string }) => u.id === unidade).code).toBe("UNT");
     });
 
     it("recusa o mesmo codigo duas vezes, como CONFLITO e nao como erro interno", async () => {
@@ -203,7 +262,7 @@ describe("catalogo de produtos", () => {
       const caixa = await request(h.app.getHttpServer())
         .post(`${api}/registry/units`)
         .set("Authorization", auth)
-        .send({ code: "cx", name: "Caixa", decimals: 0 })
+        .send({ code: "cxt", name: "Caixa", decimals: 0 })
         .expect(201);
 
       const criado = await criarProduto({
@@ -264,7 +323,7 @@ describe("catalogo de produtos", () => {
       const kg = await request(h.app.getHttpServer())
         .post(`${api}/registry/units`)
         .set("Authorization", auth)
-        .send({ code: "kg", name: "Quilo", decimals: 3 })
+        .send({ code: "kgt", name: "Quilo", decimals: 3 })
         .expect(201);
 
       await request(h.app.getHttpServer())
@@ -378,7 +437,7 @@ describe("catalogo de produtos", () => {
       const caixa = await request(h.app.getHttpServer())
         .post(`${api}/registry/units`)
         .set("Authorization", auth)
-        .send({ code: "CX", name: "Caixa" })
+        .send({ code: "CXT", name: "Caixa" })
         .expect(201);
 
       const ok = await criarProduto({
@@ -414,7 +473,7 @@ describe("catalogo de produtos", () => {
       const unidadeAlheia = await request(h.app.getHttpServer())
         .post(`${api}/registry/units`)
         .set("Authorization", `Bearer ${login.body.accessToken}`)
-        .send({ code: "KG", name: "Quilo", decimals: 3 })
+        .send({ code: "KGT", name: "Quilo", decimals: 3 })
         .expect(201);
 
       await criarProduto({ sku: "P1", name: "Produto", unitId: unidadeAlheia.body.id }).expect(404);

@@ -52,8 +52,8 @@ describe("tabelas de preco", () => {
     const [ua, ug] = await admin
       .insert(units)
       .values([
-        { companyId: acme.companyId, code: "UN", name: "Unidade" },
-        { companyId: globex.companyId, code: "UN", name: "Unidade" },
+        { companyId: acme.companyId, code: "UNT", name: "Unidade" },
+        { companyId: globex.companyId, code: "UNT", name: "Unidade" },
       ])
       .returning();
     const prods = await admin

@@ -56,3 +56,32 @@ export function ehCodigoInterno(valor: string): boolean {
   const limpo = normalizarGtin(valor);
   return limpo.length === 13 && limpo.startsWith("2");
 }
+
+/** O maior numero que cabe nos 11 digitos do meio do codigo da loja. */
+export const MAIOR_NUMERO_DA_LOJA = 99_999_999_999;
+
+/**
+ * O codigo de barras que a loja gera para o proprio produto: "1", o numero do
+ * produto em 11 digitos e o verificador do EAN-13 - `1000000025156` e o produto
+ * 2515. E o padrao do Venda Plus, e e por isso que vale aqui: as etiquetas ja
+ * coladas na prateleira seguem bipando, e o produto importado continua com o
+ * mesmo numero.
+ *
+ * O GS1 reserva para uso interno o prefixo "2" (`ehCodigoInterno`), e nao o
+ * "1". Fica o "1" porque e o que a loja ja usa em milhares de etiquetas; um
+ * EAN de fabrica identico a um destes e improvavel, e o cadastro recusa
+ * codigo repetido do mesmo jeito.
+ */
+export function codigoDeBarrasDaLoja(numero: number): string {
+  if (!Number.isSafeInteger(numero) || numero < 1 || numero > MAIOR_NUMERO_DA_LOJA) {
+    throw new RangeError(`numero de produto fora da faixa: ${numero}`);
+  }
+  const base = `1${String(numero).padStart(11, "0")}`;
+  return `${base}${digitoVerificador(base)}`;
+}
+
+/** O numero do produto dentro de um codigo da loja, ou null se nao for um. */
+export function numeroDoCodigoDaLoja(codigo: string): number | null {
+  if (!/^1\d{12}$/.test(codigo) || !validarGtin(codigo)) return null;
+  return Number(codigo.slice(1, 12));
+}

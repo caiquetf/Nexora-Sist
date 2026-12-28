@@ -232,13 +232,18 @@ function conferirAtributos(
   });
 }
 
-export const createProductSchema = baseProduto.superRefine((dados, ctx) => {
-  conferirGtin(dados.barcode, ["barcode"], ctx);
-  conferirAtributos(dados, ctx);
-  conferirTeto(dados, ctx);
-  dados.units.forEach((u, i) => conferirGtin(u.barcode, ["units", i, "barcode"], ctx));
-  conferirUnidades(dados, ctx);
-});
+// Na criacao o SKU pode vir vazio: o servico gera o numero do produto e dele
+// tira o SKU e o codigo de barras (domain/gtin.ts, codigoDeBarrasDaLoja). Na
+// edicao continua obrigatorio quando enviado - vazio ali apagaria o codigo.
+export const createProductSchema = baseProduto
+  .extend({ sku: opcional(60) })
+  .superRefine((dados, ctx) => {
+    conferirGtin(dados.barcode, ["barcode"], ctx);
+    conferirAtributos(dados, ctx);
+    conferirTeto(dados, ctx);
+    dados.units.forEach((u, i) => conferirGtin(u.barcode, ["units", i, "barcode"], ctx));
+    conferirUnidades(dados, ctx);
+  });
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 
 // `parcialParaPatch` e nao `partial()`: o `partial` do Zod nao tira os

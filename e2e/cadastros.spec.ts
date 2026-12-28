@@ -94,6 +94,24 @@ test("cadastrar um produto pela tela, e acha-lo pela busca", async ({ page }) =>
   await expect(page.getByText(sku)).toBeVisible();
 });
 
+test("produto novo sem código: o sistema numera e gera a etiqueta da loja", async ({ page }) => {
+  // A loja nao inventa codigo: deixa em branco, e recebe o padrao que ja usa
+  // nas etiquetas do Venda Plus - "1", o numero do produto e o verificador.
+  await entrar(page);
+  await garantirUnidade(page);
+  await page.goto("/produtos/novo");
+  await expect(page.getByLabel(/^Unidade/)).toHaveValue(/.+/);
+  await expect(page.getByLabel(/^Unidade/).locator("option:checked")).toHaveText(/^UN —/);
+
+  await page.getByLabel("Nome").first().fill("Vela de Sete Dias Branca");
+  await page.getByLabel("Preço de venda").fill("9.90");
+  await page.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(page.getByRole("heading", { name: "Vela de Sete Dias Branca" })).toBeVisible();
+
+  await expect(page.getByLabel("Código (SKU)")).toHaveValue(/^\d{10}$/);
+  await expect(page.getByLabel("Código de barras")).toHaveValue(/^1\d{12}$/);
+});
+
 test("lancar entrada e ver o saldo, pela tela", async ({ page }) => {
   // O caminho inteiro do Estoque: criar deposito, lancar entrada, e o saldo
   // aparecendo na lista. So aqui a ponte entre Estoque e Cadastros - a unidade
