@@ -46,6 +46,10 @@ export async function removerDaFila(id: string): Promise<RespostaDaFila> {
   );
 }
 
-export async function limparFila(): Promise<RespostaDaFila> {
-  return responder(await chamarApi<ItemDaFila[]>("/registry/label-queue", { method: "DELETE" }));
+/** A fila inteira, ou so um tipo: o que acabou de ser impresso. */
+export async function limparFila(model?: "produto" | "roupa"): Promise<RespostaDaFila> {
+  const filtro = model ? `?model=${model}` : "";
+  return responder(
+    await chamarApi<ItemDaFila[]>(`/registry/label-queue${filtro}`, { method: "DELETE" }),
+  );
 }

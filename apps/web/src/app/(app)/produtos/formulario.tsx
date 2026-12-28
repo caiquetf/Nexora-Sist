@@ -131,6 +131,26 @@ export function FormularioDeProduto({
             error={estado.campos?.labelName}
           />
         </div>
+        <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+          <span className="hidden sm:block" />
+          <Field
+            label="Tipo de etiqueta"
+            error={estado.campos?.labelModel}
+            hint="A de roupa sai com o tamanho (característica Tamanho)."
+          >
+            {(controle) => (
+              <select
+                {...controle}
+                name="labelModel"
+                defaultValue={base?.labelModel ?? "produto"}
+                className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3"
+              >
+                <option value="produto">Produto</option>
+                <option value="roupa">Roupa (com tamanho)</option>
+              </select>
+            )}
+          </Field>
+        </div>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Tipo" error={estado.campos?.kind}>
             {(controle) => (

@@ -78,6 +78,7 @@ function corpoDoProduto(dados: FormData) {
     categoryId: texto(dados, "categoryId"),
     unitId: texto(dados, "unitId"),
     labelName: texto(dados, "labelName"),
+    labelModel: texto(dados, "labelModel") === "roupa" ? "roupa" : "produto",
     purchasePrice: texto(dados, "purchasePrice"),
     // Desligado sem preco de compra, o campo nao vai no formulario - e vazio
     // tira o percentual, que sozinho nao significa nada.

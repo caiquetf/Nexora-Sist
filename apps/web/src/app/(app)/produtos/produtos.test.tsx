@@ -388,6 +388,38 @@ describe("as ações de produto", () => {
     );
   });
 
+  it("o tipo de etiqueta da ficha vai no corpo, e o que não é roupa é produto", async () => {
+    chamarApi.mockResolvedValue({ ok: true, data: { id: "p-novo" } });
+    const base = () => {
+      const dados = new FormData();
+      dados.set("sku", "P1");
+      dados.set("name", "Camiseta");
+      dados.set("unitId", "01a01111-1111-7111-8111-111111111111");
+      return dados;
+    };
+    const roupa = base();
+    roupa.set("labelModel", "roupa");
+    await criarProduto({ ok: true }, roupa);
+    expect(chamarApi).toHaveBeenLastCalledWith(
+      "/registry/products",
+      expect.objectContaining({ body: expect.objectContaining({ labelModel: "roupa" }) }),
+    );
+    const estranho = base();
+    estranho.set("labelModel", "bolsa");
+    await criarProduto({ ok: true }, estranho);
+    expect(chamarApi).toHaveBeenLastCalledWith(
+      "/registry/products",
+      expect.objectContaining({ body: expect.objectContaining({ labelModel: "produto" }) }),
+    );
+  });
+
+  it("a ficha nova começa com a etiqueta de produto", () => {
+    render(
+      <FormularioDeProduto categorias={[]} unidades={UNIDADES} acao={async () => ({ ok: true })} />,
+    );
+    expect(screen.getByLabelText("Tipo de etiqueta")).toHaveValue("produto");
+  });
+
   it("não envia a linha de unidade em branco que a tela oferece", async () => {
     chamarApi.mockResolvedValue({ ok: true, data: { id: "p-novo" } });
     const dados = new FormData();

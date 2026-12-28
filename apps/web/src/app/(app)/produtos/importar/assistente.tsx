@@ -20,6 +20,8 @@ const ROTULO: Record<string, string> = {
   ncm: "NCM",
   cest: "CEST",
   taxOrigin: "Origem",
+  labelName: "Nome na etiqueta",
+  labelModel: "Tipo de etiqueta",
 };
 
 /**

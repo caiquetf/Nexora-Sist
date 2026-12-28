@@ -37,13 +37,12 @@ describe("a janela de lançar etiquetas", () => {
     expect(janela).toHaveTextContent("1000000032123");
     // So digitos: "12a" vira 12.
     fireEvent.change(screen.getByLabelText("Quantidade"), { target: { value: "12a" } });
-    fireEvent.change(screen.getByLabelText("Modelo"), { target: { value: "roupa" } });
+    // Sem escolha de modelo aqui: o tipo de etiqueta e o da ficha do produto.
+    expect(screen.queryByLabelText("Modelo")).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Mandar para a fila" }));
     });
-    expect(incluirNaFila).toHaveBeenCalledWith([
-      { productId: PRODUTO.id, quantity: 12, model: "roupa" },
-    ]);
+    expect(incluirNaFila).toHaveBeenCalledWith([{ productId: PRODUTO.id, quantity: 12 }]);
     expect(await screen.findByRole("status")).toHaveTextContent(
       "12 etiquetas de Erva Breu na fila.",
     );

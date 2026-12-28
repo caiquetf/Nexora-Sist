@@ -64,6 +64,7 @@ export interface ProdutoDetalhe extends ProdutoResumo {
   readonly description: string | null;
   readonly unitId: string;
   readonly labelName: string | null;
+  readonly labelModel?: "produto" | "roupa";
   readonly purchasePrice: string | null;
   readonly costExtraPercent: string | null;
   readonly costPrice: string | null;

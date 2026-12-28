@@ -5,13 +5,25 @@ import {
   ZodValidationPipe,
   type RequestContext,
 } from "@nexora/api-kit";
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from "@nestjs/common";
 import { EtiquetasService } from "../application/etiquetas.service.js";
 import {
   alterarItemDaFilaSchema,
   incluirNaFilaSchema,
+  limparFilaSchema,
   type AlterarItemDaFilaInput,
   type IncluirNaFilaInput,
+  type LimparFilaInput,
 } from "./etiquetas.dto.js";
 
 /**
@@ -60,8 +72,11 @@ export class EtiquetasController {
 
   @Delete()
   @RequiresPermission("registry.product.manage")
-  clear(@Ctx() ctx: RequestContext) {
-    return this.etiquetas.limpar(ator(ctx));
+  clear(
+    @Ctx() ctx: RequestContext,
+    @Query(new ZodValidationPipe(limparFilaSchema)) filtro: LimparFilaInput,
+  ) {
+    return this.etiquetas.limpar(ator(ctx), filtro);
   }
 }
 

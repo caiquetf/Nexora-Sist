@@ -200,16 +200,24 @@ test("etiquetas: manda da lista para a fila, junta outro produto e sai numa folh
   await garantirUnidade(page);
   // A fila e da empresa e fica guardada: comeca vazia, para a conta valer.
   await page.goto("/produtos/etiquetas");
-  if (await page.getByRole("button", { name: "Limpar fila" }).isVisible()) {
-    await page.getByRole("button", { name: "Limpar fila" }).click();
-    await page.getByRole("button", { name: "Sim, limpar a fila" }).click();
-    await expect(page.getByText(/A fila está vazia/)).toBeVisible();
+  for (const tipo of ["Produto", "Roupa"]) {
+    const imprimir = page.getByRole("region", { name: "Imprimir" });
+    if (!(await imprimir.isVisible())) break;
+    await imprimir.getByLabel(new RegExp(`^${tipo} \\(`)).check();
+    const tirar = page.getByRole("button", { name: `Tirar da fila as de ${tipo}` });
+    if (await tirar.isEnabled()) {
+      await tirar.click();
+      await page.getByRole("button", { name: "Sim, tirar da fila" }).click();
+    }
   }
+  await expect(page.getByText(/A fila está vazia/)).toBeVisible();
 
   const camiseta = `Camiseta Etiqueta ${Date.now().toString().slice(-6)}`;
   await page.goto("/produtos/novo");
   await page.getByLabel("Nome").first().fill(camiseta);
   await page.getByLabel("Preço de venda").fill("60.00");
+  // O tipo de etiqueta e da ficha, como no sistema anterior.
+  await page.getByLabel("Tipo de etiqueta").selectOption("roupa");
   await page.getByRole("button", { name: "Cadastrar" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
 
@@ -240,26 +248,31 @@ test("etiquetas: manda da lista para a fila, junta outro produto e sai numa folh
   const incluir = page.getByRole("region", { name: "Incluir na fila" });
   await incluir.getByLabel("Produto", { exact: true }).fill(camiseta);
   await incluir.getByLabel("Quantidade").fill("4");
-  await incluir.getByLabel("Modelo").selectOption("roupa");
   await incluir.getByRole("button", { name: "Incluir" }).click();
-  await expect(page.getByRole("row", { name: camiseta })).toBeVisible();
+  // Entrou como roupa sem ninguem escolher: veio da ficha.
+  const linhaDaCamiseta = page.getByRole("row", { name: camiseta });
+  await expect(linhaDaCamiseta.getByLabel(/^Modelo de/)).toHaveValue("roupa");
 
-  // Posicao 55 com 11 etiquetas: 6 no fim da primeira folha e 5 na segunda.
-  await page.getByLabel(/Começar na posição/).fill("55");
+  // Primeiro as de produto. Posicao 58 com 7: 3 no fim da folha e 4 na outra.
   const imprimir = page.getByRole("region", { name: "Imprimir" });
-  await expect(imprimir).toContainText("11 etiquetas, 2 folhas");
+  await expect(imprimir.getByLabel("Produto (7)")).toBeChecked();
+  await page.getByLabel(/Começar na posição/).fill("58");
+  await expect(imprimir).toContainText("7 etiquetas, 2 folhas");
   await imprimir.getByRole("link", { name: "Visualizar e imprimir" }).click();
 
-  await expect(page.getByRole("heading", { name: "11 etiquetas, 2 folhas" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Folha 1" }).locator(".etiqueta")).toHaveCount(6);
-  await expect(page.getByRole("region", { name: "Folha 2" }).locator(".etiqueta")).toHaveCount(5);
+  await expect(
+    page.getByRole("heading", { name: "7 etiquetas de produto, 2 folhas" }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Folha 1" }).locator(".etiqueta")).toHaveCount(3);
+  await expect(page.getByRole("region", { name: "Folha 2" }).locator(".etiqueta")).toHaveCount(4);
   const primeira = page.locator(".etiqueta").first();
   await expect(primeira).toContainText("TERÇO LAG.NSA SRA");
   await expect(primeira).toContainText("52,50");
   await expect(primeira.getByRole("img", { name: /^Código de barras 1\d{12}$/ })).toBeVisible();
-  // Na ordem da fila: os sete tercos, depois as quatro camisetas.
-  await expect(page.locator(".etiqueta").nth(6)).toContainText("TERÇO LAG.NSA SRA");
-  await expect(page.locator(".etiqueta").nth(7)).toContainText(camiseta.toUpperCase());
+  // Folha de produto: nenhuma camiseta nela.
+  await expect(page.locator(".etiqueta").filter({ hasText: camiseta.toUpperCase() })).toHaveCount(
+    0,
+  );
 
   if (process.env.NEXORA_E2E_FOTO) {
     await page.screenshot({ path: `${process.env.NEXORA_E2E_FOTO}/etiquetas.png`, fullPage: true });
@@ -271,9 +284,24 @@ test("etiquetas: manda da lista para a fila, junta outro produto e sai numa folh
     await page.emulateMedia({ media: "screen" });
   }
 
-  // Impresso, volta e limpa: a fila e de trabalho, e nao historico.
+  // Impressas as de produto, so elas saem da fila; as de roupa esperam.
   await page.getByRole("link", { name: "Voltar à fila" }).click();
-  await page.getByRole("button", { name: "Limpar fila" }).click();
-  await page.getByRole("button", { name: "Sim, limpar a fila" }).click();
+  await page.getByRole("button", { name: "Tirar da fila as de Produto" }).click();
+  await page.getByRole("button", { name: "Sim, tirar da fila" }).click();
+  await expect(
+    page.getByRole("row", { name: "Terço Lágrima de Nossa Senhora Grande" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("row", { name: camiseta })).toBeVisible();
+
+  // Agora as de roupa: so a camiseta, na folha de roupa.
+  await imprimir.getByLabel("Roupa (4)").check();
+  await page.getByLabel(/Começar na posição/).fill("1");
+  await imprimir.getByRole("link", { name: "Visualizar e imprimir" }).click();
+  await expect(page.getByRole("heading", { name: "4 etiquetas de roupa, 1 folha" })).toBeVisible();
+  await expect(page.locator(".etiqueta").first()).toContainText(camiseta.toUpperCase());
+  await page.getByRole("link", { name: "Voltar à fila" }).click();
+  await page.getByLabel("Roupa (4)").check();
+  await page.getByRole("button", { name: "Tirar da fila as de Roupa" }).click();
+  await page.getByRole("button", { name: "Sim, tirar da fila" }).click();
   await expect(page.getByText(/A fila está vazia/)).toBeVisible();
 });

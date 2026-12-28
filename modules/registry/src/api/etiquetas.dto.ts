@@ -12,7 +12,8 @@ export const incluirNaFilaSchema = z
           .object({
             productId: z.string().uuid(),
             quantity: quantidade,
-            model: modelo.default("produto"),
+            // Sem modelo, vale o tipo de etiqueta da ficha do produto.
+            model: modelo.optional(),
           })
           .strict(),
       )
@@ -29,3 +30,7 @@ export const alterarItemDaFilaSchema = z
     message: "Informe a quantidade ou o modelo.",
   });
 export type AlterarItemDaFilaInput = z.infer<typeof alterarItemDaFilaSchema>;
+
+/** `DELETE ?model=roupa`: tira da fila so as que acabaram de ser impressas. */
+export const limparFilaSchema = z.object({ model: modelo.optional() }).strict();
+export type LimparFilaInput = z.infer<typeof limparFilaSchema>;

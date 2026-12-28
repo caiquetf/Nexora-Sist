@@ -874,8 +874,7 @@ export function paraAFila(linhas: readonly Pick<Linha, "produto" | "quantidade">
   return linhas.flatMap((l) => {
     const q = Number(l.quantidade);
     if (!Number.isFinite(q) || q <= 0) return [];
-    return [
-      { productId: l.produto.id, quantity: Math.min(999, Math.ceil(q)), model: "produto" as const },
-    ];
+    // Sem modelo: vale o tipo de etiqueta da ficha de cada produto.
+    return [{ productId: l.produto.id, quantity: Math.min(999, Math.ceil(q)) }];
   });
 }

@@ -18,7 +18,8 @@ export interface ItemDaFila {
 export interface ParaAFila {
   readonly productId: string;
   readonly quantity: number;
-  readonly model: ModeloDeEtiqueta;
+  /** Sem modelo, vale o tipo de etiqueta da ficha do produto. */
+  readonly model?: ModeloDeEtiqueta;
 }
 
 export type RespostaDaFila =

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { Button, Janela } from "../../../ui";
-import type { ModeloDeEtiqueta } from "../../etiquetas/etiqueta";
 import { incluirNaFila } from "./etiquetas/acoes";
 import type { ProdutoResumo } from "./tipos";
 
@@ -22,7 +21,6 @@ export function JanelaDeEtiqueta({
   readonly aoFechar: () => void;
 }) {
   const [quantidade, setQuantidade] = useState("1");
-  const [modelo, setModelo] = useState<ModeloDeEtiqueta>("produto");
   const [resultado, setResultado] = useState<
     { ok: true; texto: string } | { ok: false; texto: string } | null
   >(null);
@@ -44,9 +42,8 @@ export function JanelaDeEtiqueta({
           e.preventDefault();
           if (!valida) return;
           iniciar(async () => {
-            const r = await incluirNaFila([
-              { productId: produto.id, quantity: qtd, model: modelo },
-            ]);
+            // O tipo de etiqueta vem da ficha do produto.
+            const r = await incluirNaFila([{ productId: produto.id, quantity: qtd }]);
             setResultado(
               r.ok
                 ? {
@@ -72,7 +69,7 @@ export function JanelaDeEtiqueta({
             {resultado.texto}
           </p>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4">
             <label className="flex flex-col gap-1.5 text-sm font-medium">
               Quantidade
               <input
@@ -84,17 +81,6 @@ export function JanelaDeEtiqueta({
                 onChange={(e) => setQuantidade(e.target.value.replace(/\D/g, "").slice(0, 3))}
                 className="min-h-11 rounded-md border border-border-control bg-surface px-3 text-lg"
               />
-            </label>
-            <label className="flex flex-col gap-1.5 text-sm font-medium">
-              Modelo
-              <select
-                value={modelo}
-                onChange={(e) => setModelo(e.target.value === "roupa" ? "roupa" : "produto")}
-                className="min-h-11 rounded-md border border-border-control bg-surface px-3"
-              >
-                <option value="produto">Produto</option>
-                <option value="roupa">Roupa (com tamanho)</option>
-              </select>
             </label>
           </div>
         )}

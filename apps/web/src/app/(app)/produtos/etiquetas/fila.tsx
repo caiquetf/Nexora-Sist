@@ -23,7 +23,13 @@ export function FilaDeEtiquetas({ inicial }: { readonly inicial: readonly ItemDa
 
   const [termo, setTermo] = useState("");
   const [quantidade, setQuantidade] = useState("1");
-  const [modelo, setModelo] = useState<ModeloDeEtiqueta>("produto");
+  // O tipo que vai para a impressora agora: a folha sai so com ele, como no
+  // sistema anterior - cada tipo de etiqueta tem o proprio desenho.
+  const [imprimir, setImprimir] = useState<ModeloDeEtiqueta>(
+    inicial.some((i) => i.model === "produto") || !inicial.some((i) => i.model === "roupa")
+      ? "produto"
+      : "roupa",
+  );
   const [achados, setAchados] = useState<readonly ProdutoDaNota[]>([]);
   const [aviso, setAviso] = useState<string | null>(null);
   const [inicio, setInicio] = useState("1");
@@ -46,7 +52,8 @@ export function FilaDeEtiquetas({ inicial }: { readonly inicial: readonly ItemDa
       return;
     }
     iniciar(async () => {
-      if (aplicar(await incluirNaFila([{ productId: produto.id, quantity: qtd, model: modelo }]))) {
+      // O tipo de etiqueta vem da ficha do produto.
+      if (aplicar(await incluirNaFila([{ productId: produto.id, quantity: qtd }]))) {
         setAchados([]);
         setTermo("");
         setQuantidade("1");
@@ -76,8 +83,13 @@ export function FilaDeEtiquetas({ inicial }: { readonly inicial: readonly ItemDa
     });
   }
 
-  const validos = itens.filter((i) => problemaDaLinha(i) === null);
-  const total = validos.reduce((s, i) => s + i.quantity, 0);
+  const contar = (m: ModeloDeEtiqueta) =>
+    itens
+      .filter((i) => i.model === m && problemaDaLinha(i) === null)
+      .reduce((n, i) => n + i.quantity, 0);
+  const porTipo = { produto: contar("produto"), roupa: contar("roupa") };
+  const total = porTipo[imprimir];
+  const rotulo = { produto: "Produto", roupa: "Roupa" } as const;
   const posicao = Number(inicio);
   const inicioValido = Number.isInteger(posicao) && posicao >= 1 && posicao <= POR_FOLHA;
   const folhas = inicioValido && total > 0 ? Math.ceil((posicao - 1 + total) / POR_FOLHA) : 0;
@@ -90,7 +102,7 @@ export function FilaDeEtiquetas({ inicial }: { readonly inicial: readonly ItemDa
         className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
       >
         <form
-          className="grid gap-3 sm:grid-cols-[1fr_8rem_12rem_auto] sm:items-end"
+          className="grid gap-3 sm:grid-cols-[1fr_8rem_auto] sm:items-end"
           onSubmit={(e) => {
             e.preventDefault();
             procurar();
@@ -114,17 +126,6 @@ export function FilaDeEtiquetas({ inicial }: { readonly inicial: readonly ItemDa
               onChange={(e) => setQuantidade(soDigitos(e.target.value, 3))}
               className="min-h-11 rounded-md border border-border-control bg-surface px-3"
             />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            Modelo
-            <select
-              value={modelo}
-              onChange={(e) => setModelo(e.target.value === "roupa" ? "roupa" : "produto")}
-              className="min-h-11 rounded-md border border-border-control bg-surface px-3"
-            >
-              <option value="produto">Produto</option>
-              <option value="roupa">Roupa (com tamanho)</option>
-            </select>
           </label>
           <Button type="submit" disabled={pendente || termo.trim() === ""}>
             Incluir
@@ -217,6 +218,33 @@ export function FilaDeEtiquetas({ inicial }: { readonly inicial: readonly ItemDa
           className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4 sm:flex-row sm:items-end sm:justify-between"
         >
           <div className="flex flex-wrap items-end gap-4">
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="mb-1.5 text-sm font-medium">Imprimir etiquetas de</legend>
+              <div className="flex gap-2">
+                {(["produto", "roupa"] as const).map((m) => (
+                  <label
+                    key={m}
+                    className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm ${
+                      imprimir === m
+                        ? "border-primary bg-background font-semibold"
+                        : "border-border-control"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="imprimir"
+                      value={m}
+                      checked={imprimir === m}
+                      onChange={() => {
+                        setImprimir(m);
+                        setConfirmarLimpar(false);
+                      }}
+                    />
+                    {rotulo[m]} ({porTipo[m]})
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <label className="flex flex-col gap-1.5 text-sm font-medium">
               Começar na posição
               <input
@@ -246,21 +274,28 @@ export function FilaDeEtiquetas({ inicial }: { readonly inicial: readonly ItemDa
                   disabled={pendente}
                   onClick={() =>
                     iniciar(async () => {
-                      if (aplicar(await limparFila())) setConfirmarLimpar(false);
+                      // So as do tipo que acabou de ser impresso: as do outro
+                      // tipo continuam esperando a vez delas.
+                      if (aplicar(await limparFila(imprimir))) setConfirmarLimpar(false);
                     })
                   }
                 >
-                  Sim, limpar a fila
+                  Sim, tirar da fila
                 </Button>
               </>
             ) : (
-              <Button type="button" variant="secondary" onClick={() => setConfirmarLimpar(true)}>
-                Limpar fila
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!itens.some((i) => i.model === imprimir)}
+                onClick={() => setConfirmarLimpar(true)}
+              >
+                Tirar da fila as de {rotulo[imprimir]}
               </Button>
             )}
             {total > 0 && inicioValido && !demais ? (
               <Link
-                href={`/etiquetas?inicio=${posicao}`}
+                href={`/etiquetas?modelo=${imprimir}&inicio=${posicao}`}
                 className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-semibold text-primary-foreground hover:bg-primary-hover"
               >
                 Visualizar e imprimir
@@ -271,7 +306,7 @@ export function FilaDeEtiquetas({ inicial }: { readonly inicial: readonly ItemDa
                   ? `A posição vai de 1 a ${POR_FOLHA}.`
                   : demais
                     ? `No máximo ${MAXIMO_DE_ETIQUETAS} etiquetas (10 folhas) por vez.`
-                    : "Nenhuma linha da fila pode sair na folha."}
+                    : `Nenhuma etiqueta de ${rotulo[imprimir]} na fila.`}
               </span>
             )}
           </div>

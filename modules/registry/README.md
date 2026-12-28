@@ -86,6 +86,16 @@ código de barras válido ou sem preço fica de fora da folha, e a folha diz qua
 ficou: travar a impressão inteira por um produto pararia o resto. Sem auditoria:
 é fila de trabalho, limpa por quem imprimiu, e não muda preço nem estoque.
 
+**Tipo de etiqueta na ficha (migration `0013`, `label_model`).** Produto ou
+roupa é do **produto**, como no sistema anterior: a camiseta sai sempre na de
+roupa. Mandar para a fila sem dizer o modelo usa o da ficha (a linha ainda pode
+mudar, para a exceção), e a impressão escolhe **um tipo por vez** — cada um tem o
+próprio desenho —, e depois tira da fila só as daquele tipo. A importação lê o
+tipo pelo texto ("ETIQUETA ROUPAS", "acessório"), e não pelo número do modelo no
+sistema antigo, que é de cada instalação; e coluna ausente não muda o tipo nem
+apaga o nome na etiqueta, para reimportar uma planilha de preços sem desfazer o
+que a loja digitou.
+
 **Código automático do produto (`codigoDeBarrasDaLoja`, em `domain/gtin.ts`).**
 Produto novo com o código em branco recebe o **próximo número da loja**: o SKU
 em dez dígitos e o código de barras `1` + número em onze dígitos + verificador

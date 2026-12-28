@@ -379,4 +379,56 @@ describe("importacao de produtos", () => {
       expect(res.body.items).toHaveLength(0);
     });
   });
+
+  describe("a etiqueta vem junto do cadastro antigo", () => {
+    it("tipo e nome abreviado; coluna ausente na reimportação não apaga o que a loja digitou", async () => {
+      const arquivo =
+        "codigo;descricao;preco;etiqueta;abreviado\n" +
+        "R1;Camiseta Sao Jorge Vermelha;60;ETIQUETA ROUPAS;Camiseta S. Jorge\n" +
+        "A1;Terco de Cristal;29,90;Etiqueta acessório;\n" +
+        "A2;Vela Palito;2;;\n";
+      const mapa = { ...MAPA, labelModel: "etiqueta", labelName: "abreviado" };
+      const res = await importar(arquivo, mapa).expect(200);
+      expect(res.body.erros).toEqual([]);
+      expect(res.body.criados).toBe(3);
+
+      const ficha = async (sku: string) => {
+        const lista = await listar(`?code=${sku}`).expect(200);
+        const id = lista.body.items.find((p: { sku: string }) => p.sku === sku).id;
+        return (
+          await request(h.app.getHttpServer())
+            .get(`${api}/registry/products/${id}`)
+            .set("Authorization", auth)
+            .expect(200)
+        ).body;
+      };
+      expect(await ficha("R1")).toMatchObject({
+        labelModel: "roupa",
+        labelName: "Camiseta S. Jorge",
+      });
+      expect(await ficha("A1")).toMatchObject({ labelModel: "produto", labelName: null });
+      // Coluna vazia: o padrao, produto.
+      expect(await ficha("A2")).toMatchObject({ labelModel: "produto" });
+
+      // Reimportar o arquivo de precos, sem as colunas de etiqueta, mantem a
+      // roupa como roupa e o nome abreviado.
+      await importar("codigo;descricao;preco\nR1;Camiseta Sao Jorge Vermelha;65\n", MAPA).expect(
+        200,
+      );
+      expect(await ficha("R1")).toMatchObject({
+        labelModel: "roupa",
+        labelName: "Camiseta S. Jorge",
+        salePrice: "65.000000",
+      });
+    });
+
+    it("tipo que não se lê é recusado na linha, e não vira produto calado", async () => {
+      const res = await importar("codigo;descricao;preco;etiqueta\nX1;Bolsa;10;18\n", {
+        ...MAPA,
+        labelModel: "etiqueta",
+      }).expect(200);
+      expect(res.body.criados).toBe(0);
+      expect(res.body.erros[0]).toMatchObject({ linha: 2, coluna: "labelModel" });
+    });
+  });
 });

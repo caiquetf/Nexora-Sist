@@ -8,7 +8,11 @@ import {
 import { DATABASE } from "@nexora/api-kit";
 import { motivoDoBanco, withTenantTransaction, type Database, type Executor } from "@nexora/core";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import type { AlterarItemDaFilaInput, IncluirNaFilaInput } from "../api/etiquetas.dto.js";
+import type {
+  AlterarItemDaFilaInput,
+  IncluirNaFilaInput,
+  LimparFilaInput,
+} from "../api/etiquetas.dto.js";
 import {
   attributeValues,
   attributes,
@@ -69,7 +73,7 @@ export class EtiquetasService {
         async (tx) => {
           const ids = [...new Set(entrada.items.map((i) => i.productId))];
           const existentes = await tx
-            .select({ id: products.id })
+            .select({ id: products.id, labelModel: products.labelModel })
             .from(products)
             .where(
               and(
@@ -81,14 +85,17 @@ export class EtiquetasService {
           if (existentes.length !== ids.length) {
             throw new NotFoundException("Produto não encontrado nesta empresa.");
           }
+          const tipoDe = new Map(existentes.map((p) => [p.id, p.labelModel]));
           for (const item of entrada.items) {
+            const model =
+              item.model ?? (tipoDe.get(item.productId) === "roupa" ? "roupa" : "produto");
             await tx
               .insert(labelQueue)
               .values({
                 companyId: ator.companyId,
                 productId: item.productId,
                 quantity: item.quantity,
-                model: item.model,
+                model,
                 createdBy: ator.userId,
               })
               .onConflictDoUpdate({
@@ -143,13 +150,21 @@ export class EtiquetasService {
     );
   }
 
-  async limpar(ator: Ator): Promise<ItemDaFila[]> {
+  /** Toda a fila, ou so um tipo: o que acabou de sair na impressora. */
+  async limpar(ator: Ator, filtro: LimparFilaInput = {}): Promise<ItemDaFila[]> {
     return withTenantTransaction(
       this.db,
       ator.companyId,
       async (tx) => {
-        await tx.delete(labelQueue).where(eq(labelQueue.companyId, ator.companyId));
-        return [];
+        await tx
+          .delete(labelQueue)
+          .where(
+            and(
+              eq(labelQueue.companyId, ator.companyId),
+              filtro.model ? eq(labelQueue.model, filtro.model) : undefined,
+            ),
+          );
+        return this.lerFila(tx, ator.companyId);
       },
       ator.userId,
     );

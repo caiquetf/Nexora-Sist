@@ -183,11 +183,38 @@ describe("fila de etiquetas", () => {
         incluirNaFilaSchema.safeParse({ items: [{ productId: id, quantity: q }] }).success,
       ).toBe(false);
     }
+    // Sem modelo, fica sem: quem decide e a ficha do produto, no servico.
     expect(
       incluirNaFilaSchema.parse({ items: [{ productId: id, quantity: 3 }] }).items[0]!.model,
-    ).toBe("produto");
+    ).toBeUndefined();
     const muitos = Array.from({ length: 201 }, () => ({ productId: id, quantity: 1 }));
     expect(incluirNaFilaSchema.safeParse({ items: muitos }).success).toBe(false);
     expect(alterarItemDaFilaSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("sem modelo, a linha entra com o tipo de etiqueta da ficha; limpar um tipo deixa o outro", async () => {
+    await admin.execute(
+      sql`UPDATE registry_products SET label_model = 'roupa' WHERE id = ${camiseta}`,
+    );
+    const itens = await fila.incluir(acme, {
+      items: [
+        { productId: terco, quantity: 2 },
+        { productId: camiseta, quantity: 3 },
+      ],
+    });
+    expect(itens.map((i) => [i.sku, i.model])).toEqual([
+      ["TER-01", "produto"],
+      ["CAM-01", "roupa"],
+    ]);
+    // Impressas as de roupa, so elas saem da fila.
+    const restou = await fila.limpar(acme, { model: "roupa" });
+    expect(restou.map((i) => i.sku)).toEqual(["TER-01"]);
+    expect(await fila.limpar(acme)).toEqual([]);
+  });
+
+  it("o banco recusa tipo de etiqueta inválido na ficha", async () => {
+    await expect(
+      admin.execute(sql`UPDATE registry_products SET label_model = 'bolsa' WHERE id = ${terco}`),
+    ).rejects.toThrow();
   });
 });

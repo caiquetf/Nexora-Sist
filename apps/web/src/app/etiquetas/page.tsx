@@ -13,7 +13,9 @@ import { FOLHA, MAXIMO_DE_ETIQUETAS, POR_FOLHA, posicoes } from "./folha";
 export const metadata: Metadata = { title: "Etiquetas · NEXORA" };
 
 /**
- * A folha de etiquetas para imprimir: a fila inteira, na ordem dela.
+ * A folha de etiquetas para imprimir: as da fila de UM tipo (produto ou
+ * roupa), na ordem dela. Um tipo por folha, como no sistema anterior: cada
+ * um tem o proprio desenho, e quem imprime escolhe qual vai agora.
  *
  * Fora do grupo `(app)`, de proposito: sem o menu e o cabecalho do sistema, o
  * que vai para o papel e so a folha - e a posicao de cada etiqueta, em
@@ -36,13 +38,18 @@ export default async function FolhaDeEtiquetasPage({
   const bruto = (Array.isArray(params.inicio) ? params.inicio[0] : params.inicio) ?? "";
   // So digitos, e convertido com Number: "3abc" e "1e3" nao viram 3 nem mil.
   const inicio = bruto === "" ? 1 : /^\d{1,2}$/.test(bruto) ? Number(bruto) : Number.NaN;
+  const modelo: ModeloDeEtiqueta =
+    (Array.isArray(params.modelo) ? params.modelo[0] : params.modelo) === "roupa"
+      ? "roupa"
+      : "produto";
+  const nomeDoModelo = modelo === "roupa" ? "roupa" : "produto";
 
   const [fila, empresa] = await Promise.all([
     chamarApi<ItemDaFila[]>("/registry/label-queue"),
     chamarApi<CompanySummary>("/companies/current"),
   ]);
   const loja = empresa.ok ? (empresa.data.tradeName ?? empresa.data.legalName) : "";
-  const itens = fila.ok ? fila.data : [];
+  const itens = (fila.ok ? fila.data : []).filter((i) => i.model === modelo);
 
   const fora = itens.filter((i) => problemaDaLinha(i) !== null);
   const etiquetas: { dados: DadosDaEtiqueta; modelo: ModeloDeEtiqueta }[] = [];
@@ -59,12 +66,14 @@ export default async function FolhaDeEtiquetasPage({
       nome: item.labelName,
       tamanho: item.size,
     };
-    for (let n = 0; n < item.quantity; n++) etiquetas.push({ dados, modelo: item.model });
+    for (let n = 0; n < item.quantity; n++) etiquetas.push({ dados, modelo });
   }
 
   const problemas: string[] = [];
   if (!fila.ok) problemas.push(`Não foi possível ler a fila: ${fila.error.message}`);
-  else if (etiquetas.length === 0) problemas.push("Nenhuma etiqueta da fila pode sair na folha.");
+  else if (etiquetas.length === 0) {
+    problemas.push(`Nenhuma etiqueta de ${nomeDoModelo} na fila pode sair na folha.`);
+  }
   if (etiquetas.length > MAXIMO_DE_ETIQUETAS) {
     problemas.push(`No máximo ${MAXIMO_DE_ETIQUETAS} etiquetas (10 folhas) por vez.`);
   }
@@ -116,13 +125,14 @@ export default async function FolhaDeEtiquetasPage({
     <main className="flex flex-col items-center gap-4 bg-background p-4 print:block print:bg-white print:p-0">
       <div className="nao-imprimir flex w-full max-w-3xl flex-col gap-3 rounded-lg border border-border bg-surface p-4">
         <h1 className="text-xl">
-          {etiquetas.length} etiqueta{etiquetas.length > 1 ? "s" : ""}, {folhas} folha
-          {folhas > 1 ? "s" : ""}
+          {etiquetas.length} etiqueta{etiquetas.length > 1 ? "s" : ""} de {nomeDoModelo}, {folhas}{" "}
+          folha{folhas > 1 ? "s" : ""}
         </h1>
         <p className="text-sm text-text-muted">
           Começando na posição {inicio}. Na janela de impressão, escolha o papel{" "}
           <strong>Carta</strong>, margens <strong>Nenhuma</strong> e escala <strong>100%</strong> —
-          com outra escala, as etiquetas saem fora do lugar. Depois de imprimir, limpe a fila.
+          com outra escala, as etiquetas saem fora do lugar. Depois de imprimir, volte à fila e tire
+          de lá as de {nomeDoModelo}.
         </p>
         {avisoDosQueFicamFora}
         <div className="flex flex-wrap gap-2">

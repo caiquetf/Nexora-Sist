@@ -371,9 +371,7 @@ describe("a entrada por nota", () => {
       fireEvent.click(screen.getByRole("button", { name: "Mandar para etiquetas" }));
     });
     // 2,5 unidades pedem 3 etiquetas: o rolo inteiro precisa de uma.
-    expect(incluirNaFila).toHaveBeenCalledWith([
-      { productId: ALECRIM.id, quantity: 3, model: "produto" },
-    ]);
+    expect(incluirNaFila).toHaveBeenCalledWith([{ productId: ALECRIM.id, quantity: 3 }]);
     expect(screen.getByText(/3 etiquetas na fila/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ir para Etiquetas" })).toHaveAttribute(
       "href",
@@ -402,6 +400,6 @@ describe("a entrada por nota", () => {
         { produto: ALECRIM, quantidade: "abc" },
         { produto: ALECRIM, quantidade: "5000" },
       ]),
-    ).toEqual([{ productId: ALECRIM.id, quantity: 999, model: "produto" }]);
+    ).toEqual([{ productId: ALECRIM.id, quantity: 999 }]);
   });
 });

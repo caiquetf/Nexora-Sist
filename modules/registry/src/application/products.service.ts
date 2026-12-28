@@ -86,6 +86,7 @@ export interface ProdutoDetalhe extends ProdutoResumo {
   readonly description: string | null;
   readonly unitId: string;
   readonly labelName: string | null;
+  readonly labelModel: "produto" | "roupa";
   readonly purchasePrice: string | null;
   readonly costExtraPercent: string | null;
   readonly costPrice: string | null;
@@ -227,6 +228,7 @@ export class ProductsService {
           description: p.description,
           unitId: p.unitId,
           labelName: p.labelName,
+          labelModel: p.labelModel === "roupa" ? "roupa" : "produto",
           purchasePrice: p.purchasePrice,
           costExtraPercent: p.costExtraPercent,
           costPrice: p.costPrice,
@@ -537,6 +539,7 @@ export class ProductsService {
       ...(entrada.kind !== undefined ? { kind: entrada.kind } : {}),
       ...(entrada.categoryId !== undefined ? { categoryId: entrada.categoryId ?? null } : {}),
       ...(entrada.labelName !== undefined ? { labelName: entrada.labelName ?? null } : {}),
+      ...(entrada.labelModel !== undefined ? { labelModel: entrada.labelModel } : {}),
       ...(entrada.purchasePrice !== undefined
         ? { purchasePrice: entrada.purchasePrice ?? null }
         : {}),

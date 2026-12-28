@@ -79,8 +79,15 @@ describe("a fila de etiquetas", () => {
     vi.clearAllMocks();
   });
 
-  it("mostra a fila, o tamanho da roupa, e conta folhas a partir da posição", () => {
-    render(<FilaDeEtiquetas inicial={[TERCO, CAMISETA, SEM_CODIGO]} />);
+  it("mostra a fila, o tamanho da roupa, e conta folhas do tipo escolhido a partir da posição", () => {
+    const MAIS_TERCOS = {
+      ...TERCO,
+      id: "q-4",
+      productId: "p-4",
+      name: "Terço Madeira",
+      quantity: 20,
+    };
+    render(<FilaDeEtiquetas inicial={[TERCO, CAMISETA, SEM_CODIGO, MAIS_TERCOS]} />);
     expect(screen.getByRole("row", { name: "Terço de Cristal Azul" })).toHaveTextContent(
       "na etiqueta: Terço Cristal",
     );
@@ -88,33 +95,41 @@ describe("a fila de etiquetas", () => {
     // A linha sem codigo de barras avisa, e nao conta.
     expect(screen.getByRole("row", { name: "Vela" })).toHaveTextContent(/Não sai na folha/);
     const imprimir = screen.getByRole("region", { name: "Imprimir" });
+    // Um tipo por vez: 50 + 20 tercos de produto; a vela sem codigo nao conta.
+    expect(screen.getByLabelText("Produto (70)")).toBeChecked();
+    expect(screen.getByLabelText("Roupa (20)")).not.toBeChecked();
     expect(imprimir).toHaveTextContent("70 etiquetas, 2 folhas");
     expect(within(imprimir).getByRole("link", { name: "Visualizar e imprimir" })).toHaveAttribute(
       "href",
-      "/etiquetas?inicio=1",
+      "/etiquetas?modelo=produto&inicio=1",
     );
     // Comecando na 55: sobram 6 lugares na primeira folha, e 70 vao para 3.
     fireEvent.change(screen.getByLabelText(/Começar na posição/), { target: { value: "55" } });
     expect(imprimir).toHaveTextContent("70 etiquetas, 3 folhas");
+    fireEvent.click(screen.getByLabelText("Roupa (20)"));
+    expect(imprimir).toHaveTextContent("20 etiquetas, 2 folhas");
+    expect(within(imprimir).getByRole("link", { name: "Visualizar e imprimir" })).toHaveAttribute(
+      "href",
+      "/etiquetas?modelo=roupa&inicio=55",
+    );
     fireEvent.change(screen.getByLabelText(/Começar na posição/), { target: { value: "61" } });
     expect(imprimir).toHaveTextContent("A posição vai de 1 a 60.");
     expect(within(imprimir).queryByRole("link")).not.toBeInTheDocument();
   });
 
-  it("busca: um resultado entra direto com a quantidade e o modelo; vários, escolhe-se", async () => {
+  it("busca: um resultado entra direto com a quantidade, no tipo da ficha; vários, escolhe-se", async () => {
     buscarProdutosDaNota.mockResolvedValueOnce({ ok: true, produtos: [ERVA] });
     acoes.incluirNaFila.mockResolvedValue({ ok: true, itens: [TERCO] });
     render(<FilaDeEtiquetas inicial={[]} />);
     expect(screen.getByText(/A fila está vazia/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Produto"), { target: { value: "1000000000092" } });
     fireEvent.change(screen.getByLabelText("Quantidade"), { target: { value: "3x" } });
-    fireEvent.change(screen.getByLabelText("Modelo"), { target: { value: "roupa" } });
+    // Nao se escolhe o modelo ao incluir: e o tipo de etiqueta da ficha.
+    expect(screen.queryByLabelText("Modelo")).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Incluir" }));
     });
-    expect(acoes.incluirNaFila).toHaveBeenCalledWith([
-      { productId: "p-9", quantity: 3, model: "roupa" },
-    ]);
+    expect(acoes.incluirNaFila).toHaveBeenCalledWith([{ productId: "p-9", quantity: 3 }]);
     expect(await screen.findByRole("status")).toHaveTextContent("Erva Arruda: 3 na fila.");
     // A tela mostra a fila que o banco devolveu.
     expect(screen.getByRole("row", { name: "Terço de Cristal Azul" })).toBeInTheDocument();
@@ -131,10 +146,7 @@ describe("a fila de etiquetas", () => {
     await act(async () => {
       fireEvent.click(within(lista).getByRole("button", { name: /Erva Alecrim/ }));
     });
-    // A quantidade volta a 1; o modelo fica: quem lanca roupa lanca varias.
-    expect(acoes.incluirNaFila).toHaveBeenLastCalledWith([
-      { productId: "p-8", quantity: 1, model: "roupa" },
-    ]);
+    expect(acoes.incluirNaFila).toHaveBeenLastCalledWith([{ productId: "p-8", quantity: 1 }]);
 
     buscarProdutosDaNota.mockResolvedValueOnce({ ok: true, produtos: [] });
     fireEvent.change(screen.getByLabelText("Produto"), { target: { value: "nada" } });
@@ -144,10 +156,13 @@ describe("a fila de etiquetas", () => {
     expect(screen.getByRole("status")).toHaveTextContent('Nenhum produto com "nada".');
   });
 
-  it("muda quantidade e modelo da linha, remove, e limpa com confirmação", async () => {
-    acoes.alterarNaFila.mockResolvedValue({ ok: true, itens: [{ ...TERCO, quantity: 12 }] });
+  it("muda quantidade e modelo da linha; tira da fila só as do tipo impresso, com confirmação", async () => {
+    acoes.alterarNaFila.mockResolvedValue({
+      ok: true,
+      itens: [{ ...TERCO, quantity: 12 }, CAMISETA],
+    });
     acoes.removerDaFila.mockResolvedValue({ ok: true, itens: [TERCO] });
-    acoes.limparFila.mockResolvedValue({ ok: true, itens: [] });
+    acoes.limparFila.mockResolvedValue({ ok: true, itens: [CAMISETA] });
     render(<FilaDeEtiquetas inicial={[TERCO, CAMISETA]} />);
 
     const qtd = screen.getByLabelText("Quantidade de Terço de Cristal Azul");
@@ -176,15 +191,18 @@ describe("a fila de etiquetas", () => {
     });
     expect(screen.getByRole("alert")).toHaveTextContent("já está na fila");
 
-    fireEvent.click(screen.getByRole("button", { name: "Limpar fila" }));
+    const tirar = () => screen.getByRole("button", { name: "Tirar da fila as de Produto" });
+    fireEvent.click(tirar());
     fireEvent.click(screen.getByRole("button", { name: "Manter a fila" }));
     expect(acoes.limparFila).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Limpar fila" }));
+    fireEvent.click(tirar());
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Sim, limpar a fila" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sim, tirar da fila" }));
     });
-    expect(acoes.limparFila).toHaveBeenCalled();
-    expect(screen.getByText(/A fila está vazia/)).toBeInTheDocument();
+    // So as de produto saem; a camiseta continua esperando a vez dela.
+    expect(acoes.limparFila).toHaveBeenCalledWith("produto");
+    expect(screen.getByRole("row", { name: "Camiseta São Jorge" })).toBeInTheDocument();
+    expect(screen.queryByRole("row", { name: "Terço de Cristal Azul" })).toBeNull();
   });
 
   it("remover tira a linha; quantidade inválida volta ao que era", async () => {

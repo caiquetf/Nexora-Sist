@@ -75,6 +75,14 @@ const APELIDOS: Readonly<Record<CampoImportavel, readonly string[]>> = {
   ncm: ["ncm"],
   cest: ["cest"],
   taxOrigin: ["origem", "origem_mercadoria", "tax_origin"],
+  labelName: [
+    "nome_etiqueta",
+    "nome_na_etiqueta",
+    "descricao_etiqueta",
+    "abreviado",
+    "nome_abreviado",
+  ],
+  labelModel: ["etiqueta", "tipo_etiqueta", "tipo_de_etiqueta", "modelo_etiqueta"],
 };
 
 /** Quantas linhas por transacao. Ver a nota em `importar`. */
@@ -397,6 +405,15 @@ export class ImportService {
     const origem = campo("taxOrigin").trim();
     if (origem && !/^[0-8]$/.test(origem)) return recusar("taxOrigin", "origem vai de 0 a 8");
 
+    const nomeNaEtiqueta = campo("labelName").trim();
+    if (nomeNaEtiqueta.length > 30) {
+      return recusar("labelName", "nome na etiqueta tem no máximo 30 letras");
+    }
+    const tipoDeEtiqueta = lerTipoDeEtiqueta(campo("labelModel"));
+    if (tipoDeEtiqueta === false) {
+      return recusar("labelModel", 'tipo de etiqueta: use "produto" (ou "acessório") ou "roupa"');
+    }
+
     const codigoDeBarras = barcode ? normalizarGtin(barcode) : null;
     return {
       sku,
@@ -415,6 +432,12 @@ export class ImportService {
         ncm: ncm || null,
         cest: cest || null,
         taxOrigin: origem || null,
+        // So com a coluna no arquivo: reimportar uma planilha sem ela nao pode
+        // apagar os nomes abreviados que a loja ja digitou.
+        ...(indices.labelName >= 0 ? { labelName: nomeNaEtiqueta || null } : {}),
+        // Coluna vazia nao muda o tipo: reimportar um arquivo sem ela nao pode
+        // devolver todas as roupas para a etiqueta de produto.
+        ...(tipoDeEtiqueta ? { labelModel: tipoDeEtiqueta } : {}),
         searchText: textoDeBusca([nome, sku, codigoDeBarras]),
       },
     };
@@ -449,6 +472,24 @@ export class ImportService {
     const [inteira, decimal = ""] = normalizado.split(".");
     return decimal.length > 6 ? `${inteira}.${decimal.slice(0, 6)}` : normalizado;
   }
+}
+
+/**
+ * O tipo de etiqueta como o arquivo do sistema anterior escreve: "ETIQUETA
+ * ROUPAS", "Etiqueta acessório", "roupa". Pelo texto, e nao pelo numero do
+ * modelo no sistema antigo (17, 18), que e da instalacao de cada loja e nao
+ * significa nada aqui. `null` e coluna vazia; `false`, valor que nao se le.
+ */
+export function lerTipoDeEtiqueta(bruto: string): "produto" | "roupa" | null | false {
+  const texto = bruto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  if (!texto) return null;
+  if (/roupa|vestuario/.test(texto)) return "roupa";
+  if (/produto|acessorio/.test(texto)) return "produto";
+  return false;
 }
 
 /** A categoria como ela casa: sem acento, sem espaco em volta do separador. */
