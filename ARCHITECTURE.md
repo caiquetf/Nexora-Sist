@@ -510,6 +510,15 @@ Dois modos, mesma autorização:
    token usado duas vezes é reuso e derruba a família. Na renderização ele não
    renova: gastaria o token sem poder guardar o novo.
 
+   **A troca é compartilhada** (`apps/web/src/lib/renovar.ts`): quando o acesso
+   vence, nunca chega um pedido só — a tela aberta segue pedindo em segundo
+   plano, o menu pré-carrega páginas, duas abas renovam juntas. Cada um trocando
+   por conta própria gastava o token no primeiro e fazia a API tomar os outros
+   por roubo: a família caía e a pessoa era deslogada a cada quinze minutos de
+   uso. Quem chega com um token já em troca, ou trocado há menos de 30 s, recebe
+   o mesmo par novo, sem ir à API de novo. Fora dessa janela o reuso volta a ser
+   o alarme de roubo que sempre foi.
+
 2. **Chave de API** (integração: PDV, e-commerce, marketplace): chave com escopo
    e prazo, armazenada como hash, com permissões próprias — nunca herda as de um
    usuário humano.

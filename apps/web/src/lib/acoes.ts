@@ -1,6 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { apiFetch, apiRequest, type ApiOptions } from "./api";
-import { gravarSessao, lerAcesso, lerRefresh, type SessionTokens } from "./session";
+import { renovarSessao } from "./renovar";
+import { gravarSessao, lerAcesso, lerRefresh } from "./session";
 import type { EstadoDeFormulario } from "./formulario";
 
 export { ESTADO_INICIAL, TRACE_LOCAL, type EstadoDeFormulario } from "./formulario";
@@ -19,16 +20,6 @@ export async function chamarApi<T>(
   const token = await tokenDaSessao();
   return apiFetch<T>(path, { ...options, token });
 }
-
-/**
- * Renovacoes em andamento, pelo token de renovacao que as pediu.
- *
- * Uma acao pode chamar a API varias vezes em paralelo. Renovar uma vez por
- * chamada mandaria o MESMO token de renovacao duas vezes - e a API trata isso
- * como roubo de sessao e derruba a familia inteira. A segunda chamada espera a
- * primeira. Um token de renovacao so vale uma vez, entao a chave nunca volta.
- */
-const renovacoes = new Map<string, Promise<SessionTokens | null>>();
 
 /**
  * O token de acesso, renovado aqui mesmo quando so restou o de renovacao.
@@ -50,16 +41,7 @@ async function tokenDaSessao(): Promise<string | undefined> {
   const refresh = await lerRefresh();
   if (!refresh || !(await podeGravarCookie())) return undefined;
 
-  let emCurso = renovacoes.get(refresh);
-  if (!emCurso) {
-    emCurso = apiFetch<SessionTokens>("/auth/refresh", {
-      method: "POST",
-      body: { refreshToken: refresh },
-    }).then((r) => (r.ok ? r.data : null));
-    renovacoes.set(refresh, emCurso);
-    setTimeout(() => renovacoes.delete(refresh), 60_000).unref?.();
-  }
-  const novos = await emCurso;
+  const novos = await renovarSessao(refresh);
   if (!novos) return undefined;
   await gravarSessao(novos, await requisicaoSegura());
   return novos.accessToken;

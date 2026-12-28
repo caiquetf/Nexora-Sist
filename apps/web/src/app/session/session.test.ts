@@ -186,7 +186,9 @@ describe("GET /session/refresh", () => {
   });
 
   it("NUNCA redireciona para fora do sistema", async () => {
-    pote = new Pote({ nx_rt: "token-de-renovacao" });
+    // Token proprio: a troca de um token fica guardada por alguns segundos
+    // (lib/renovar.ts), e repetir o do caso acima reaproveitaria a dele.
+    pote = new Pote({ nx_rt: "token-de-renovacao-2" });
     const { GET } = await import("./refresh/route");
     respostaApi(200, TOKENS);
 
@@ -199,6 +201,29 @@ describe("GET /session/refresh", () => {
     const resposta = await GET(pedir("/usuarios"));
     expect(resposta.headers.get("location")).toBe("/entrar");
     expect(buscar).not.toHaveBeenCalled();
+  });
+
+  it("pedidos juntos com o MESMO token fazem UMA troca e todos saem com sessão", async () => {
+    // A tela aberta, o menu pre-carregando paginas e duas abas chegam juntos
+    // quando o acesso vence. Trocar uma vez por pedido gastava o token no
+    // primeiro e fazia a API tomar os outros por roubo - a sessao caia.
+    pote = new Pote({ nx_rt: "token-compartilhado" });
+    const { GET } = await import("./refresh/route");
+    respostaApi(200, { ...TOKENS, accessToken: "token-novo" });
+
+    const respostas = await Promise.all([
+      GET(pedir("/central")),
+      GET(pedir("/central/planos")),
+      GET(pedir("/pdv")),
+    ]);
+
+    expect(buscar).toHaveBeenCalledTimes(1);
+    expect(respostas.map((r) => r.headers.get("location"))).toEqual([
+      "/central",
+      "/central/planos",
+      "/pdv",
+    ]);
+    expect(pote.gravados.get("nx_at")?.value).toBe("token-novo");
   });
 
   it("renovacao recusada limpa a sessao, para não virar laco de redirecionamento", async () => {

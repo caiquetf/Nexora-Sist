@@ -40,3 +40,29 @@ test("salvar depois que o acesso venceu renova a sessão e salva", async ({ page
   // sem os cookies. A janela do notebook abre em localhost e o celular entra
   // pelo nome do Tailscale; os dois casos estao em src/lib/gate.test.ts.
 });
+
+test("o acesso vence com a tela aberta e a sessão não cai", async ({ browser }) => {
+  // Em localhost, como abre a janela do notebook: o portao redireciona pelo
+  // nome que o Next conhece, e em 127.0.0.1 o navegador perderia os cookies
+  // no caminho - o teste cairia no login por outro motivo e nao provaria nada.
+  const contexto = await browser.newContext({ baseURL: "http://localhost:3100" });
+  const page = await contexto.newPage();
+  await entrar(page);
+  await page.goto("/central/clientes");
+  await vencerOAcesso(page);
+
+  // Varios pedidos com o MESMO token de renovacao, como fazem a tela aberta,
+  // o menu pre-carregando paginas e duas abas. Antes, o primeiro trocava o
+  // token e os outros eram tomados por roubo: a familia caia e todos iam para
+  // o login - o "deslogar sozinho" a cada quinze minutos.
+  const caminhos = ["/central/clientes", "/central/planos", "/central/cobrancas", "/central"];
+  const respostas = await Promise.all(
+    caminhos.map((c) => page.request.get(c, { maxRedirects: 5 })),
+  );
+  expect(respostas.map((r) => new URL(r.url()).pathname)).toEqual(caminhos);
+
+  // E a sessao continua viva: a proxima tela abre sem pedir senha.
+  await page.goto("/central/planos");
+  await expect(page).toHaveURL(/\/central\/planos$/);
+  await contexto.close();
+});

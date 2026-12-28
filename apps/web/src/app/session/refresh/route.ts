@@ -1,13 +1,12 @@
 import type { NextResponse } from "next/server";
-import { apiFetch } from "../../../lib/api";
 import { redirecionarPara } from "../../../lib/redirecionar";
+import { renovarSessao } from "../../../lib/renovar";
 import {
   caminhoInterno,
   ehSeguro,
   gravarSessao,
   lerRefresh,
   limparSessao,
-  type SessionTokens,
 } from "../../../lib/session";
 
 /**
@@ -34,12 +33,11 @@ export async function GET(request: Request): Promise<NextResponse> {
     return redirecionarPara("/entrar");
   }
 
-  const resultado = await apiFetch<SessionTokens>("/auth/refresh", {
-    method: "POST",
-    body: { refreshToken: refresh },
-  });
+  // Os pedidos que chegam juntos com o mesmo token compartilham UMA troca
+  // (lib/renovar.ts): trocar uma vez por pedido derrubava a sessao.
+  const novos = await renovarSessao(refresh);
 
-  if (!resultado.ok) {
+  if (!novos) {
     // Renovacao recusada e sessao encerrada - inclusive quando a familia foi
     // revogada por deteccao de reuso. Limpar aqui evita a pessoa ficar num laco
     // de redirecionamento com um cookie que nao vale mais.
@@ -47,6 +45,6 @@ export async function GET(request: Request): Promise<NextResponse> {
     return redirecionarPara("/entrar");
   }
 
-  await gravarSessao(resultado.data, ehSeguro(request));
+  await gravarSessao(novos, ehSeguro(request));
   return redirecionarPara(destino);
 }
