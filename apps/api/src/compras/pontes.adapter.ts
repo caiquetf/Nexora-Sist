@@ -46,6 +46,7 @@ export class CatalogoDoRegistryParaCompra implements CatalogoParaCompra {
           unitCode: units.code,
           decimals: units.decimals,
           costPrice: products.costPrice,
+          purchasePrice: products.purchasePrice,
         })
         .from(products)
         .innerJoin(units, eq(units.id, products.unitId))
@@ -70,7 +71,9 @@ export class CatalogoDoRegistryParaCompra implements CatalogoParaCompra {
             name: l.name,
             unitCode: l.unitCode,
             casasDaUnidade: l.decimals,
-            costPrice: l.costPrice,
+            // O pedido ao fornecedor sugere o que se PAGA a ele - o preco de
+            // compra -, e nao o custo, que ja tem o frete e a taxa por cima.
+            costPrice: l.purchasePrice ?? l.costPrice,
           },
         ]),
       );

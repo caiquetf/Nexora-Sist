@@ -65,6 +65,52 @@ describe("catalogo de produtos", () => {
       .set("Authorization", auth)
       .send(corpo);
 
+  describe("preco de compra", () => {
+    it("o custo sai da compra e do custo financeiro, e a ficha devolve os tres", async () => {
+      const res = await criarProduto({
+        name: "Imagem de resina",
+        purchasePrice: "59",
+        costExtraPercent: "10",
+        costPrice: "1",
+        salePrice: "120",
+      }).expect(201);
+      // O custo enviado e ignorado: com compra, quem calcula e o banco.
+      expect(res.body.costPrice).toBe("64.900000");
+      expect(res.body.purchasePrice).toBe("59.000000");
+      expect(res.body.costExtraPercent).toBe("10.0000");
+    });
+
+    it("tirar a compra deixa o custo ser digitado de novo", async () => {
+      const criado = await criarProduto({ name: "Vela", purchasePrice: "5" }).expect(201);
+      const res = await request(h.app.getHttpServer())
+        .patch(`${api}/registry/products/${criado.body.id}`)
+        .set("Authorization", auth)
+        .send({ purchasePrice: "", costExtraPercent: "", costPrice: "7" })
+        .expect(200);
+      expect(res.body.purchasePrice).toBeNull();
+      expect(res.body.costPrice).toBe("7.000000");
+    });
+
+    it("corrigir so o nome nao mexe na compra nem no custo", async () => {
+      const criado = await criarProduto({
+        name: "Terco",
+        purchasePrice: "10",
+        costExtraPercent: "20",
+      }).expect(201);
+      const res = await request(h.app.getHttpServer())
+        .patch(`${api}/registry/products/${criado.body.id}`)
+        .set("Authorization", auth)
+        .send({ name: "Terço de madeira" })
+        .expect(200);
+      expect(res.body.purchasePrice).toBe("10.000000");
+      expect(res.body.costPrice).toBe("12.000000");
+    });
+
+    it("recusa custo financeiro acima de 1000%", async () => {
+      await criarProduto({ name: "X", purchasePrice: "1", costExtraPercent: "1001" }).expect(400);
+    });
+  });
+
   describe("codigo automatico", () => {
     // O padrao do Venda Plus, que a loja ja tem em milhares de etiquetas:
     // "1", o numero do produto em 11 digitos e o verificador do EAN-13.

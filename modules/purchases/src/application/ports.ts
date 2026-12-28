@@ -16,8 +16,9 @@ export interface ProdutoParaCompra {
   /** Casas decimais da unidade: peca comprada em "UN" nao tem meia peca. */
   readonly casasDaUnidade: number;
   /**
-   * Ultimo custo conhecido. O documento congela o preco NEGOCIADO; este e a
-   * sugestao que a tela oferece, e nada mais.
+   * O preco de compra do cadastro, ou o custo quando nao ha. O documento
+   * congela o preco NEGOCIADO; este e a sugestao que a tela oferece, e nada
+   * mais.
    */
   readonly costPrice: string | null;
 }

@@ -145,6 +145,30 @@ describe("importacao de produtos", () => {
       expect(res.body.items[0].salePrice).toBe("12.000000");
     });
 
+    it("o custo do arquivo vale sobre o preco de compra da ficha", async () => {
+      // Com a compra preenchida, o gatilho recalcularia o custo por ela e
+      // jogaria fora o do arquivo - calado. O arquivo traz o custo: a compra sai.
+      await importar(ARQUIVO, MAPA).expect(200);
+      const p1 = (await listar("?code=P1").expect(200)).body.items[0];
+      await request(h.app.getHttpServer())
+        .patch(`${api}/registry/products/${p1.id}`)
+        .set("Authorization", auth)
+        .send({ purchasePrice: "59", costExtraPercent: "10" })
+        .expect(200);
+
+      await importar("codigo;descricao;custo\nP1;Arroz Tipo 1;7.25\n", {
+        ...MAPA,
+        costPrice: "custo",
+      }).expect(200);
+
+      const ficha = await request(h.app.getHttpServer())
+        .get(`${api}/registry/products/${p1.id}`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(ficha.body.costPrice).toBe("7.250000");
+      expect(ficha.body.purchasePrice).toBeNull();
+    });
+
     it("o produto importado e encontravel pela busca", async () => {
       // O texto de busca e montado na importacao. Sem isso, 15 mil produtos
       // entrariam e nenhum apareceria numa busca - e o cliente concluiria que a

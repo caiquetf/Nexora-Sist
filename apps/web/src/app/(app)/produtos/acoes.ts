@@ -77,6 +77,10 @@ function corpoDoProduto(dados: FormData) {
     kind: texto(dados, "kind") || "product",
     categoryId: texto(dados, "categoryId"),
     unitId: texto(dados, "unitId"),
+    purchasePrice: texto(dados, "purchasePrice"),
+    // Desligado sem preco de compra, o campo nao vai no formulario - e vazio
+    // tira o percentual, que sozinho nao significa nada.
+    costExtraPercent: texto(dados, "costExtraPercent"),
     costPrice: texto(dados, "costPrice"),
     salePrice: texto(dados, "salePrice"),
     // Um teto so: o escolhido leva o valor, o outro vai vazio e e limpo.

@@ -407,6 +407,10 @@ export class ImportService {
         categoryId,
         unitId,
         costPrice: custo,
+        // O arquivo trouxe o custo: ele vale, e o preco de compra da ficha
+        // sai. Com os dois, o gatilho (registry:0010) recalcularia o custo pela
+        // compra antiga e jogaria fora o do arquivo, calado.
+        ...(custo !== null ? { purchasePrice: null, costExtraPercent: null } : {}),
         salePrice: venda,
         ncm: ncm || null,
         cest: cest || null,

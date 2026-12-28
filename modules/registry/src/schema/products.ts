@@ -93,6 +93,13 @@ export const products = pgTable(
       .notNull()
       .references(() => units.id),
 
+    /**
+     * Preco de compra e custo financeiro (%) - registry:0010. Com o preco de
+     * compra preenchido, `costPrice` e mantido pelo GATILHO, e nao pela
+     * aplicacao: compra x (1 + %).
+     */
+    purchasePrice: money("purchase_price"),
+    costExtraPercent: numeric("cost_extra_percent", { precision: 9, scale: 4 }),
     costPrice: money("cost_price"),
     salePrice: money("sale_price"),
     /** Teto de desconto: percentual OU reais por unidade (registry:0008). */

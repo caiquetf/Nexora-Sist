@@ -85,6 +85,8 @@ export interface Variacao {
 export interface ProdutoDetalhe extends ProdutoResumo {
   readonly description: string | null;
   readonly unitId: string;
+  readonly purchasePrice: string | null;
+  readonly costExtraPercent: string | null;
   readonly costPrice: string | null;
   readonly maxDiscountPercent: string | null;
   readonly maxDiscountAmount: string | null;
@@ -223,6 +225,8 @@ export class ProductsService {
           ...this.resumo(p, linha.categoria, linha.unidade ?? ""),
           description: p.description,
           unitId: p.unitId,
+          purchasePrice: p.purchasePrice,
+          costExtraPercent: p.costExtraPercent,
           costPrice: p.costPrice,
           maxDiscountPercent: p.maxDiscountPercent,
           maxDiscountAmount: p.maxDiscountAmount,
@@ -530,6 +534,12 @@ export class ProductsService {
       ...(entrada.description !== undefined ? { description: entrada.description ?? null } : {}),
       ...(entrada.kind !== undefined ? { kind: entrada.kind } : {}),
       ...(entrada.categoryId !== undefined ? { categoryId: entrada.categoryId ?? null } : {}),
+      ...(entrada.purchasePrice !== undefined
+        ? { purchasePrice: entrada.purchasePrice ?? null }
+        : {}),
+      ...(entrada.costExtraPercent !== undefined
+        ? { costExtraPercent: entrada.costExtraPercent ?? null }
+        : {}),
       ...(entrada.costPrice !== undefined ? { costPrice: entrada.costPrice ?? null } : {}),
       ...(entrada.salePrice !== undefined ? { salePrice: entrada.salePrice ?? null } : {}),
       // Gravar um teto LIMPA o outro: o PATCH so com o percentual, num produto

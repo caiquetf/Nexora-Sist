@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { Aviso, Badge, Button, Field } from "../../../ui";
 import { ESTADO_INICIAL, comChave, type EstadoDeFormulario } from "../../../lib/formulario";
+import { CamposDePreco } from "./campos-de-preco";
 import {
   ORIGENS,
   caminhoDaCategoria,
@@ -210,27 +211,13 @@ export function FormularioDeProduto({
 
       <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
         <h2 className="text-lg">Preços</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {/* Ponto, e nao virgula: o valor viaja como decimal exato ate o banco,
-              e converter formato aqui abriria espaco para "1.234,56" virar
-              1,234. A dica diz isso antes de a pessoa digitar. */}
-          <Field
-            label="Preço de custo"
-            name="costPrice"
-            inputMode="decimal"
-            defaultValue={base?.costPrice ?? ""}
-            hint="Use ponto: 19.90"
-            error={estado.campos?.costPrice}
-          />
-          <Field
-            label="Preço de venda"
-            name="salePrice"
-            inputMode="decimal"
-            defaultValue={base?.salePrice ?? ""}
-            hint="Use ponto: 19.90"
-            error={estado.campos?.salePrice}
-          />
-        </div>
+        <CamposDePreco
+          purchasePrice={base?.purchasePrice}
+          costExtraPercent={base?.costExtraPercent}
+          costPrice={base?.costPrice}
+          salePrice={base?.salePrice}
+          erros={estado.campos}
+        />
         {/* O teto do produto vale para todos, dono inclusive: o cigarro e a
             vela de sete dias tem margem de centavos, e o limite da pessoa nao
             sabe disso. */}

@@ -63,6 +63,8 @@ export interface UnidadeDoProduto {
 export interface ProdutoDetalhe extends ProdutoResumo {
   readonly description: string | null;
   readonly unitId: string;
+  readonly purchasePrice: string | null;
+  readonly costExtraPercent: string | null;
   readonly costPrice: string | null;
   readonly maxDiscountPercent: string | null;
   readonly maxDiscountAmount: string | null;

@@ -411,6 +411,8 @@ function comUnidades(
     ...PRODUTO,
     description: null,
     unitId: "u-un",
+    purchasePrice: null,
+    costExtraPercent: null,
     costPrice: null,
     maxDiscountPercent: null,
     maxDiscountAmount: null,

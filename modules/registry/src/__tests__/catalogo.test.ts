@@ -68,6 +68,66 @@ describe("catalogo de produtos", () => {
     return criada!.id;
   }
 
+  describe("preco de compra e custo", () => {
+    // O custo, com preco de compra, e do banco: compra x (1 + custo financeiro).
+    // Se a aplicacao escrevesse, a rota que esquecesse deixaria custo e compra
+    // discordando, e o markup e a margem mentiriam juntos.
+    const produto = async (valores: Record<string, string | null>) => {
+      const [p] = await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT set_config('app.company_id', ${acme}, true)`);
+        return tx
+          .insert(products)
+          .values({
+            companyId: acme,
+            sku: `P${Math.random()}`,
+            name: "Imagem",
+            unitId: unidade,
+            searchText: "imagem",
+            ...valores,
+          })
+          .returning();
+      });
+      return p!;
+    };
+    const custo = async (id: string) =>
+      (await admin.select({ c: products.costPrice }).from(products).where(eq(products.id, id)))[0]!
+        .c;
+
+    it("custo = compra x (1 + custo financeiro %)", async () => {
+      const p = await produto({ purchasePrice: "59", costExtraPercent: "10" });
+      expect(p.costPrice).toBe("64.900000");
+    });
+
+    it("sem custo financeiro, o custo e a propria compra", async () => {
+      const p = await produto({ purchasePrice: "59" });
+      expect(p.costPrice).toBe("59.000000");
+    });
+
+    it("custo gravado a mao com compra preenchida volta a concordar com a compra", async () => {
+      // A metade adversaria: o caminho que a aplicacao nao usa - um UPDATE so
+      // do custo, direto no banco.
+      const p = await produto({ purchasePrice: "59", costExtraPercent: "10" });
+      await admin.update(products).set({ costPrice: "1" }).where(eq(products.id, p.id));
+      expect(await custo(p.id)).toBe("64.900000");
+    });
+
+    it("mudar a compra recalcula o custo", async () => {
+      const p = await produto({ purchasePrice: "59" });
+      await admin.update(products).set({ purchasePrice: "80" }).where(eq(products.id, p.id));
+      expect(await custo(p.id)).toBe("80.000000");
+    });
+
+    it("sem preco de compra, o custo digitado vale como sempre", async () => {
+      const p = await produto({ costPrice: "33.5" });
+      expect(p.costPrice).toBe("33.500000");
+    });
+
+    it("recusa compra negativa e custo financeiro absurdo", async () => {
+      await expect(produto({ purchasePrice: "-1" })).rejects.toThrow();
+      await expect(produto({ purchasePrice: "10", costExtraPercent: "5000" })).rejects.toThrow();
+    });
+  });
+
   describe("unidades padrao", () => {
     // O cadastro de produto exigia criar a unidade antes - e a loja nao sabe
     // que precisa. Toda empresa nasce com a lista, venha de onde vier.

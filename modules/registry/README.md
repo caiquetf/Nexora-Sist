@@ -49,6 +49,19 @@ sendo da empresa: a loja desativa, renomeia e acrescenta. O formulário oferece
 só as ativas e mais a que o produto já tem, mesmo desativada (defeito 3 do
 `CLAUDE.md`: a lista de escolha precisa conter o valor que o documento já tem).
 
+**Preço de compra, custo e markup (migration `0010`).** A linha de preços do
+Venda Plus: preço de compra, custo financeiro (%), custo, markup e venda. Com
+preço de compra, o **custo é do banco** — um gatilho calcula compra × (1 + %),
+inclusive quando alguém grava só o custo direto (defeito 4 do `CLAUDE.md`). Sem
+compra, o custo é digitado, como antes. O **markup não é coluna**: é a razão
+entre venda e custo, e guardado seria um terceiro número para divergir. Na
+tela, digitar o markup muda o preço; mudar o custo muda o markup e deixa o
+preço da etiqueta onde estava. A importação que traz o custo tira o preço de
+compra da ficha — sem isso, o gatilho trocaria o custo do arquivo pelo da
+compra antiga, calado. O pedido ao fornecedor sugere o preço de compra, e não
+o custo. Não há "preço a prazo": a regra da loja é o desconto do Pix e do
+dinheiro (`sales`), sobre um preço só.
+
 **Código automático do produto (`codigoDeBarrasDaLoja`, em `domain/gtin.ts`).**
 Produto novo com o código em branco recebe o **próximo número da loja**: o SKU
 em dez dígitos e o código de barras `1` + número em onze dígitos + verificador
