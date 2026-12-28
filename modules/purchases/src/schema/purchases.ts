@@ -1,4 +1,4 @@
-import { date, index, pgTable, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { boolean, date, index, pgTable, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import {
   auditColumns,
   branches,
@@ -43,6 +43,8 @@ export const purchaseOrders = pgTable(
 
     /** `"30/60/90"`. Ver `domain/parcelas.ts`. */
     paymentTerms: text("payment_terms"),
+    /** Falso na nota ja paga: o recebimento nao emite conta a pagar (purchases:0003). */
+    generatePayable: boolean("generate_payable").notNull().default(true),
     expectedAt: date("expected_at"),
 
     /** PREVISTOS. O que vale para custo e passivo vem do recebimento. */
@@ -136,6 +138,8 @@ export const purchaseReceipts = pgTable(
     receiptNumber: text("receipt_number").notNull(),
     /** O numero da nota do fornecedor, digitado do papel ate a Fase 11. */
     supplierDocument: text("supplier_document"),
+    /** Chave de acesso da NF-e, unica por empresa (purchases:0003). */
+    invoiceKey: varchar("invoice_key", { length: 44 }),
     receivedAt: instant("received_at").notNull(),
 
     freight: money("freight").notNull(),
@@ -188,4 +192,24 @@ export const purchaseReceiptItems = pgTable(
     index("ix_purchase_receipt_items_recebimento").on(t.companyId, t.receiptId),
     index("ix_purchase_receipt_items_item").on(t.companyId, t.orderItemId),
   ],
+);
+
+/**
+ * O codigo do produto na nota de cada fornecedor, ligado ao produto da loja
+ * (purchases:0003). Lembrado na entrada por nota, para o proximo XML do mesmo
+ * fornecedor chegar com o item reconhecido.
+ */
+export const purchaseSupplierItems = pgTable(
+  "purchase_supplier_items",
+  {
+    id: primaryId(),
+    companyId: idRef("company_id")
+      .notNull()
+      .references(() => companies.id),
+    supplierId: idRef("supplier_id").notNull(),
+    supplierCode: varchar("supplier_code", { length: 60 }).notNull(),
+    productId: idRef("product_id").notNull(),
+    ...auditColumns,
+  },
+  (t) => [uniqueIndex("uq_purchase_supplier_item").on(t.companyId, t.supplierId, t.supplierCode)],
 );

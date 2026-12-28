@@ -23,6 +23,12 @@ export interface ProdutoParaCompra {
   readonly costPrice: string | null;
 }
 
+export interface PrecoDaEntrada {
+  readonly productId: string;
+  readonly purchasePrice: string;
+  readonly salePrice?: string | null;
+}
+
 export interface CatalogoParaCompra {
   produto(companyId: string, productId: string): Promise<ProdutoParaCompra | null>;
   /** Em lote, para montar a lista de itens de um documento numa consulta so. */
@@ -38,6 +44,16 @@ export interface CatalogoParaCompra {
    * conciliacao, quando um titulo a pagar esta no nome de quem devia dinheiro.
    */
   fornecedor(companyId: string, partnerId: string): Promise<{ id: string; name: string } | null>;
+
+  /**
+   * Os precos que a nota trouxe, gravados no cadastro do produto: o preco de
+   * compra passa a ser o da nota (o custo segue pelo gatilho do Cadastro, com o
+   * custo financeiro de cada produto) e, quando informado, o preco de venda.
+   */
+  atualizarPrecosDaEntrada(
+    ator: { companyId: string; userId: string },
+    itens: readonly PrecoDaEntrada[],
+  ): Promise<void>;
 
   /**
    * O mesmo, para VARIOS fornecedores numa consulta so.

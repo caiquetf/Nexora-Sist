@@ -1,5 +1,5 @@
 import { branches, companyModules } from "@nexora/core";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createHarness, seedUser, type Harness } from "./app.harness";
@@ -503,6 +503,109 @@ describe("compras, de ponta a ponta", () => {
         items: [{ productId: produtoA, quantity: "1", unitPrice: "10" }],
       })
       .expect(404);
+  });
+
+  describe("entrada por nota", () => {
+    const nota = (extra: Record<string, unknown> = {}) => ({
+      branchId,
+      supplierId: fornecedor,
+      warehouseId: deposito,
+      invoiceNumber: "4521",
+      invoiceSeries: "1",
+      receivedAt: "2026-12-26",
+      generatePayable: false,
+      items: [
+        {
+          productId: produtoA,
+          quantity: "5",
+          unitPrice: "22.00",
+          supplierCode: "ARZ5",
+          salePrice: "39.90",
+        },
+        { productId: produtoB, quantity: "10", unitPrice: "8.50" },
+      ],
+      ...extra,
+    });
+
+    it("a nota entra no estoque e grava os preços no cadastro do produto", async () => {
+      const { body } = await request(h.app.getHttpServer())
+        .post(`${api}/purchases/invoice-entries`)
+        .set("Authorization", auth)
+        .send(nota())
+        .expect(201);
+      expect(body.avisos).toEqual([]);
+      expect(body.compra.status).toBe("received");
+
+      expect(Number((await saldo(produtoA)).quantity)).toBe(5);
+      expect(Number((await saldo(produtoB)).quantity)).toBe(10);
+
+      const a = await request(h.app.getHttpServer())
+        .get(`${api}/registry/products/${produtoA}`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(Number(a.body.purchasePrice)).toBe(22);
+      expect(Number(a.body.salePrice)).toBe(39.9);
+      // O custo sai do gatilho do Cadastro, a partir do preco de compra.
+      expect(Number(a.body.costPrice)).toBe(22);
+      const b = await request(h.app.getHttpServer())
+        .get(`${api}/registry/products/${produtoB}`)
+        .set("Authorization", auth)
+        .expect(200);
+      expect(Number(b.body.purchasePrice)).toBe(8.5);
+      expect(b.body.salePrice).toBeNull();
+
+      const codigos = await request(h.app.getHttpServer())
+        .get(`${api}/purchases/suppliers/${fornecedor}/codes`)
+        .query({ codes: "ARZ5,OUTRO" })
+        .set("Authorization", auth)
+        .expect(200);
+      expect(codigos.body.products).toEqual({ ARZ5: produtoA });
+    });
+
+    it("a mesma nota de novo responde 409 e não duplica o estoque", async () => {
+      await request(h.app.getHttpServer())
+        .post(`${api}/purchases/invoice-entries`)
+        .set("Authorization", auth)
+        .send(nota())
+        .expect(201);
+      const { body } = await request(h.app.getHttpServer())
+        .post(`${api}/purchases/invoice-entries`)
+        .set("Authorization", auth)
+        .send(nota())
+        .expect(409);
+      expect(body.message).toMatch(/já foi lançada/);
+      expect(Number((await saldo(produtoA)).quantity)).toBe(5);
+    });
+
+    it("quem não edita produto lança a nota, mas não muda o preço de venda", async () => {
+      await h.db.execute(sql`
+        INSERT INTO settings (id, company_id, branch_id, user_id, key, value)
+        VALUES (gen_random_uuid(), ${companyId}, NULL, NULL, 'core.role_grants',
+                ${JSON.stringify({ "registry.product.manage": ["admin", "owner"] })})
+      `);
+      const gerente = await seedUser(h.db, { role: "manager", companyId });
+      const login = await request(h.app.getHttpServer())
+        .post(`${api}/auth/login`)
+        .send({ email: gerente.email, password: gerente.password })
+        .expect(200);
+      const authGerente = `Bearer ${login.body.accessToken}`;
+
+      await request(h.app.getHttpServer())
+        .post(`${api}/purchases/invoice-entries`)
+        .set("Authorization", authGerente)
+        .send(nota())
+        .expect(403);
+      expect(await saldo(produtoA)).toBeNull();
+
+      const semVenda = nota({
+        items: [{ productId: produtoA, quantity: "5", unitPrice: "22.00" }],
+      });
+      await request(h.app.getHttpServer())
+        .post(`${api}/purchases/invoice-entries`)
+        .set("Authorization", authGerente)
+        .send(semVenda)
+        .expect(201);
+    });
   });
 
   it("o menu de Compras aparece com as mesmas permissões dos guards", async () => {

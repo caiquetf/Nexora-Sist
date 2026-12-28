@@ -144,6 +144,20 @@ describe("a listagem de produtos", () => {
     );
   });
 
+  it("Etiqueta abre a janela do produto selecionado, e fecha", async () => {
+    desenhar();
+    const barra = () => screen.getByRole("toolbar", { name: /selecionado/i });
+    expect(within(barra()).getByRole("button", { name: "Etiqueta" })).toBeDisabled();
+    await act(async () => {
+      fireEvent.click(screen.getByText("REF-003").closest("tr")!);
+    });
+    fireEvent.click(within(barra()).getByRole("button", { name: "Etiqueta" }));
+    const janela = screen.getByRole("dialog", { name: "Imprimir etiquetas" });
+    expect(janela).toHaveTextContent("Refrigerante Cola 2L");
+    fireEvent.click(within(janela).getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("clicar no nome ou no Editar não seleciona: faz o que o link faz", async () => {
     desenhar();
     const linha = screen.getByText("REF-003").closest("tr")!;

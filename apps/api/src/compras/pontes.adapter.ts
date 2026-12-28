@@ -1,6 +1,6 @@
 import { DATABASE } from "@nexora/api-kit";
 import { Global, Inject, Injectable, Module } from "@nestjs/common";
-import { withTenantTransaction, type Database } from "@nexora/core";
+import { recordAudit, withTenantTransaction, type Database } from "@nexora/core";
 import { InventoryModule, MovimentosService, warehouses } from "@nexora/module-inventory";
 import { partners, products, units } from "@nexora/module-registry";
 import {
@@ -9,6 +9,7 @@ import {
   type CatalogoParaCompra,
   type EntradaDeEstoque,
   type EstoqueParaCompra,
+  type PrecoDaEntrada,
   type ProdutoParaCompra,
 } from "@nexora/module-purchases";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -104,6 +105,57 @@ export class CatalogoDoRegistryParaCompra implements CatalogoParaCompra {
       if (!linha || !linha.roles.includes("supplier")) return null;
       return { id: linha.id, name: linha.name };
     });
+  }
+
+  /**
+   * Os precos da nota no cadastro, numa transacao so e com auditoria por
+   * produto - o preco de venda mudou, e quem perguntar "quem mudou e quando"
+   * precisa achar a resposta no mesmo lugar em que acha a da ficha.
+   *
+   * So o preco de compra e o de venda: o custo e do gatilho do Cadastro
+   * (registry:0010), que soma o custo financeiro de cada produto.
+   */
+  async atualizarPrecosDaEntrada(
+    ator: { companyId: string; userId: string },
+    itens: readonly PrecoDaEntrada[],
+  ): Promise<void> {
+    if (itens.length === 0) return;
+    await withTenantTransaction(
+      this.db,
+      ator.companyId,
+      async (tx) => {
+        for (const item of itens) {
+          const [antes] = await tx
+            .select({ purchasePrice: products.purchasePrice, salePrice: products.salePrice })
+            .from(products)
+            .where(and(eq(products.companyId, ator.companyId), eq(products.id, item.productId)))
+            .limit(1);
+          if (!antes) continue;
+          const campos = {
+            purchasePrice: item.purchasePrice,
+            ...(item.salePrice ? { salePrice: item.salePrice } : {}),
+            updatedBy: ator.userId,
+          };
+          await tx
+            .update(products)
+            .set(campos)
+            .where(and(eq(products.companyId, ator.companyId), eq(products.id, item.productId)));
+          await recordAudit(tx, {
+            companyId: ator.companyId,
+            userId: ator.userId,
+            action: "registry.product.price_from_invoice",
+            entityType: "product",
+            entityId: item.productId,
+            before: antes,
+            after: {
+              purchasePrice: item.purchasePrice,
+              salePrice: item.salePrice ?? antes.salePrice,
+            },
+          });
+        }
+      },
+      ator.userId,
+    );
   }
 
   async fornecedores(

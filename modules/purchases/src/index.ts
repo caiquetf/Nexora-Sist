@@ -19,3 +19,12 @@ export {
   type PaginaDeCompras,
   type RecebimentoResumo,
 } from "./application/compras.service.js";
+export {
+  EntradaPorNotaService,
+  documentoDaNota,
+  precoLiquido,
+  precosDaNota,
+  type EntradaPorNota,
+  type ItemDaNota,
+  type ResultadoDaEntrada,
+} from "./application/entrada-por-nota.service.js";

@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { ComprasController } from "./api/compras.controller.js";
 import { ComprasService } from "./application/compras.service.js";
+import { EntradaPorNotaService } from "./application/entrada-por-nota.service.js";
 
 /**
  * Ponto de entrada do modulo Compras para o NestJS.
@@ -12,7 +13,7 @@ import { ComprasService } from "./application/compras.service.js";
  */
 @Module({
   controllers: [ComprasController],
-  providers: [ComprasService],
-  exports: [ComprasService],
+  providers: [ComprasService, EntradaPorNotaService],
+  exports: [ComprasService, EntradaPorNotaService],
 })
 export class PurchasesModule {}

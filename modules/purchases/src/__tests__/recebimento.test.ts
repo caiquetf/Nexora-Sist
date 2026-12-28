@@ -106,6 +106,7 @@ describe("o fluxo de compra, do pedido ao recebimento", () => {
         partnerIds.filter((id) => id === fornecedor).map((id) => [id, "Fornecedor Acme"]),
       );
     },
+    async atualizarPrecosDaEntrada() {},
   };
 
   beforeAll(async () => {

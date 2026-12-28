@@ -140,6 +140,43 @@ produto passaria a mentir sobre o que aconteceu. O gatilho barra `UPDATE` e
 `DELETE`. O caminho de volta é uma devolução ao fornecedor — um fato **novo**,
 com data própria. É a mesma decisão do livro de estoque.
 
+## Entrada por nota (migration `0003`)
+
+A loja não faz pedido formal na maioria das compras: a nota do fornecedor chega
+com a mercadoria e é lançada de uma vez. `POST /purchases/invoice-entries` é
+essa operação, e por dentro é o caminho longo inteiro — `criar` → `ordered` →
+`receber` — chamado pelo `EntradaPorNotaService`, sem uma segunda gravação de
+compra. Um atalho que gravasse por conta própria teria as próprias conferências,
+e um caminho de escrita que confere e outro que não confere é como não conferir.
+Se o recebimento for recusado, a compra criada é **cancelada** com o motivo, e
+fica no histórico.
+
+- **Nota repetida.** A chave de acesso da NF-e é única por empresa
+  (`uq_purchase_receipt_chave`): o mesmo XML duas vezes daria entrada dobrada,
+  indistinguível de uma remessa de verdade. A nota digitada à mão, sem chave, é
+  conferida por fornecedor + número + série entre as compras não canceladas —
+  sem índice, porque o mesmo número pode voltar numa nota cancelada.
+- **Conta a pagar opcional.** `purchase_orders.generate_payable`: a nota que já
+  chegou paga não vira título. Padrão verdadeiro, para o pedido antigo continuar
+  emitindo.
+- **Preços.** O preço de compra de cada produto passa a ser o da nota, líquido
+  do desconto do item (o custo segue pelo gatilho do Cadastro), e o de venda,
+  quando quem lança o mudou ali mesmo — o que pede `registry.product.manage`.
+  Pela porta `atualizarPrecosDaEntrada`, com auditoria por produto. Lançar a
+  nota pede as três permissões dos três passos.
+- **Código do fornecedor.** `purchase_supplier_items` liga o código do produto
+  na nota do fornecedor ao produto da loja. Ligado uma vez, o próximo XML do
+  mesmo fornecedor chega com o item reconhecido.
+- **O que vem depois da mercadoria entrar vira aviso, e não erro**: responder
+  erro faria quem lança tentar de novo, e a nota entraria duas vezes.
+
+O XML é lido no navegador (`DOMParser`, em
+`apps/web/src/app/(app)/compras/entrada/nfe.ts`), sem dependência nova. IPI, ST e
+outras despesas entram juntos como custo: a loja no Simples não aproveita
+crédito deles. O item é reconhecido pelo código do fornecedor já ligado ou pelo
+código de barras **exato**; o que não casar fica pendente até alguém escolher o
+produto — nunca por aproximação de nome.
+
 ## Permissões
 
 | Chave                      | O que libera                  | Piso      |

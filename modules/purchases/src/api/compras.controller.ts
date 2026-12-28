@@ -19,13 +19,17 @@ import {
 } from "@nestjs/common";
 import type { Request } from "express";
 import { ComprasService, type Ator } from "../application/compras.service.js";
+import { EntradaPorNotaService } from "../application/entrada-por-nota.service.js";
 import {
+  codigosDoFornecedorSchema,
   createOrderSchema,
+  entradaPorNotaSchema,
   listOrdersSchema,
   receiptSchema,
   transitionSchema,
   updateOrderSchema,
   type CreateOrderInput,
+  type EntradaPorNotaInput,
   type ListOrdersQuery,
   type ReceiptInput,
   type TransitionInput,
@@ -43,7 +47,52 @@ import {
 @Controller("purchases")
 @RequiresModule("purchases")
 export class ComprasController {
-  constructor(private readonly compras: ComprasService) {}
+  constructor(
+    private readonly compras: ComprasService,
+    private readonly notas: EntradaPorNotaService,
+  ) {}
+
+  /**
+   * A nota do fornecedor, lancada de uma vez: compra, pedido e recebimento numa
+   * operacao so. Pede as tres permissoes que os tres passos pedem - a entrada
+   * por nota e um atalho para quem ja podia fazer o caminho longo, e nao uma
+   * porta para quem nao podia.
+   *
+   * Mudar o preco de venda ali mesmo e editar o cadastro do produto, e pede a
+   * permissao do cadastro.
+   */
+  @Post("invoice-entries")
+  @RequiresPermission("purchases.receipt.create")
+  lancarNota(
+    @Ctx() ctx: RequestContext,
+    @Body(new ZodValidationPipe(entradaPorNotaSchema)) corpo: EntradaPorNotaInput,
+    @Req() req: Request,
+  ) {
+    if (!ctx.pode("purchases.order.create") || !ctx.pode("purchases.order.approve")) {
+      throw new ForbiddenException(
+        "Lançar nota cria e emite a compra: você precisa das permissões de criar e de emitir pedidos.",
+      );
+    }
+    if (corpo.items.some((i) => i.salePrice) && !ctx.pode("registry.product.manage")) {
+      throw new ForbiddenException(
+        "Você não tem permissão para mudar o preço de venda dos produtos. Lance a nota sem mudar o preço.",
+      );
+    }
+    return this.notas.lancar(this.ator(ctx, req), corpo);
+  }
+
+  /** O produto da loja ja ligado a cada codigo do fornecedor, para ler o XML. */
+  @Get("suppliers/:supplierId/codes")
+  @RequiresPermission("purchases.order.view")
+  async codigosDoFornecedor(
+    @Ctx() ctx: RequestContext,
+    @Param("supplierId", ParseUUIDPipe) supplierId: string,
+    @Query(new ZodValidationPipe(codigosDoFornecedorSchema)) query: { codes: string[] },
+  ) {
+    return {
+      products: await this.notas.produtosDosCodigos(this.ator(ctx), supplierId, query.codes),
+    };
+  }
 
   @Get("orders")
   @RequiresPermission("purchases.order.view")

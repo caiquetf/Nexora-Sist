@@ -61,6 +61,8 @@ export interface EntradaDeCompra {
   readonly warehouseId?: string | null;
   readonly buyerId?: string | null;
   readonly paymentTerms?: string | null;
+  /** Falso na nota ja paga: o recebimento nao emite conta a pagar. Padrao, verdadeiro. */
+  readonly generatePayable?: boolean;
   readonly expectedAt?: string | null;
   readonly discount?: string | null;
   readonly freight?: string | null;
@@ -87,6 +89,8 @@ export interface LinhaRecebida {
 export interface EntradaDeRecebimento {
   readonly warehouseId: string;
   readonly supplierDocument?: string | null;
+  /** Chave de acesso da NF-e; unica por empresa, e o banco recusa a repetida. */
+  readonly invoiceKey?: string | null;
   readonly receivedAt?: string | null;
   readonly freight?: string | null;
   readonly insurance?: string | null;
@@ -232,6 +236,7 @@ export class ComprasService {
           status: "quote",
           warehouseId: entrada.warehouseId ?? null,
           paymentTerms: entrada.paymentTerms ?? null,
+          generatePayable: entrada.generatePayable ?? true,
           expectedAt: entrada.expectedAt ?? null,
           itemsTotal: preparado.totais.itemsTotal,
           discount: preparado.totais.discount,
@@ -592,6 +597,7 @@ export class ComprasService {
           warehouseId: entrada.warehouseId,
           receiptNumber: numero.formatted,
           supplierDocument: entrada.supplierDocument ?? null,
+          invoiceKey: entrada.invoiceKey ?? null,
           receivedAt: entrada.receivedAt ? new Date(entrada.receivedAt) : new Date(),
           freight: totais.freight,
           insurance: totais.insurance,
@@ -1264,6 +1270,7 @@ export class ComprasService {
           .select({
             supplierId: purchaseOrders.supplierId,
             paymentTerms: purchaseOrders.paymentTerms,
+            generatePayable: purchaseOrders.generatePayable,
           })
           .from(purchaseOrders)
           .where(
@@ -1277,7 +1284,9 @@ export class ComprasService {
       },
       ator.userId,
     );
-    if (!dados) return;
+    // A nota que ja chegou paga nao vira conta a pagar: um titulo em aberto
+    // para o que ja foi pago e cobranca em dobro esperando acontecer.
+    if (!dados || !dados.pedido.generatePayable) return;
 
     await this.financeiro.emitirTitulosDaCompra(ator, {
       receiptId,

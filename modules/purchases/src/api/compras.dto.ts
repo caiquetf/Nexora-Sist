@@ -145,3 +145,70 @@ export const listOrdersSchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(200).default(25),
 });
 export type ListOrdersQuery = z.infer<typeof listOrdersSchema>;
+
+/** Uma linha da nota de entrada. */
+export const itemDaNotaSchema = z.object({
+  productId: z.uuid(),
+  quantity: quantidade,
+  unitPrice: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,6})?$/, "preço da nota: use ponto e no máximo 6 casas"),
+  discount: decimal("desconto do item"),
+  supplierCode: opcional(60),
+  salePrice: decimal("preço de venda"),
+});
+
+/**
+ * A nota do fornecedor lancada de uma vez (entrada por nota).
+ *
+ * A data e obrigatoria, e nao "hoje" por padrao: a nota lancada na segunda com
+ * data de sexta vence as parcelas contando da sexta.
+ */
+export const entradaPorNotaSchema = z.object({
+  branchId: z.uuid(),
+  supplierId: z.uuid(),
+  warehouseId: z.uuid(),
+  invoiceNumber: z
+    .string()
+    .trim()
+    .min(1, "informe o número da nota")
+    .max(20)
+    .regex(/^[0-9A-Za-z.-]+$/, "número da nota: só letras, números, ponto e traço"),
+  invoiceSeries: opcional(5),
+  invoiceKey: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/\s/g, ""))
+    .refine((v) => v.length === 0 || /^\d{44}$/.test(v), "a chave de acesso tem 44 dígitos")
+    .transform((v) => (v.length === 0 ? null : v))
+    .nullable()
+    .optional(),
+  receivedAt: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "data da nota: use o formato AAAA-MM-DD"),
+  freight: decimal("frete"),
+  insurance: decimal("seguro"),
+  otherCosts: decimal("outras despesas"),
+  discount: decimal("desconto"),
+  generatePayable: z.boolean(),
+  paymentTerms: condicaoDePagamento,
+  notes: opcional(2000),
+  items: z.array(itemDaNotaSchema).min(1, "inclua ao menos um item").max(500),
+});
+export type EntradaPorNotaInput = z.infer<typeof entradaPorNotaSchema>;
+
+export const codigosDoFornecedorSchema = z.object({
+  codes: z
+    .string()
+    .trim()
+    .max(20_000)
+    .transform((v) =>
+      v
+        .split(",")
+        .map((c) => c.trim())
+        .filter((c) => c.length > 0)
+        .slice(0, 500),
+    ),
+});

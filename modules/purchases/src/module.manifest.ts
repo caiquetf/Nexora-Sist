@@ -62,6 +62,16 @@ export default defineModule({
   slots: {
     nav: [
       {
+        // Primeiro do grupo: e o que a loja faz toda semana. O pedido formal
+        // fica para quem compra com antecedencia.
+        group: "Compras",
+        key: "entrada-por-nota",
+        href: "/compras/entrada",
+        label: "Entrada por nota",
+        order: 59,
+        permission: "purchases.receipt.create",
+      },
+      {
         group: "Compras",
         key: "pedidos",
         href: "/compras",
