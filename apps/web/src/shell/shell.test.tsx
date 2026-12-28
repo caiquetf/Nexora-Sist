@@ -26,9 +26,37 @@ describe("Navegação", () => {
   it("desenha o que o servidor mandou, agrupado", () => {
     // O componente NAO decide o que aparece: os itens ja vem filtrados por
     // licenca, ativacao e permissao. Ele so desenha.
+    caminhoAtual.mockReturnValue("/clientes");
     render(<Navegacao itens={ITENS} />);
     expect(screen.getByRole("heading", { name: "Cadastros" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Clientes" })).toHaveAttribute("href", "/clientes");
+  });
+
+  it("na gaveta, cada seção abre e fecha, uma por vez; a da página atual já vem aberta", async () => {
+    // Trinta itens empilhados no celular eram a mesma "muita coisa ao mesmo
+    // tempo" da coluna antiga.
+    caminhoAtual.mockReturnValue("/produtos");
+    render(<Navegacao itens={ITENS} />);
+    const gaveta = screen.getByRole("navigation", { name: "Navegação principal" });
+    const cadastros = within(gaveta).getByRole("button", { name: "Cadastros" });
+    const vendas = within(gaveta).getByRole("button", { name: "Vendas" });
+    expect(cadastros).toHaveAttribute("aria-expanded", "true");
+    expect(within(gaveta).getByRole("link", { name: "Produtos" })).toBeInTheDocument();
+    expect(within(gaveta).queryByRole("link", { name: "Pedidos" })).toBeNull();
+
+    await userEvent.click(vendas);
+    expect(vendas).toHaveAttribute("aria-expanded", "true");
+    expect(cadastros).toHaveAttribute("aria-expanded", "false");
+    expect(within(gaveta).getByRole("link", { name: "Pedidos" })).toBeInTheDocument();
+    expect(within(gaveta).queryByRole("link", { name: "Produtos" })).toBeNull();
+    expect(document.getElementById(vendas.getAttribute("aria-controls")!)).toContainElement(
+      within(gaveta).getByRole("link", { name: "Pedidos" }),
+    );
+
+    // Clicar de novo fecha: nenhuma aberta.
+    await userEvent.click(vendas);
+    expect(vendas).toHaveAttribute("aria-expanded", "false");
+    expect(within(gaveta).queryByRole("link")).toBeNull();
   });
 
   it("sem módulo ativo, explica em vez de mostrar menu vazio", () => {
@@ -82,7 +110,9 @@ describe("Navegação", () => {
     await userEvent.click(abrir);
     expect(abrir).toHaveAttribute("aria-expanded", "true");
 
-    await userEvent.click(screen.getByRole("link", { name: "Clientes" }));
+    const gaveta = screen.getByRole("navigation", { name: "Navegação principal" });
+    await userEvent.click(within(gaveta).getByRole("button", { name: "Cadastros" }));
+    await userEvent.click(within(gaveta).getByRole("link", { name: "Clientes" }));
     await waitFor(() => expect(abrir).toHaveAttribute("aria-expanded", "false"));
   });
 

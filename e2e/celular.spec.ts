@@ -95,8 +95,16 @@ test("a gaveta de navegacao abre e fecha no celular", async ({ page }) => {
   await expect(botao).toBeVisible();
   await botao.click();
 
-  const menu = page.getByRole("navigation").filter({ hasText: "Usuários" });
+  // Cada secao fica fechada ate alguem tocar nela, e abre uma por vez.
+  const menu = page.getByRole("navigation", { name: "Navegação principal" });
+  await expect(menu.getByRole("link", { name: "Usuários" })).toHaveCount(0);
+  const configuracoes = menu.getByRole("button", { name: "Configurações" });
+  await configuracoes.click();
+  await expect(configuracoes).toHaveAttribute("aria-expanded", "true");
   await expect(menu.getByRole("link", { name: "Usuários" })).toBeVisible();
+  if (process.env.NEXORA_E2E_FOTO) {
+    await page.screenshot({ path: `${process.env.NEXORA_E2E_FOTO}/menu-celular.png` });
+  }
   // Com a gaveta ABERTA tambem nao pode rolar de lado - e o momento em que
   // mais elementos disputam a largura.
   expect(await rolaDeLado(page), `transbordou em ${await culpadoDoTransbordo(page)}`).toBe(false);

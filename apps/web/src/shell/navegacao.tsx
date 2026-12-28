@@ -18,7 +18,10 @@ import { organizar, type Secao } from "./secoes";
  * o dia inteiro - tem botao proprio.
  *
  * Abaixo de 1024px a barra nao cabe: vira o botao de menu que abre a gaveta,
- * com as MESMAS secoes, na mesma ordem.
+ * com as MESMAS secoes, na mesma ordem. Na gaveta cada secao tambem fica
+ * fechada, e abre uma por vez: trinta itens empilhados num celular eram a
+ * mesma bagunca da coluna antiga, so que mais estreita. A secao da pagina
+ * atual ja abre aberta - quem esta em Produtos quer ver Cadastros.
  *
  * Os itens vem do SERVIDOR ja filtrados por licenca, ativacao e permissao. Este
  * componente nao decide o que aparece - so onde.
@@ -41,12 +44,16 @@ export function Navegacao({
     ...(caixa ? [caixa.href] : []),
     ...secoes.flatMap((s) => s.itens.map((i) => i.href)),
   ]);
+  const secaoAtual = secoes.find((s) => s.itens.some((i) => i.href === marcado))?.id ?? null;
+  const [naGaveta, definirNaGaveta] = useState<string | null>(secaoAtual);
 
-  // Mudou de pagina: nada fica aberto por cima da tela nova.
+  // Mudou de pagina: nada fica aberto por cima da tela nova, e a gaveta volta
+  // a abrir na secao da pagina nova.
   useEffect(() => {
     definirAberto(null);
     definirGaveta(false);
-  }, [caminho]);
+    definirNaGaveta(secaoAtual);
+  }, [caminho, secaoAtual]);
 
   // Clique fora fecha o menu aberto, e Esc tambem - devolvendo o foco ao botao,
   // para quem navega pelo teclado nao se perder no meio da pagina.
@@ -164,21 +171,45 @@ export function Navegacao({
           </Link>
         ) : null}
 
-        {secoes.map((secao) => (
-          <div key={secao.id} className="mt-2 flex flex-col gap-0.5">
-            <h2 className="px-2 py-1 text-xs font-semibold tracking-wide text-text-muted uppercase">
-              {secao.titulo}
-            </h2>
-            {secao.itens.map((item) => (
-              <ItemDaLista
-                key={item.key}
-                item={item}
-                atual={item.href === marcado}
-                aoClicar={() => definirGaveta(false)}
-              />
-            ))}
-          </div>
-        ))}
+        {secoes.map((secao) => {
+          const aberta = naGaveta === secao.id;
+          return (
+            <div key={secao.id} className="flex flex-col gap-0.5">
+              {/* Tamanho explicito: o estilo global de titulo deixava a secao
+                  maior que a tela que ela abre. */}
+              <h2 className="text-base">
+                <button
+                  type="button"
+                  onClick={() => definirNaGaveta(aberta ? null : secao.id)}
+                  aria-expanded={aberta}
+                  aria-controls={`nx-gaveta-${secao.id}`}
+                  className={cn(
+                    "flex min-h-12 w-full items-center justify-between rounded-md px-3 text-left text-base font-semibold hover:bg-background",
+                    aberta && "bg-background",
+                  )}
+                >
+                  {secao.titulo}
+                  <span aria-hidden="true" className="text-sm text-text-muted">
+                    {aberta ? "▾" : "▸"}
+                  </span>
+                </button>
+              </h2>
+              {/* Fechada, a secao nao desenha os links: nem na tela, nem no Tab. */}
+              {aberta ? (
+                <div id={`nx-gaveta-${secao.id}`} className="mb-1 flex flex-col gap-0.5 pl-2">
+                  {secao.itens.map((item) => (
+                    <ItemDaLista
+                      key={item.key}
+                      item={item}
+                      atual={item.href === marcado}
+                      aoClicar={() => definirGaveta(false)}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
       </nav>
     </>
   );
