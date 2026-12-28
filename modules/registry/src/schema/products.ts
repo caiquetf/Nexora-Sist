@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  integer,
   numeric,
   pgTable,
   primaryKey,
@@ -275,3 +276,18 @@ export const priceTableItems = pgTable(
   },
   (t) => [primaryKey({ columns: [t.tableId, t.productId] })],
 );
+
+/**
+ * A fila de etiquetas da empresa (migration 0012): o que falta imprimir, com
+ * quantas de cada produto e em qual modelo.
+ */
+export const labelQueue = pgTable("registry_label_queue", {
+  id: primaryId(),
+  companyId: idRef("company_id")
+    .notNull()
+    .references(() => companies.id),
+  productId: idRef("product_id").notNull(),
+  quantity: integer("quantity").notNull(),
+  model: varchar("model", { length: 10 }).notNull().default("produto"),
+  ...auditColumns,
+});

@@ -74,6 +74,18 @@ cortar. A folha (`folha.ts`) é a da loja — 216 × 280 mm, 5 × 12 etiquetas d
 pela metade. A página fica fora do grupo `(app)`, sem menu, e imprime em margem
 zero: as posições são medidas da borda do papel.
 
+**Fila de etiquetas (migration `0012`, `registry_label_queue`; tela em
+Cadastros › Etiquetas).** Como a tela de impressão do sistema anterior: o botão
+Etiqueta da lista de produtos e o fim da entrada por nota **mandam para a fila**,
+e quem imprime abre a fila depois e junta tudo numa folha só — em vez de gastar
+uma folha de sessenta para cada produto. A fila fica no banco, e não no
+navegador, porque quem confere a mercadoria no celular não é quem imprime no
+notebook; e é da **empresa**, não de cada pessoa, como era no papel. O mesmo
+produto no mesmo modelo é uma linha só, e mandar de novo **soma**. A linha sem
+código de barras válido ou sem preço fica de fora da folha, e a folha diz qual
+ficou: travar a impressão inteira por um produto pararia o resto. Sem auditoria:
+é fila de trabalho, limpa por quem imprimiu, e não muda preço nem estoque.
+
 **Código automático do produto (`codigoDeBarrasDaLoja`, em `domain/gtin.ts`).**
 Produto novo com o código em branco recebe o **próximo número da loja**: o SKU
 em dez dígitos e o código de barras `1` + número em onze dígitos + verificador

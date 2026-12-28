@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ProdutoDaNota } from "./acoes";
 import { NFE_EXEMPLO } from "./nfe.test";
 
 const buscarProdutosDaNota = vi.fn();
 const reconhecerNfe = vi.fn();
 const lancarNota = vi.fn();
+const incluirNaFila = vi.fn();
+vi.mock("../../produtos/etiquetas/acoes", () => ({
+  incluirNaFila: (...a: unknown[]) => incluirNaFila(...a),
+}));
 
 vi.mock("./acoes", () => ({
   buscarProdutosDaNota: (...a: unknown[]) => buscarProdutosDaNota(...a),
@@ -20,7 +24,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-const { EntradaPorNota } = await import("./entrada");
+const { EntradaPorNota, paraAFila } = await import("./entrada");
 
 const ALECRIM: ProdutoDaNota = {
   id: "p-ale",
@@ -45,7 +49,9 @@ const VELA: ProdutoDaNota = {
   salePrice: "25.00",
 };
 
-function montar(podeMudarVenda = true) {
+function montar(opcoes: boolean | { podeEtiquetar?: boolean } = true) {
+  const podeMudarVenda = typeof opcoes === "boolean" ? opcoes : true;
+  const podeEtiquetar = typeof opcoes === "boolean" ? false : Boolean(opcoes.podeEtiquetar);
   return render(
     <EntradaPorNota
       fornecedores={[{ id: "f-ervas", rotulo: "Ervas Pedro" }]}
@@ -53,6 +59,7 @@ function montar(podeMudarVenda = true) {
       filiais={[{ id: "b-1", rotulo: "001 — Matriz" }]}
       hoje="2026-12-28"
       podeMudarVenda={podeMudarVenda}
+      podeEtiquetar={podeEtiquetar}
     />,
   );
 }
@@ -344,5 +351,57 @@ describe("a entrada por nota", () => {
     montar();
     await importarXml();
     expect(screen.getByText(/fornecedor não foi encontrado pelo CNPJ/)).toBeInTheDocument();
+  });
+
+  it("depois da entrada, manda os itens para a fila de etiquetas, uma por unidade", async () => {
+    buscarProdutosDaNota.mockResolvedValue({ ok: true, produtos: [ALECRIM] });
+    lancarNota.mockResolvedValue({ ok: true, orderId: "o-1", recebimento: "REC1", avisos: [] });
+    incluirNaFila.mockResolvedValue({ ok: true, itens: [] });
+    montar({ podeEtiquetar: true });
+    fireEvent.change(screen.getByLabelText("Fornecedor"), { target: { value: "f-ervas" } });
+    fireEvent.change(screen.getByLabelText("Número da nota"), { target: { value: "9" } });
+    const busca = screen.getByLabelText("Incluir item");
+    fireEvent.change(busca, { target: { value: "alecrim" } });
+    fireEvent.keyDown(busca, { key: "Enter" });
+    const linha = await screen.findByRole("row", { name: "Erva Alecrim" });
+    fireEvent.change(within(linha).getByLabelText(/Quantidade/), { target: { value: "2,5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar entrada" }));
+    await screen.findByText("Entrada lançada.");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Mandar para etiquetas" }));
+    });
+    // 2,5 unidades pedem 3 etiquetas: o rolo inteiro precisa de uma.
+    expect(incluirNaFila).toHaveBeenCalledWith([
+      { productId: ALECRIM.id, quantity: 3, model: "produto" },
+    ]);
+    expect(screen.getByText(/3 etiquetas na fila/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir para Etiquetas" })).toHaveAttribute(
+      "href",
+      "/produtos/etiquetas",
+    );
+    expect(screen.queryByRole("button", { name: "Mandar para etiquetas" })).not.toBeInTheDocument();
+  });
+
+  it("sem permissão de produto, o botão das etiquetas não aparece; quantidade inválida fica de fora", async () => {
+    buscarProdutosDaNota.mockResolvedValue({ ok: true, produtos: [ALECRIM] });
+    lancarNota.mockResolvedValue({ ok: true, orderId: "o-1", recebimento: "REC1", avisos: [] });
+    montar();
+    fireEvent.change(screen.getByLabelText("Fornecedor"), { target: { value: "f-ervas" } });
+    fireEvent.change(screen.getByLabelText("Número da nota"), { target: { value: "9" } });
+    const busca = screen.getByLabelText("Incluir item");
+    fireEvent.change(busca, { target: { value: "alecrim" } });
+    fireEvent.keyDown(busca, { key: "Enter" });
+    await screen.findByRole("row", { name: "Erva Alecrim" });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar entrada" }));
+    await screen.findByText("Entrada lançada.");
+    expect(screen.queryByRole("button", { name: "Mandar para etiquetas" })).not.toBeInTheDocument();
+
+    expect(
+      paraAFila([
+        { produto: ALECRIM, quantidade: "0" },
+        { produto: ALECRIM, quantidade: "abc" },
+        { produto: ALECRIM, quantidade: "5000" },
+      ]),
+    ).toEqual([{ productId: ALECRIM.id, quantity: 999, model: "produto" }]);
   });
 });

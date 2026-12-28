@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 import { Button } from "../../../../ui";
 import { comChave } from "../../../../lib/formulario";
+import { incluirNaFila } from "../../produtos/etiquetas/acoes";
+import type { ParaAFila } from "../../produtos/etiquetas/tipos";
 import { custoDaCompra, markupDe, vendaPeloMarkup } from "../../produtos/precos";
 import {
   buscarProdutosDaNota,
@@ -99,12 +101,15 @@ export function EntradaPorNota({
   filiais,
   hoje,
   podeMudarVenda,
+  podeEtiquetar = false,
 }: {
   readonly fornecedores: readonly Opcao[];
   readonly depositos: readonly Opcao[];
   readonly filiais: readonly Opcao[];
   readonly hoje: string;
   readonly podeMudarVenda: boolean;
+  /** Pode mandar os itens para a fila de etiquetas (registry.product.manage). */
+  readonly podeEtiquetar?: boolean;
 }) {
   const vazio = (): Cabecalho => ({
     supplierId: "",
@@ -125,6 +130,8 @@ export function EntradaPorNota({
   });
   const [cab, setCab] = useState<Cabecalho>(vazio);
   const [linhas, setLinhas] = useState<readonly Linha[]>([]);
+  const [etiquetas, setEtiquetas] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [etiquetando, etiquetar] = useTransition();
   const [pendentes, setPendentes] = useState<readonly Pendente[]>([]);
   const [opcoesDeFornecedor, setOpcoesDeFornecedor] = useState(fornecedores);
   const [mensagem, setMensagem] = useState<string | null>(null);
@@ -289,10 +296,43 @@ export function EntradaPorNota({
             {a}
           </p>
         ))}
+        {etiquetas ? (
+          <p role={etiquetas.ok ? "status" : "alert"} className={etiquetas.ok ? "" : "text-danger"}>
+            {etiquetas.texto}{" "}
+            {etiquetas.ok ? (
+              <Link href="/produtos/etiquetas" className="font-semibold underline">
+                Ir para Etiquetas
+              </Link>
+            ) : null}
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-2">
+          {podeEtiquetar && !etiquetas?.ok ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={etiquetando}
+              busy={etiquetando}
+              onClick={() =>
+                etiquetar(async () => {
+                  const itens = paraAFila(linhas);
+                  const r = await incluirNaFila(itens);
+                  const total = itens.reduce((n, i) => n + i.quantity, 0);
+                  setEtiquetas(
+                    r.ok
+                      ? { ok: true, texto: `${total} etiqueta${total > 1 ? "s" : ""} na fila.` }
+                      : { ok: false, texto: r.mensagem },
+                  );
+                })
+              }
+            >
+              Mandar para etiquetas
+            </Button>
+          ) : null}
           <Button
             type="button"
             onClick={() => {
+              setEtiquetas(null);
               setResultado(null);
               setLinhas([]);
               setPendentes([]);
@@ -823,4 +863,19 @@ function PendenteDaNota({
       <BuscaDeProduto rotulo={`Produto da loja para ${pendente.descricao}`} aoEscolher={aoLigar} />
     </div>
   );
+}
+
+/**
+ * Uma etiqueta por unidade que chegou, como no sistema anterior. Quantidade
+ * fracionada (2,5 m de fita) vira a unidade inteira de cima, e nunca zero: o
+ * rolo inteiro precisa de etiqueta. A fila soma o mesmo produto repetido.
+ */
+export function paraAFila(linhas: readonly Pick<Linha, "produto" | "quantidade">[]): ParaAFila[] {
+  return linhas.flatMap((l) => {
+    const q = Number(l.quantidade);
+    if (!Number.isFinite(q) || q <= 0) return [];
+    return [
+      { productId: l.produto.id, quantity: Math.min(999, Math.ceil(q)), model: "produto" as const },
+    ];
+  });
 }

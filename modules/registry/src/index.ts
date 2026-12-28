@@ -41,3 +41,9 @@ export {
   type TabelaDetalhada,
 } from "./application/tabelas-de-preco.service.js";
 export * from "./api/tabelas-de-preco.dto.js";
+export {
+  EtiquetasService,
+  type ItemDaFila,
+  type ModeloDaEtiqueta,
+} from "./application/etiquetas.service.js";
+export * from "./api/etiquetas.dto.js";

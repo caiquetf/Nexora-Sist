@@ -1,7 +1,9 @@
 import { Module } from "@nestjs/common";
+import { EtiquetasController } from "./api/etiquetas.controller.js";
 import { PartnersController } from "./api/partners.controller.js";
 import { ProductsController } from "./api/products.controller.js";
 import { TabelasDePrecoController } from "./api/tabelas-de-preco.controller.js";
+import { EtiquetasService } from "./application/etiquetas.service.js";
 import { AttributesService } from "./application/attributes.service.js";
 import { CatalogService } from "./application/catalog.service.js";
 import { ImportService } from "./application/import.service.js";
@@ -20,7 +22,12 @@ import { TabelasDePrecoService } from "./application/tabelas-de-preco.service.js
  * resposta do guard (MODULE_SYSTEM.md 5).
  */
 @Module({
-  controllers: [PartnersController, ProductsController, TabelasDePrecoController],
+  controllers: [
+    PartnersController,
+    ProductsController,
+    TabelasDePrecoController,
+    EtiquetasController,
+  ],
   providers: [
     PartnersService,
     ProductsService,
@@ -29,6 +36,7 @@ import { TabelasDePrecoService } from "./application/tabelas-de-preco.service.js
     AttributesService,
     PacotesService,
     TabelasDePrecoService,
+    EtiquetasService,
   ],
   exports: [
     PartnersService,
@@ -38,6 +46,7 @@ import { TabelasDePrecoService } from "./application/tabelas-de-preco.service.js
     AttributesService,
     PacotesService,
     TabelasDePrecoService,
+    EtiquetasService,
   ],
 })
 export class RegistryModule {}

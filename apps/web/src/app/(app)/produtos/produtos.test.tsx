@@ -152,7 +152,7 @@ describe("a listagem de produtos", () => {
       fireEvent.click(screen.getByText("REF-003").closest("tr")!);
     });
     fireEvent.click(within(barra()).getByRole("button", { name: "Etiqueta" }));
-    const janela = screen.getByRole("dialog", { name: "Imprimir etiquetas" });
+    const janela = screen.getByRole("dialog", { name: "Lançar etiquetas" });
     expect(janela).toHaveTextContent("Refrigerante Cola 2L");
     fireEvent.click(within(janela).getByRole("button", { name: "Cancelar" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

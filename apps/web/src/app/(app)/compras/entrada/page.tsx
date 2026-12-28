@@ -74,6 +74,7 @@ export default async function EntradaPorNotaPage() {
         }))}
         hoje={hojeNaLoja()}
         podeMudarVenda={pode(sessao, "registry.product.manage")}
+        podeEtiquetar={pode(sessao, "registry.product.manage")}
       />
     </div>
   );

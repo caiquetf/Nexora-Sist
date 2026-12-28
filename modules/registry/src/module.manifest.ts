@@ -110,6 +110,15 @@ export default defineModule({
         order: 35,
         permission: "registry.product.view",
       },
+      {
+        group: "Cadastros",
+        key: "registry.labels",
+        href: "/produtos/etiquetas",
+        label: "Etiquetas",
+        order: 40,
+        // A mesma de quem imprime: a etiqueta e o preco na prateleira.
+        permission: "registry.product.manage",
+      },
     ],
   },
 

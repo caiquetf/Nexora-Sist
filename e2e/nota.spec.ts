@@ -101,6 +101,9 @@ test("XML da nota: reconhece, liga o pendente, dá entrada e atualiza o preço",
   // E a primeira de novo e recusada: a mesma chave, entrada dobrada nao.
   await page.goto("/compras/entrada");
   await subirXml(page, nfe("4521", "35261211222333000181550010000045211000045210"));
+  // Confirmar so depois do reconhecimento: antes dele o botao ainda espera os
+  // itens, e o clique nao manda nada.
+  await expect(page.getByText(/Nota 4521 lida: 2 itens, 2 reconhecidos\./)).toBeVisible();
   await page.getByRole("button", { name: "Confirmar entrada" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "já foi lançada" })).toBeVisible();
 });

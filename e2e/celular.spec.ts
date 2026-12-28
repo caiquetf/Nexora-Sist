@@ -63,6 +63,7 @@ const TELAS = [
   { nome: "compras", caminho: "/compras", precisaDeSessao: true },
   { nome: "nova compra", caminho: "/compras/nova", precisaDeSessao: true },
   { nome: "entrada por nota", caminho: "/compras/entrada", precisaDeSessao: true },
+  { nome: "etiquetas", caminho: "/produtos/etiquetas", precisaDeSessao: true },
   { nome: "recebimentos pendentes", caminho: "/compras/recebimentos", precisaDeSessao: true },
   // Fase 10. O PDV e o caso EXTREMO deste criterio: o aparelho do balcao e um
   // Android de 360px, e a tela precisa caber com o cliente esperando.

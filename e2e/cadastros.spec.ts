@@ -193,9 +193,26 @@ test("lancar entrada e ver o saldo, pela tela", async ({ page }) => {
   await expect(tabela.getByText("12", { exact: true })).toBeVisible();
 });
 
-test("etiqueta: seleciona o produto, pede a quantidade e sai a folha", async ({ page }) => {
+test("etiquetas: manda da lista para a fila, junta outro produto e sai numa folha só", async ({
+  page,
+}) => {
   await entrar(page);
   await garantirUnidade(page);
+  // A fila e da empresa e fica guardada: comeca vazia, para a conta valer.
+  await page.goto("/produtos/etiquetas");
+  if (await page.getByRole("button", { name: "Limpar fila" }).isVisible()) {
+    await page.getByRole("button", { name: "Limpar fila" }).click();
+    await page.getByRole("button", { name: "Sim, limpar a fila" }).click();
+    await expect(page.getByText(/A fila está vazia/)).toBeVisible();
+  }
+
+  const camiseta = `Camiseta Etiqueta ${Date.now().toString().slice(-6)}`;
+  await page.goto("/produtos/novo");
+  await page.getByLabel("Nome").first().fill(camiseta);
+  await page.getByLabel("Preço de venda").fill("60.00");
+  await page.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
+
   await page.goto("/produtos/novo");
   await page.getByLabel("Nome").first().fill("Terço Lágrima de Nossa Senhora Grande");
   await page.getByLabel("Nome na etiqueta").fill("TERÇO LAG.NSA SRA");
@@ -203,24 +220,46 @@ test("etiqueta: seleciona o produto, pede a quantidade e sai a folha", async ({ 
   await page.getByRole("button", { name: "Cadastrar" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
 
+  // Da lista: o produto salvo ja vem selecionado; a janela so pede quantas.
   await page.getByRole("toolbar").getByRole("button", { name: "Etiqueta" }).click();
-  const janela = page.getByRole("dialog", { name: "Imprimir etiquetas" });
+  const janela = page.getByRole("dialog", { name: "Lançar etiquetas" });
   await expect(janela).toContainText("Terço Lágrima de Nossa Senhora Grande");
   // So numero: a letra digitada nao entra.
   await janela.getByLabel("Quantidade").fill("");
   await janela.getByLabel("Quantidade").pressSequentially("7x");
   await expect(janela.getByLabel("Quantidade")).toHaveValue("7");
-  await janela.getByLabel(/Começar na posição/).fill("58");
-  await janela.getByRole("button", { name: "Gerar etiquetas" }).click();
+  await janela.getByRole("button", { name: "Mandar para a fila" }).click();
+  await expect(janela.getByRole("status")).toContainText("7 etiquetas de Terço");
+  await janela.getByRole("link", { name: "Ir para Etiquetas" }).click();
 
-  // Posicao 58 com 7 etiquetas: 3 no fim da primeira folha e 4 na segunda.
-  await expect(page.getByRole("heading", { name: /7 etiquetas de Terço/ })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Folha 1" }).locator(".etiqueta")).toHaveCount(3);
-  await expect(page.getByRole("region", { name: "Folha 2" }).locator(".etiqueta")).toHaveCount(4);
+  // Na tela de etiquetas: a fila guardada, e mais um produto pela busca.
+  await expect(page.getByRole("heading", { name: "Etiquetas", level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole("row", { name: "Terço Lágrima de Nossa Senhora Grande" }),
+  ).toBeVisible();
+  const incluir = page.getByRole("region", { name: "Incluir na fila" });
+  await incluir.getByLabel("Produto", { exact: true }).fill(camiseta);
+  await incluir.getByLabel("Quantidade").fill("4");
+  await incluir.getByLabel("Modelo").selectOption("roupa");
+  await incluir.getByRole("button", { name: "Incluir" }).click();
+  await expect(page.getByRole("row", { name: camiseta })).toBeVisible();
+
+  // Posicao 55 com 11 etiquetas: 6 no fim da primeira folha e 5 na segunda.
+  await page.getByLabel(/Começar na posição/).fill("55");
+  const imprimir = page.getByRole("region", { name: "Imprimir" });
+  await expect(imprimir).toContainText("11 etiquetas, 2 folhas");
+  await imprimir.getByRole("link", { name: "Visualizar e imprimir" }).click();
+
+  await expect(page.getByRole("heading", { name: "11 etiquetas, 2 folhas" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Folha 1" }).locator(".etiqueta")).toHaveCount(6);
+  await expect(page.getByRole("region", { name: "Folha 2" }).locator(".etiqueta")).toHaveCount(5);
   const primeira = page.locator(".etiqueta").first();
   await expect(primeira).toContainText("TERÇO LAG.NSA SRA");
   await expect(primeira).toContainText("52,50");
   await expect(primeira.getByRole("img", { name: /^Código de barras 1\d{12}$/ })).toBeVisible();
+  // Na ordem da fila: os sete tercos, depois as quatro camisetas.
+  await expect(page.locator(".etiqueta").nth(6)).toContainText("TERÇO LAG.NSA SRA");
+  await expect(page.locator(".etiqueta").nth(7)).toContainText(camiseta.toUpperCase());
 
   if (process.env.NEXORA_E2E_FOTO) {
     await page.screenshot({ path: `${process.env.NEXORA_E2E_FOTO}/etiquetas.png`, fullPage: true });
@@ -229,5 +268,12 @@ test("etiqueta: seleciona o produto, pede a quantidade e sai a folha", async ({ 
       path: `${process.env.NEXORA_E2E_FOTO}/etiquetas.pdf`,
       preferCSSPageSize: true,
     });
+    await page.emulateMedia({ media: "screen" });
   }
+
+  // Impresso, volta e limpa: a fila e de trabalho, e nao historico.
+  await page.getByRole("link", { name: "Voltar à fila" }).click();
+  await page.getByRole("button", { name: "Limpar fila" }).click();
+  await page.getByRole("button", { name: "Sim, limpar a fila" }).click();
+  await expect(page.getByText(/A fila está vazia/)).toBeVisible();
 });
