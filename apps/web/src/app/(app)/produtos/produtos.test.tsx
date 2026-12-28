@@ -301,7 +301,7 @@ describe("o formulário de produto", () => {
         acao={async () => ({ ok: true })}
       />,
     );
-    expect((screen.getByLabelText(/^Nome/) as HTMLInputElement).value).toBe(
+    expect((document.querySelector('input[name="name"]') as HTMLInputElement).value).toBe(
       "Imagem de São Bento 20cm",
     );
     expect((screen.getByLabelText(/Preço de venda/) as HTMLInputElement).value).toBe("120.00");
@@ -489,6 +489,7 @@ function comUnidades(
     ...PRODUTO,
     description: null,
     unitId: "u-un",
+    labelName: null,
     purchasePrice: null,
     costExtraPercent: null,
     costPrice: null,

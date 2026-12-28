@@ -85,6 +85,7 @@ export interface Variacao {
 export interface ProdutoDetalhe extends ProdutoResumo {
   readonly description: string | null;
   readonly unitId: string;
+  readonly labelName: string | null;
   readonly purchasePrice: string | null;
   readonly costExtraPercent: string | null;
   readonly costPrice: string | null;
@@ -225,6 +226,7 @@ export class ProductsService {
           ...this.resumo(p, linha.categoria, linha.unidade ?? ""),
           description: p.description,
           unitId: p.unitId,
+          labelName: p.labelName,
           purchasePrice: p.purchasePrice,
           costExtraPercent: p.costExtraPercent,
           costPrice: p.costPrice,
@@ -534,6 +536,7 @@ export class ProductsService {
       ...(entrada.description !== undefined ? { description: entrada.description ?? null } : {}),
       ...(entrada.kind !== undefined ? { kind: entrada.kind } : {}),
       ...(entrada.categoryId !== undefined ? { categoryId: entrada.categoryId ?? null } : {}),
+      ...(entrada.labelName !== undefined ? { labelName: entrada.labelName ?? null } : {}),
       ...(entrada.purchasePrice !== undefined
         ? { purchasePrice: entrada.purchasePrice ?? null }
         : {}),

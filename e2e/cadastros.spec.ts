@@ -192,3 +192,42 @@ test("lancar entrada e ver o saldo, pela tela", async ({ page }) => {
   await expect(tabela.getByText(sku)).toBeVisible();
   await expect(tabela.getByText("12", { exact: true })).toBeVisible();
 });
+
+test("etiqueta: seleciona o produto, pede a quantidade e sai a folha", async ({ page }) => {
+  await entrar(page);
+  await garantirUnidade(page);
+  await page.goto("/produtos/novo");
+  await page.getByLabel("Nome").first().fill("Terço Lágrima de Nossa Senhora Grande");
+  await page.getByLabel("Nome na etiqueta").fill("TERÇO LAG.NSA SRA");
+  await page.getByLabel("Preço de venda").fill("52.50");
+  await page.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
+
+  await page.getByRole("toolbar").getByRole("button", { name: "Etiqueta" }).click();
+  const janela = page.getByRole("dialog", { name: "Imprimir etiquetas" });
+  await expect(janela).toContainText("Terço Lágrima de Nossa Senhora Grande");
+  // So numero: a letra digitada nao entra.
+  await janela.getByLabel("Quantidade").fill("");
+  await janela.getByLabel("Quantidade").pressSequentially("7x");
+  await expect(janela.getByLabel("Quantidade")).toHaveValue("7");
+  await janela.getByLabel(/Começar na posição/).fill("58");
+  await janela.getByRole("button", { name: "Gerar etiquetas" }).click();
+
+  // Posicao 58 com 7 etiquetas: 3 no fim da primeira folha e 4 na segunda.
+  await expect(page.getByRole("heading", { name: /7 etiquetas de Terço/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Folha 1" }).locator(".etiqueta")).toHaveCount(3);
+  await expect(page.getByRole("region", { name: "Folha 2" }).locator(".etiqueta")).toHaveCount(4);
+  const primeira = page.locator(".etiqueta").first();
+  await expect(primeira).toContainText("TERÇO LAG.NSA SRA");
+  await expect(primeira).toContainText("52,50");
+  await expect(primeira.getByRole("img", { name: /^Código de barras 1\d{12}$/ })).toBeVisible();
+
+  if (process.env.NEXORA_E2E_FOTO) {
+    await page.screenshot({ path: `${process.env.NEXORA_E2E_FOTO}/etiquetas.png`, fullPage: true });
+    await page.emulateMedia({ media: "print" });
+    await page.pdf({
+      path: `${process.env.NEXORA_E2E_FOTO}/etiquetas.pdf`,
+      preferCSSPageSize: true,
+    });
+  }
+});

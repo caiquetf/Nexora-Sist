@@ -62,6 +62,18 @@ compra antiga, calado. O pedido ao fornecedor sugere o preço de compra, e não
 o custo. Não há "preço a prazo": a regra da loja é o desconto do Pix e do
 dinheiro (`sales`), sobre um preço só.
 
+**Etiqueta de prateleira (migration `0011` e `apps/web/src/app/etiquetas`).**
+O desenho das etiquetas que a loja já usa: nome da loja, número sobre as barras
+(EAN-13, codificado em `ean13.ts` — três tabelas da norma, sem dependência),
+preço à esquerda e, no modelo de roupa, o tamanho (atributo "Tamanho") à
+direita, e o **nome na etiqueta** embaixo. Esse nome abreviado é coluna própria,
+de até 30 letras, porque cortar o nome pelo tamanho tira justamente a palavra
+que distingue um produto do outro; e a letra diminui até caber, em vez de
+cortar. A folha (`folha.ts`) é a da loja — 216 × 280 mm, 5 × 12 etiquetas de
+38 × 21 mm — e pode começar em qualquer posição, para aproveitar a folha usada
+pela metade. A página fica fora do grupo `(app)`, sem menu, e imprime em margem
+zero: as posições são medidas da borda do papel.
+
 **Código automático do produto (`codigoDeBarrasDaLoja`, em `domain/gtin.ts`).**
 Produto novo com o código em branco recebe o **próximo número da loja**: o SKU
 em dez dígitos e o código de barras `1` + número em onze dígitos + verificador

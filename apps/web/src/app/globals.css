@@ -242,8 +242,28 @@ html {
     border: 0;
     padding: 0;
   }
+  /* A folha de etiquetas (app/etiquetas) vai inteira, uma por pagina, no
+     papel dela - e com margem zero: a posicao de cada etiqueta ja e medida
+     da borda do papel, e a margem da impressora deslocaria todas. */
+  .folha-de-etiquetas,
+  .folha-de-etiquetas * {
+    visibility: visible;
+  }
+  .folha-de-etiquetas {
+    page: etiquetas;
+    break-after: page;
+  }
+  /* Sem isto a ultima folha empurra uma pagina em branco para a impressora. */
+  .folha-de-etiquetas:last-of-type {
+    break-after: auto;
+  }
   /* Botao nenhum vai para o papel. */
   .nao-imprimir {
     display: none !important;
   }
+}
+
+@page etiquetas {
+  size: 216mm 280mm;
+  margin: 0;
 }

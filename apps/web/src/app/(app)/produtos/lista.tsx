@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Badge, Tabela, type Coluna } from "../../../ui";
+import { JanelaDeEtiqueta } from "./janela-de-etiqueta";
 import {
   ROTULO_DE_TIPO,
   caminhoDaCategoria,
@@ -54,6 +55,7 @@ export function ListaDeProdutos({
   const parametros = useSearchParams();
   const [carregando, iniciar] = useTransition();
   const [selecionado, selecionar] = useState<string | null>(selecionadoInicial?.id ?? null);
+  const [etiquetaAberta, setEtiquetaAberta] = useState(false);
   const produtoSelecionado =
     produtos.find((p) => p.id === selecionado) ??
     (selecionadoInicial?.id === selecionado ? selecionadoInicial : null);
@@ -130,23 +132,49 @@ export function ListaDeProdutos({
             )}
           </span>
           {produtoSelecionado ? (
-            <Link
-              href={`/produtos/novo?copiar=${produtoSelecionado.id}`}
-              className="inline-flex min-h-11 items-center rounded-md border border-border-control px-4 font-semibold hover:bg-background"
-            >
-              Copiar
-            </Link>
+            <>
+              <Link
+                href={`/produtos/novo?copiar=${produtoSelecionado.id}`}
+                className="inline-flex min-h-11 items-center rounded-md border border-border-control px-4 font-semibold hover:bg-background"
+              >
+                Copiar
+              </Link>
+              <button
+                type="button"
+                onClick={() => setEtiquetaAberta(true)}
+                className="inline-flex min-h-11 items-center rounded-md border border-border-control px-4 font-semibold hover:bg-background"
+              >
+                Etiqueta
+              </button>
+            </>
           ) : (
-            // Desligado, e nao escondido: o botao no lugar ensina que ele existe.
-            <button
-              type="button"
-              disabled
-              className="inline-flex min-h-11 items-center rounded-md border border-border-control px-4 font-semibold opacity-50"
-            >
-              Copiar
-            </button>
+            // Desligados, e nao escondidos: o botao no lugar ensina que existe.
+            <>
+              <button
+                type="button"
+                disabled
+                className="inline-flex min-h-11 items-center rounded-md border border-border-control px-4 font-semibold opacity-50"
+              >
+                Copiar
+              </button>
+              <button
+                type="button"
+                disabled
+                className="inline-flex min-h-11 items-center rounded-md border border-border-control px-4 font-semibold opacity-50"
+              >
+                Etiqueta
+              </button>
+            </>
           )}
         </div>
+      ) : null}
+      {produtoSelecionado ? (
+        <JanelaDeEtiqueta
+          key={produtoSelecionado.id}
+          produto={produtoSelecionado}
+          aberta={etiquetaAberta}
+          aoFechar={() => setEtiquetaAberta(false)}
+        />
       ) : null}
       <Tabela
         titulo="Produtos desta empresa"

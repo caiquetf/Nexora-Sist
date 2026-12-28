@@ -98,6 +98,8 @@ export const products = pgTable(
      * compra preenchido, `costPrice` e mantido pelo GATILHO, e nao pela
      * aplicacao: compra x (1 + %).
      */
+    /** Nome abreviado para a etiqueta de prateleira (registry:0011). */
+    labelName: varchar("label_name", { length: 30 }),
     purchasePrice: money("purchase_price"),
     costExtraPercent: numeric("cost_extra_percent", { precision: 9, scale: 4 }),
     costPrice: money("cost_price"),

@@ -114,13 +114,23 @@ export function FormularioDeProduto({
             error={estado.campos?.barcode}
           />
         </div>
-        <Field
-          label="Nome"
-          name="name"
-          required
-          defaultValue={base?.name ?? ""}
-          error={estado.campos?.name}
-        />
+        <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+          <Field
+            label="Nome"
+            name="name"
+            required
+            defaultValue={base?.name ?? ""}
+            error={estado.campos?.name}
+          />
+          <Field
+            label="Nome na etiqueta"
+            name="labelName"
+            maxLength={30}
+            defaultValue={base?.labelName ?? ""}
+            hint="Abreviado, até 30 letras. Em branco, sai o nome."
+            error={estado.campos?.labelName}
+          />
+        </div>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Tipo" error={estado.campos?.kind}>
             {(controle) => (

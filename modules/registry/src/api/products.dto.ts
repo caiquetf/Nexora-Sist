@@ -61,6 +61,7 @@ const baseProduto = z.object({
   categoryId: categoriaOpcional(),
   unitId: z.uuid(),
 
+  labelName: opcional(30),
   purchasePrice: decimal("preço de compra"),
   costExtraPercent: decimal("custo financeiro (%)").refine(
     (v) => v === null || v === undefined || Number(v) <= 1000,
