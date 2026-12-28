@@ -84,9 +84,10 @@ test("cadastrar um produto pela tela, e acha-lo pela busca", async ({ page }) =>
   await page.getByLabel("Preço de venda").fill("12.90");
   await page.getByRole("button", { name: "Cadastrar" }).click();
 
-  // Criar leva para a ficha: formulario limpo com faixa verde le como "nao
-  // salvou".
-  await expect(page.getByRole("heading", { name: "Manteiga com Sal 200g" })).toBeVisible();
+  // Salvar volta para a lista, com o produto salvo ja selecionado.
+  await expect(page).toHaveURL(/\/produtos\?salvo=/);
+  await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
+  await expect(page.getByRole("toolbar")).toContainText("Manteiga com Sal 200g");
 
   // A busca acha sem acento e por palavra do MEIO do nome - ninguem digita o
   // nome inteiro, e ninguem digita acento.
@@ -106,10 +107,49 @@ test("produto novo sem código: o sistema numera e gera a etiqueta da loja", asy
   await page.getByLabel("Nome").first().fill("Vela de Sete Dias Branca");
   await page.getByLabel("Preço de venda").fill("9.90");
   await page.getByRole("button", { name: "Cadastrar" }).click();
-  await expect(page.getByRole("heading", { name: "Vela de Sete Dias Branca" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
 
+  await expect(page.getByRole("toolbar")).toContainText("Vela de Sete Dias Branca");
+  await page.goto("/produtos?search=vela sete");
+  await page
+    .getByRole("row")
+    .filter({ hasText: "Vela de Sete Dias Branca" })
+    .getByRole("link", { name: "Editar" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Vela de Sete Dias Branca" })).toBeVisible();
   await expect(page.getByLabel("Código (SKU)")).toHaveValue(/^\d{10}$/);
   await expect(page.getByLabel("Código de barras")).toHaveValue(/^1\d{12}$/);
+});
+
+test("selecionar um produto na lista e copiá-lo: tudo igual, código novo", async ({ page }) => {
+  await entrar(page);
+  await garantirUnidade(page);
+  await page.goto("/produtos/novo");
+  await page.getByLabel("Nome").first().fill("Imagem de São Jorge 20cm");
+  await page.getByLabel("Preço de venda").fill("89.90");
+  await page.getByRole("button", { name: "Cadastrar" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
+  // O codigo do salvo aparece na barra, ao lado do nome.
+  const original = await page.getByRole("toolbar").locator(".font-mono").innerText();
+
+  // Clicar na linha (fora do nome e do Editar) so seleciona; o Copiar vale
+  // para o selecionado.
+  await page.goto("/produtos?search=jorge");
+  const linha = page.getByRole("row").filter({ hasText: "Imagem de São Jorge 20cm" });
+  await linha.getByText("R$").click();
+  await expect(linha).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("toolbar").getByRole("link", { name: "Copiar" }).click();
+
+  await expect(page.getByRole("heading", { name: /Cópia de Imagem de São Jorge/ })).toBeVisible();
+  await expect(page.getByLabel("Preço de venda")).toHaveValue("89.90");
+  await expect(page.getByLabel("Código (SKU)")).toHaveValue("");
+  await page.getByLabel("Nome").first().fill("Imagem de São Jorge 30cm");
+  await page.getByRole("button", { name: "Cadastrar" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
+  const barra = page.getByRole("toolbar");
+  await expect(barra).toContainText("Imagem de São Jorge 30cm");
+  await expect(barra.locator(".font-mono")).not.toHaveText(original);
 });
 
 test("lancar entrada e ver o saldo, pela tela", async ({ page }) => {
@@ -124,7 +164,7 @@ test("lancar entrada e ver o saldo, pela tela", async ({ page }) => {
   await page.getByLabel("Código (SKU)").fill(sku);
   await page.getByLabel("Nome").first().fill("Sabão em Pó 1,6kg");
   await page.getByRole("button", { name: "Cadastrar" }).click();
-  await expect(page.getByRole("heading", { name: "Sabão em Pó 1,6kg" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
 
   await garantirDeposito(page);
 

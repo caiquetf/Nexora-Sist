@@ -86,6 +86,14 @@ export interface TabelaProps<T> {
 
   readonly acoes?: (linha: T) => ReactNode;
 
+  /**
+   * Linha ATIVA: uma so, escolhida com um clique na linha - como no Venda
+   * Plus, em que se clica no produto e depois no que fazer com ele (etiqueta,
+   * copia). Diferente de `selecionadas`, que e marcacao em lote por caixa.
+   */
+  readonly linhaAtiva?: string | null;
+  readonly aoAtivarLinha?: (chave: string) => void;
+
   readonly paginacao?: {
     readonly page: number;
     readonly pageSize: number;
@@ -112,6 +120,8 @@ export function Tabela<T>({
   selecionadas,
   aoSelecionar,
   acoes,
+  linhaAtiva,
+  aoAtivarLinha,
   paginacao,
   vazio,
   vazioFiltrado,
@@ -245,8 +255,37 @@ export function Tabela<T>({
               <tr
                 key={c}
                 role="row"
+                aria-selected={aoAtivarLinha ? linhaAtiva === c : undefined}
+                onClick={
+                  aoAtivarLinha
+                    ? (evento) => {
+                        // O clique no nome (link), no Editar ou numa caixa faz
+                        // o que ele faz, e nao seleciona por cima.
+                        const alvo = evento.target as HTMLElement;
+                        if (alvo.closest("a, button, input, select, label, textarea")) return;
+                        aoAtivarLinha(c);
+                      }
+                    : undefined
+                }
+                // Teclado tambem seleciona: Tab ate a linha e Enter ou espaco.
+                tabIndex={aoAtivarLinha ? 0 : undefined}
+                onKeyDown={
+                  aoAtivarLinha
+                    ? (evento) => {
+                        if (evento.target !== evento.currentTarget) return;
+                        if (evento.key !== "Enter" && evento.key !== " ") return;
+                        evento.preventDefault();
+                        aoAtivarLinha(c);
+                      }
+                    : undefined
+                }
                 className={cn(
                   "border-b border-border last:border-0 hover:bg-background",
+                  aoAtivarLinha &&
+                    "cursor-pointer focus-visible:outline-2 focus-visible:outline-primary",
+                  aoAtivarLinha &&
+                    linhaAtiva === c &&
+                    "bg-primary/10 outline outline-2 -outline-offset-2 outline-primary hover:bg-primary/10",
                   // No celular a linha vira o cartao: bloco com respiro proprio,
                   // e sem a borda de linha, que vem do `divide` do corpo.
                   "max-md:block max-md:border-0 max-md:p-3",

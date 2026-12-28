@@ -32,7 +32,7 @@ async function criarProdutoComSaldo(page: Page, sku: string, nome: string): Prom
   await page.getByLabel("Nome").first().fill(nome);
   await page.getByLabel("Preço de venda").fill("10.00");
   await page.getByRole("button", { name: "Cadastrar" }).click();
-  await expect(page.getByRole("heading", { name: nome })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
 
   await page.goto("/estoque");
   const lancamento = page.locator("form").filter({ hasText: "Lançar movimento" });

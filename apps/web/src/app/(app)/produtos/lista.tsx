@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { Badge, Tabela, type Coluna } from "../../../ui";
 import {
   ROTULO_DE_TIPO,
@@ -32,6 +32,7 @@ export function ListaDeProdutos({
   moeda,
   atributos = [],
   valorDeAtributo = "",
+  selecionadoInicial = null,
 }: {
   readonly produtos: readonly ProdutoResumo[];
   readonly categorias: readonly CategoriaNaArvore[];
@@ -45,11 +46,17 @@ export function ListaDeProdutos({
   readonly moeda: string;
   readonly atributos?: readonly Atributo[];
   readonly valorDeAtributo?: string;
+  /** O produto que acabou de ser salvo: a lista volta com ele selecionado. */
+  readonly selecionadoInicial?: ProdutoResumo | null;
 }) {
   const router = useRouter();
   const caminho = usePathname();
   const parametros = useSearchParams();
   const [carregando, iniciar] = useTransition();
+  const [selecionado, selecionar] = useState<string | null>(selecionadoInicial?.id ?? null);
+  const produtoSelecionado =
+    produtos.find((p) => p.id === selecionado) ??
+    (selecionadoInicial?.id === selecionado ? selecionadoInicial : null);
 
   function irParaPagina(pagina: number): void {
     const proximos = new URLSearchParams(parametros.toString());
@@ -105,104 +112,143 @@ export function ListaDeProdutos({
   ];
 
   return (
-    <Tabela
-      titulo="Produtos desta empresa"
-      colunas={colunas}
-      linhas={produtos}
-      chave={(p) => p.id}
-      ocupado={carregando}
-      filtrada={
-        busca.length > 0 || categoria.length > 0 || incluirInativos || valorDeAtributo.length > 0
-      }
-      vazio="Nenhum produto cadastrado ainda."
-      vazioFiltrado="Nenhum produto corresponde a este filtro."
-      filtros={
-        <form method="get" className="flex flex-wrap items-end gap-2">
-          <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm sm:flex-none">
-            <span className="text-text-muted">Buscar</span>
-            <input
-              type="search"
-              name="search"
-              defaultValue={busca}
-              placeholder="Nome, código ou código de barras"
-              className="min-h-11 w-full min-w-0 rounded-md border border-border-control bg-surface px-3 sm:w-80"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-text-muted">Categoria</span>
-            <select
-              name="categoryId"
-              defaultValue={categoria}
-              className="min-h-11 max-w-60 rounded-md border border-border-control bg-surface px-3"
+    <div className="flex flex-col gap-3">
+      {podeGerenciar ? (
+        <div
+          role="toolbar"
+          aria-label="Produto selecionado"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-3"
+        >
+          <span className="min-w-0 flex-1 text-sm">
+            {produtoSelecionado ? (
+              <>
+                Selecionado: <strong>{produtoSelecionado.name}</strong>{" "}
+                <span className="font-mono text-xs text-text-muted">{produtoSelecionado.sku}</span>
+              </>
+            ) : (
+              <span className="text-text-muted">Clique num produto para selecioná-lo.</span>
+            )}
+          </span>
+          {produtoSelecionado ? (
+            <Link
+              href={`/produtos/novo?copiar=${produtoSelecionado.id}`}
+              className="inline-flex min-h-11 items-center rounded-md border border-border-control px-4 font-semibold hover:bg-background"
             >
-              <option value="">Todas</option>
-              {categorias.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {caminhoDaCategoria(c, categorias)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {atributos.length > 0 ? (
+              Copiar
+            </Link>
+          ) : (
+            // Desligado, e nao escondido: o botao no lugar ensina que ele existe.
+            <button
+              type="button"
+              disabled
+              className="inline-flex min-h-11 items-center rounded-md border border-border-control px-4 font-semibold opacity-50"
+            >
+              Copiar
+            </button>
+          )}
+        </div>
+      ) : null}
+      <Tabela
+        titulo="Produtos desta empresa"
+        linhaAtiva={selecionado}
+        aoAtivarLinha={podeGerenciar ? selecionar : undefined}
+        colunas={colunas}
+        linhas={produtos}
+        chave={(p) => p.id}
+        ocupado={carregando}
+        filtrada={
+          busca.length > 0 || categoria.length > 0 || incluirInativos || valorDeAtributo.length > 0
+        }
+        vazio="Nenhum produto cadastrado ainda."
+        vazioFiltrado="Nenhum produto corresponde a este filtro."
+        filtros={
+          <form method="get" className="flex flex-wrap items-end gap-2">
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm sm:flex-none">
+              <span className="text-text-muted">Buscar</span>
+              <input
+                type="search"
+                name="search"
+                defaultValue={busca}
+                placeholder="Nome, código ou código de barras"
+                className="min-h-11 w-full min-w-0 rounded-md border border-border-control bg-surface px-3 sm:w-80"
+              />
+            </label>
             <label className="flex flex-col gap-1 text-sm">
-              <span className="text-text-muted">Característica</span>
-              {/* Um campo so, agrupado por atributo: "Santo: Sao Bento" e
-                  "Material: Resina" na mesma lista, sem um filtro por
-                  atributo ocupando a tela do celular. */}
+              <span className="text-text-muted">Categoria</span>
               <select
-                name="attributeValueId"
-                defaultValue={valorDeAtributo}
+                name="categoryId"
+                defaultValue={categoria}
                 className="min-h-11 max-w-60 rounded-md border border-border-control bg-surface px-3"
               >
                 <option value="">Todas</option>
-                {atributos.map((a) => (
-                  <optgroup key={a.id} label={a.name}>
-                    {a.values
-                      // O valor do filtro atual fica, mesmo desativado: sem ele
-                      // o seletor mostraria "Todas" com a lista filtrada.
-                      .filter((v) => v.isActive || v.id === valorDeAtributo)
-                      .map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.value}
-                        </option>
-                      ))}
-                  </optgroup>
+                {categorias.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {caminhoDaCategoria(c, categorias)}
+                  </option>
                 ))}
               </select>
             </label>
-          ) : null}
-          <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              name="includeInactive"
-              value="1"
-              defaultChecked={incluirInativos}
-              className="size-4 rounded-sm border border-border-control accent-primary"
-            />
-            Incluir inativos
-          </label>
-          <button
-            type="submit"
-            className="min-h-11 rounded-md border border-border-control px-4 font-semibold hover:bg-background"
-          >
-            Buscar
-          </button>
-        </form>
-      }
-      paginacao={{ page, pageSize, total, aoMudarPagina: irParaPagina }}
-      acoes={
-        podeGerenciar
-          ? (p) => (
-              <Link
-                href={`/produtos/${p.id}`}
-                className="inline-flex min-h-9 items-center rounded-md border border-border-control px-3 text-sm hover:bg-background"
-              >
-                Editar
-              </Link>
-            )
-          : undefined
-      }
-    />
+            {atributos.length > 0 ? (
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-text-muted">Característica</span>
+                {/* Um campo so, agrupado por atributo: "Santo: Sao Bento" e
+                  "Material: Resina" na mesma lista, sem um filtro por
+                  atributo ocupando a tela do celular. */}
+                <select
+                  name="attributeValueId"
+                  defaultValue={valorDeAtributo}
+                  className="min-h-11 max-w-60 rounded-md border border-border-control bg-surface px-3"
+                >
+                  <option value="">Todas</option>
+                  {atributos.map((a) => (
+                    <optgroup key={a.id} label={a.name}>
+                      {a.values
+                        // O valor do filtro atual fica, mesmo desativado: sem ele
+                        // o seletor mostraria "Todas" com a lista filtrada.
+                        .filter((v) => v.isActive || v.id === valorDeAtributo)
+                        .map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.value}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="includeInactive"
+                value="1"
+                defaultChecked={incluirInativos}
+                className="size-4 rounded-sm border border-border-control accent-primary"
+              />
+              Incluir inativos
+            </label>
+            <button
+              type="submit"
+              className="min-h-11 rounded-md border border-border-control px-4 font-semibold hover:bg-background"
+            >
+              Buscar
+            </button>
+          </form>
+        }
+        paginacao={{ page, pageSize, total, aoMudarPagina: irParaPagina }}
+        acoes={
+          podeGerenciar
+            ? (p) => (
+                <Link
+                  href={`/produtos/${p.id}`}
+                  className="inline-flex min-h-9 items-center rounded-md border border-border-control px-3 text-sm hover:bg-background"
+                >
+                  Editar
+                </Link>
+              )
+            : undefined
+        }
+      />
+    </div>
   );
 }
 

@@ -113,9 +113,10 @@ export async function criarProduto(
   if (!resultado.ok) return falha(resultado.error);
 
   revalidatePath("/produtos");
-  // Vai para a ficha do que foi criado: campos limpos com uma mensagem verde em
-  // cima leem como "nao salvou".
-  redirect(`/produtos/${resultado.data.id}`);
+  // Volta para a lista, com o produto salvo ja selecionado: e de la que a loja
+  // cadastra o proximo, copia ou imprime a etiqueta. Ficar na ficha com campos
+  // limpos e mensagem verde lia como "nao salvou".
+  redirect(`/produtos?salvo=${resultado.data.id}`);
 }
 
 export async function atualizarProduto(
@@ -138,7 +139,7 @@ export async function atualizarProduto(
   if (!resultado.ok) return falha(resultado.error);
 
   revalidatePath("/produtos");
-  return { ok: true, mensagem: "Produto atualizado." };
+  redirect(`/produtos?salvo=${id}`);
 }
 
 export async function removerProduto(

@@ -6,7 +6,7 @@ import { exigirSessao, pode } from "../../../lib/sessao-servidor";
 import { SemAcesso } from "../../../shell/sem-acesso";
 import { ListaDeProdutos } from "./lista";
 import { mensagemDeRecusa } from "./recusa";
-import type { Atributo, CategoriaNaArvore, PaginaDeProdutos } from "./tipos";
+import type { Atributo, CategoriaNaArvore, PaginaDeProdutos, ProdutoResumo } from "./tipos";
 
 export const metadata: Metadata = { title: "Produtos · NEXORA" };
 
@@ -22,6 +22,10 @@ export default async function ProdutosPage({
   // So um uuid vai para a API: e texto que veio da barra de endereco.
   const valorBruto = primeiro(params.attributeValueId) ?? "";
   const valorDeAtributo = /^[0-9a-f-]{36}$/i.test(valorBruto) ? valorBruto : "";
+  // O produto que acabou de ser salvo (acoes.ts): a lista volta com ele
+  // selecionado. Validado como uuid - e texto que veio da URL.
+  const salvoBruto = primeiro(params.salvo) ?? "";
+  const salvo = /^[0-9a-f-]{36}$/i.test(salvoBruto) ? salvoBruto : null;
   const page = Math.max(1, Number.parseInt(primeiro(params.page) ?? "1", 10) || 1);
 
   const consulta = new URLSearchParams({ page: String(page) });
@@ -32,12 +36,16 @@ export default async function ProdutosPage({
 
   // Em paralelo: as tres leituras sao independentes, e serializa-las dobraria a
   // espera a toa.
-  const [sessao, lista, categorias, empresa, atributos] = await Promise.all([
+  const [sessao, lista, categorias, empresa, atributos, produtoSalvo] = await Promise.all([
     exigirSessao(),
     chamarApi<PaginaDeProdutos>(`/registry/products?${consulta.toString()}`),
     chamarApi<CategoriaNaArvore[]>("/registry/categories"),
     chamarApi<CompanySummary>("/companies/current"),
     chamarApi<Atributo[]>("/registry/attributes"),
+    // O salvo vem a parte: numa loja de dois mil produtos ele raramente esta
+    // na pagina que a lista mostra, e a barra diria "clique num produto" logo
+    // depois de a pessoa salvar um.
+    salvo ? chamarApi<ProdutoResumo>(`/registry/products/${salvo}`) : null,
   ]);
 
   if (!lista.ok) {
@@ -56,7 +64,14 @@ export default async function ProdutosPage({
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl">Produtos</h1>
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl">Produtos</h1>
+          {salvo ? (
+            <p role="status" className="text-sm font-medium text-success">
+              Produto salvo.
+            </p>
+          ) : null}
+        </div>
         <div className="flex flex-wrap gap-2">
           {podeImportar ? (
             <Link
@@ -93,6 +108,7 @@ export default async function ProdutosPage({
         moeda={empresa.ok ? empresa.data.baseCurrency : "BRL"}
         atributos={atributos.ok ? atributos.data : []}
         valorDeAtributo={valorDeAtributo}
+        selecionadoInicial={produtoSalvo?.ok ? produtoSalvo.data : null}
       />
     </div>
   );

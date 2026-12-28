@@ -25,6 +25,7 @@ import {
 export function FormularioDeProduto({
   produto,
   modelo,
+  copia,
   categorias,
   unidades,
   atributos = [],
@@ -36,6 +37,12 @@ export function FormularioDeProduto({
    * de barras, e ligada ao principal da familia dele.
    */
   readonly modelo?: ProdutoDetalhe;
+  /**
+   * Copia: produto novo e independente (nao entra na familia do copiado), com a
+   * ficha inteira igual. Codigo, codigo de barras e os codigos de barras das
+   * unidades alternativas ficam em branco - sao o que nao pode repetir.
+   */
+  readonly copia?: ProdutoDetalhe;
   readonly categorias: readonly CategoriaNaArvore[];
   readonly unidades: readonly UnidadeResumo[];
   readonly atributos?: readonly Atributo[];
@@ -47,7 +54,7 @@ export function FormularioDeProduto({
   // variacao. Codigo e codigo de barras nunca vem do modelo - sao o que
   // distingue uma variacao da outra, e copia-los so geraria a recusa por
   // codigo repetido no fim do formulario.
-  const base = produto ?? modelo;
+  const base = produto ?? modelo ?? copia;
   const principal = produto ? produto.variantOf : modelo ? (modelo.variantOf ?? modelo.id) : null;
   const valorAtual = (attributeId: string) =>
     base?.attributes.find((a) => a.attributeId === attributeId)?.value ?? "";
@@ -60,7 +67,7 @@ export function FormularioDeProduto({
   // apagada nao e a que ela removeu. Ver lib/formulario.ts.
   const [alternativas, definirAlternativas] = useState<
     readonly (UnidadeDoProduto & { readonly chave: string })[]
-  >(() => (base?.units ?? []).map((u) => comChave(u)));
+  >(() => (base?.units ?? []).map((u) => comChave(produto ? u : { ...u, barcode: null })));
 
   return (
     <form action={enviar} className="flex flex-col gap-6">

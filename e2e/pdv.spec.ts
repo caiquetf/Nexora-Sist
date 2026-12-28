@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { entrar, garantirDeposito, garantirUnidade } from "./apoio";
 
 /**
@@ -16,6 +16,21 @@ import { entrar, garantirDeposito, garantirUnidade } from "./apoio";
  * quatro.
  */
 
+/**
+ * Atalho apertado logo depois de abrir a pagina.
+ *
+ * A tela chega pronta do servidor, mas o atalho so passa a ouvir quando o
+ * JavaScript assume a pagina - e numa maquina carregada a tecla apertada nesse
+ * intervalo se perde. Uma pessoa nunca aperta F9 nos primeiros milissegundos;
+ * o teste sim. Tenta de novo ate a janela abrir, e falha se ela nunca abrir.
+ */
+async function atalho(page: Page, tecla: string, janela: Locator): Promise<void> {
+  await expect(async () => {
+    await page.keyboard.press(tecla);
+    await expect(janela).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+}
+
 async function criarConsumidor(page: Page, nome: string): Promise<void> {
   await page.goto("/parceiros/novo");
   await page.getByLabel("Tipo de pessoa").selectOption("foreign");
@@ -30,7 +45,7 @@ async function criarProdutoComSaldo(page: Page, sku: string, nome: string): Prom
   await page.getByLabel("Nome").first().fill(nome);
   await page.getByLabel("Preço de venda").fill("3.50");
   await page.getByRole("button", { name: "Cadastrar" }).click();
-  await expect(page.getByRole("heading", { name: nome })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Produto salvo." })).toBeVisible();
 
   await page.goto("/estoque");
   const lancamento = page.locator("form").filter({ hasText: "Lançar movimento" });
@@ -143,8 +158,8 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
   // SANGRIA.
   await page.goto("/pdv");
   // A gaveta abre numa janela (F9): nao divide a tela com a venda.
-  await page.keyboard.press("F9");
   const gaveta = page.getByRole("dialog", { name: "Movimentações do caixa" });
+  await atalho(page, "F9", gaveta);
   await gaveta.getByLabel(/^Tipo/).selectOption("withdrawal");
   await gaveta.getByLabel(/^Valor/).fill("50.00");
   await gaveta.getByLabel(/^Motivo/).fill("Envio ao cofre");
@@ -153,8 +168,8 @@ test("o turno pela tela: abre, bipa, cobra, sangra e fecha conferindo", async ({
 
   // FECHAR. Esperado: 100 + 10 - 3 - 50 = 57. Contou 55: falta de 2.
   await page.goto("/pdv");
-  await page.keyboard.press("F10");
   const fechamento = page.getByRole("dialog", { name: "Fechar o caixa" });
+  await atalho(page, "F10", fechamento);
   await expect(fechamento).toContainText("R$ 57,00");
   await fechamento.getByLabel(/Valor contado/).fill("55.00");
   await fechamento.getByLabel(/Justificativa/).fill("Falta de 2,00 sem explicação");

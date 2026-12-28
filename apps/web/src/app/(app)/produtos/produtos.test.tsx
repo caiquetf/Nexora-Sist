@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 /**
  * Telas de produto e categoria.
@@ -126,6 +126,56 @@ describe("a listagem de produtos", () => {
     expect(screen.getByRole("option", { name: "Bebidas › Refrigerantes" })).toBeInTheDocument();
   });
 
+  it("clicar na linha seleciona o produto, e o Copiar passa a valer para ele", async () => {
+    desenhar();
+    const copiar = () => screen.getByRole("toolbar", { name: /selecionado/i });
+    expect(within(copiar()).getByRole("button", { name: "Copiar" })).toBeDisabled();
+
+    const linha = screen.getByText("REF-003").closest("tr")!;
+    await act(async () => {
+      fireEvent.click(linha);
+    });
+
+    expect(linha).toHaveAttribute("aria-selected", "true");
+    expect(within(copiar()).getByText("Refrigerante Cola 2L")).toBeInTheDocument();
+    expect(within(copiar()).getByRole("link", { name: "Copiar" })).toHaveAttribute(
+      "href",
+      "/produtos/novo?copiar=p-1",
+    );
+  });
+
+  it("clicar no nome ou no Editar não seleciona: faz o que o link faz", async () => {
+    desenhar();
+    const linha = screen.getByText("REF-003").closest("tr")!;
+    await act(async () => {
+      fireEvent.click(within(linha).getByRole("link", { name: "Editar" }));
+      fireEvent.click(within(linha).getByRole("link", { name: "Refrigerante Cola 2L" }));
+    });
+    expect(linha).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("volta do salvar com o produto salvo já selecionado", () => {
+    desenhar({ selecionadoInicial: PRODUTO });
+    // O codigo aparece tambem na barra de selecao: procura-se DENTRO da tabela.
+    const tabela = screen.getByRole("table");
+    expect(within(tabela).getByText("REF-003").closest("tr")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("o salvo fora da página que a lista mostra continua selecionado na barra", () => {
+    desenhar({ produtos: [], total: 2000, selecionadoInicial: PRODUTO });
+    const barra = screen.getByRole("toolbar");
+    expect(within(barra).getByText("Refrigerante Cola 2L")).toBeInTheDocument();
+    expect(within(barra).getByRole("link", { name: "Copiar" })).toBeInTheDocument();
+  });
+
+  it("quem só consulta não vê a barra de seleção", () => {
+    desenhar({ podeGerenciar: false });
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+  });
+
   it("distingue lista vazia por filtro de lista vazia por cadastro", () => {
     const { unmount } = desenhar({ produtos: [], total: 0 });
     expect(screen.getByText(/Nenhum produto cadastrado ainda/)).toBeInTheDocument();
@@ -237,6 +287,34 @@ describe("o formulário de produto", () => {
     expect((screen.getByLabelText(/^Unidade/) as HTMLSelectElement).value).toBe("u-dz");
   });
 
+  it("cópia: a ficha vem inteira, sem nenhum código que não pode repetir", () => {
+    const original = {
+      ...comUnidades([{ unitId: "u-kg", factor: "12", barcode: "7891234567895" }]),
+      name: "Imagem de São Bento 20cm",
+      salePrice: "120.000000",
+    };
+    render(
+      <FormularioDeProduto
+        copia={original}
+        categorias={[]}
+        unidades={UNIDADES}
+        acao={async () => ({ ok: true })}
+      />,
+    );
+    expect((screen.getByLabelText(/^Nome/) as HTMLInputElement).value).toBe(
+      "Imagem de São Bento 20cm",
+    );
+    expect((screen.getByLabelText(/Preço de venda/) as HTMLInputElement).value).toBe("120.00");
+    expect((screen.getByLabelText(/Código \(SKU\)/) as HTMLInputElement).value).toBe("");
+    expect((document.querySelector('input[name="barcode"]') as HTMLInputElement).value).toBe("");
+    // A unidade alternativa vem, sem o codigo de barras dela.
+    expect((screen.getAllByLabelText(/Fator/)[0] as HTMLInputElement).value).toBe("12");
+    const barrasDaCaixa = document.querySelector('input[name="units.barcode"]') as HTMLInputElement;
+    expect(barrasDaCaixa.value).toBe("");
+    // Independente: nao entra na familia do copiado.
+    expect((document.querySelector('input[name="variantOf"]') as HTMLInputElement).value).toBe("");
+  });
+
   it("começa sem unidade alternativa, e diz isso", () => {
     render(
       <FormularioDeProduto categorias={[]} unidades={UNIDADES} acao={async () => ({ ok: true })} />,
@@ -313,7 +391,7 @@ describe("as ações de produto", () => {
     );
   });
 
-  it("depois de cadastrar, vai para a ficha do que foi criado", async () => {
+  it("depois de cadastrar, volta para a lista com o produto selecionado", async () => {
     chamarApi.mockResolvedValue({ ok: true, data: { id: "p-novo" } });
     const dados = new FormData();
     dados.set("sku", "P1");
@@ -322,7 +400,7 @@ describe("as ações de produto", () => {
 
     await criarProduto({ ok: true }, dados);
 
-    expect(redirecionou).toHaveBeenCalledWith("/produtos/p-novo");
+    expect(redirecionou).toHaveBeenCalledWith("/produtos?salvo=p-novo");
   });
 });
 
